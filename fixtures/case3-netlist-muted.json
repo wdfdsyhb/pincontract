@@ -1,0 +1,428 @@
+{
+  "result": {
+    "components": [
+      {
+        "designator": "U1",
+        "primitiveId": "prim-U1",
+        "componentType": "part",
+        "name": "ESP32-S3-WROOM-1-N8R8",
+        "uniqueId": "uid-U1",
+        "footprint": "RF_Module:ESP32-S3-WROOM-1",
+        "supplierId": "C2913203",
+        "x": 0.0,
+        "y": 0.0,
+        "pins": [
+          {
+            "number": "1",
+            "name": "GND",
+            "net": null
+          },
+          {
+            "number": "2",
+            "name": "3V3",
+            "net": null
+          },
+          {
+            "number": "3",
+            "name": "EN",
+            "net": null
+          },
+          {
+            "number": "4",
+            "name": "IO4",
+            "net": null
+          },
+          {
+            "number": "5",
+            "name": "IO5",
+            "net": null
+          },
+          {
+            "number": "6",
+            "name": "IO6",
+            "net": null
+          },
+          {
+            "number": "7",
+            "name": "IO7",
+            "net": null
+          },
+          {
+            "number": "8",
+            "name": "IO8",
+            "net": null
+          },
+          {
+            "number": "9",
+            "name": "IO9",
+            "net": null
+          },
+          {
+            "number": "10",
+            "name": "IO10",
+            "net": null
+          },
+          {
+            "number": "11",
+            "name": "IO11",
+            "net": null
+          },
+          {
+            "number": "12",
+            "name": "IO12",
+            "net": null
+          },
+          {
+            "number": "13",
+            "name": "IO13",
+            "net": null
+          },
+          {
+            "number": "14",
+            "name": "IO14",
+            "net": null
+          },
+          {
+            "number": "15",
+            "name": "IO15",
+            "net": null
+          },
+          {
+            "number": "16",
+            "name": "IO16",
+            "net": null
+          },
+          {
+            "number": "17",
+            "name": "IO17",
+            "net": null
+          },
+          {
+            "number": "18",
+            "name": "IO18",
+            "net": null
+          },
+          {
+            "number": "19",
+            "name": "IO19",
+            "net": null
+          },
+          {
+            "number": "20",
+            "name": "IO20",
+            "net": null
+          },
+          {
+            "number": "21",
+            "name": "IO0",
+            "net": null
+          },
+          {
+            "number": "22",
+            "name": "IO2",
+            "net": null
+          },
+          {
+            "number": "23",
+            "name": "IO3",
+            "net": null
+          },
+          {
+            "number": "24",
+            "name": "IO45",
+            "net": null
+          },
+          {
+            "number": "25",
+            "name": "IO46",
+            "net": null
+          },
+          {
+            "number": "26",
+            "name": "IO47",
+            "net": null
+          },
+          {
+            "number": "27",
+            "name": "IO48",
+            "net": null
+          },
+          {
+            "number": "28",
+            "name": "TXD0",
+            "net": null
+          },
+          {
+            "number": "29",
+            "name": "RXD0",
+            "net": null
+          },
+          {
+            "number": "30",
+            "name": "GND",
+            "net": null
+          },
+          {
+            "number": "31",
+            "name": "EP",
+            "net": null
+          }
+        ]
+      },
+      {
+        "designator": "R1",
+        "primitiveId": "prim-R1",
+        "componentType": "part",
+        "name": "1k",
+        "uniqueId": "uid-R1",
+        "footprint": "Resistor_SMD:R_0603",
+        "supplierId": "",
+        "x": 0.0,
+        "y": 0.0,
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "net": null
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "net": null
+          }
+        ]
+      },
+      {
+        "designator": "D1",
+        "primitiveId": "prim-D1",
+        "componentType": "part",
+        "name": "LED_Red",
+        "uniqueId": "uid-D1",
+        "footprint": "LED_SMD:LED_0603",
+        "supplierId": "",
+        "x": 0.0,
+        "y": 0.0,
+        "pins": [
+          {
+            "number": "1",
+            "name": "A",
+            "net": null
+          },
+          {
+            "number": "2",
+            "name": "K",
+            "net": null
+          }
+        ]
+      },
+      {
+        "designator": "SW1",
+        "primitiveId": "prim-SW1",
+        "componentType": "part",
+        "name": "SW_Push",
+        "uniqueId": "uid-SW1",
+        "footprint": "Button_Switch_SMD:SW_SPST",
+        "supplierId": "",
+        "x": 0.0,
+        "y": 0.0,
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "net": null
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "net": null
+          }
+        ]
+      },
+      {
+        "designator": "R2",
+        "primitiveId": "prim-R2",
+        "componentType": "part",
+        "name": "10k",
+        "uniqueId": "uid-R2",
+        "footprint": "Resistor_SMD:R_0603",
+        "supplierId": "",
+        "x": 0.0,
+        "y": 0.0,
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "net": null
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "net": null
+          }
+        ]
+      },
+      {
+        "designator": "U2",
+        "primitiveId": "prim-U2",
+        "componentType": "part",
+        "name": "SHT40",
+        "uniqueId": "uid-U2",
+        "footprint": "Sensor:SHT40",
+        "supplierId": "C2989901",
+        "x": 0.0,
+        "y": 0.0,
+        "pins": [
+          {
+            "number": "1",
+            "name": "VDD",
+            "net": null
+          },
+          {
+            "number": "2",
+            "name": "GND",
+            "net": null
+          },
+          {
+            "number": "3",
+            "name": "SDA",
+            "net": null
+          },
+          {
+            "number": "4",
+            "name": "SCL",
+            "net": null
+          }
+        ]
+      },
+      {
+        "designator": "U3",
+        "primitiveId": "prim-U3",
+        "componentType": "part",
+        "name": "STM32F103C8T6",
+        "uniqueId": "uid-U3",
+        "footprint": "Package_QFP:LQFP-48",
+        "supplierId": "C8734",
+        "x": 0.0,
+        "y": 0.0,
+        "pins": [
+          {
+            "number": "1",
+            "name": "VBAT",
+            "net": null
+          },
+          {
+            "number": "2",
+            "name": "PC13",
+            "net": null
+          },
+          {
+            "number": "3",
+            "name": "PA0",
+            "net": null
+          },
+          {
+            "number": "4",
+            "name": "PA9",
+            "net": null
+          },
+          {
+            "number": "5",
+            "name": "PA10",
+            "net": null
+          },
+          {
+            "number": "6",
+            "name": "NRST",
+            "net": null
+          },
+          {
+            "number": "7",
+            "name": "VSS",
+            "net": null
+          },
+          {
+            "number": "8",
+            "name": "PA2",
+            "net": null
+          },
+          {
+            "number": "9",
+            "name": "PA3",
+            "net": null
+          },
+          {
+            "number": "10",
+            "name": "PB0",
+            "net": null
+          }
+        ]
+      }
+    ],
+    "componentCount": 7,
+    "nets": [],
+    "netCount": 0,
+    "floatingPins": [
+      "U1.1",
+      "U1.2",
+      "U1.3",
+      "U1.4",
+      "U1.5",
+      "U1.6",
+      "U1.7",
+      "U1.8",
+      "U1.9",
+      "U1.10",
+      "U1.11",
+      "U1.12",
+      "U1.13",
+      "U1.14",
+      "U1.15",
+      "U1.16",
+      "U1.17",
+      "U1.18",
+      "U1.19",
+      "U1.20",
+      "U1.21",
+      "U1.22",
+      "U1.23",
+      "U1.24",
+      "U1.25",
+      "U1.26",
+      "U1.27",
+      "U1.28",
+      "U1.29",
+      "U1.30",
+      "U1.31",
+      "R1.1",
+      "R1.2",
+      "D1.1",
+      "D1.2",
+      "SW1.1",
+      "SW1.2",
+      "R2.1",
+      "R2.2",
+      "U2.1",
+      "U2.2",
+      "U2.3",
+      "U2.4",
+      "U3.1",
+      "U3.2",
+      "U3.3",
+      "U3.4",
+      "U3.5",
+      "U3.6",
+      "U3.7",
+      "U3.8",
+      "U3.9",
+      "U3.10"
+    ],
+    "floatingPinCount": 18,
+    "netlistAvailable": false,
+    "check": {
+      "errors": 0,
+      "warnings": 0,
+      "items": []
+    },
+    "netlistError": "schematic netlist not generated (page has unresolved symbols)"
+  }
+}

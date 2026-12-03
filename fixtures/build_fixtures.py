@@ -1,0 +1,200 @@
+"""生成测试快照（fixtures/*.json）。
+
+字段严格照 easyeda CLI 1.24.0 的 sch read 真实输出形状写，
+所以这些文件可以直接和真机导出的快照互换，测试用例不需要改。
+
+跑法：python fixtures/build_fixtures.py
+（产物已提交到仓库，这个脚本只是让 fixture 可复现、可审阅）
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+HERE = Path(__file__).parent
+
+GND = "GND"
+V3 = "+3V3"
+
+
+def pin(number, name, net):
+    return {"number": str(number), "name": name, "net": net}
+
+
+def comp(designator, ctype, name, footprint, pins, supplier="", uid=None):
+    return {
+        "designator": designator,
+        "primitiveId": "prim-" + designator,
+        "componentType": ctype,
+        "name": name,
+        "uniqueId": uid or ("uid-" + designator),
+        "footprint": footprint,
+        "supplierId": supplier,
+        "x": 0.0,
+        "y": 0.0,
+        "pins": pins,
+    }
+
+
+def finalize(components, floating_extra=()):
+    """从每个脚的 net 反推 nets[]，和真机输出的关系保持一致。"""
+    by_net = {}
+    floating = []
+    for c in components:
+        for p in c["pins"]:
+            if p["net"]:
+                by_net.setdefault(p["net"], []).append(c["designator"] + "." + p["number"])
+            else:
+                floating.append(c["designator"] + "." + p["number"])
+    globals_ = {GND, V3}
+    nets = [
+        {
+            "net": n,
+            "pins": sorted(keys),
+            "degree": len(keys),
+            "isGlobal": n in globals_,
+        }
+        for n, keys in sorted(by_net.items())
+    ]
+    return {
+        "result": {
+            "components": components,
+            "componentCount": len(components),
+            "nets": nets,
+            "netCount": len(nets),
+            "floatingPins": sorted(floating) + list(floating_extra),
+            "floatingPinCount": len(floating) + len(floating_extra),
+            "netlistAvailable": True,
+            "check": {"errors": 0, "warnings": 0, "items": []},
+        }
+    }
+
+
+def esp32s3(designator="U1", led_pad=4, button_pad=5, sda_pad=8, scl_pad=9):
+    """ESP32-S3-WROOM-1 模块，只保留用到的脚（脚号按模块焊盘顺序）。
+
+    led_pad 等参数是"焊盘号"，脚名固定按模块实际定义（焊盘 4 = IO4，焊盘 7 = IO7）。
+    换焊盘就等于换 IO，这正是"硬件改版后固件没跟上"要说的事。
+    """
+    nets = {
+        led_pad: "LED_CTRL",
+        button_pad: "BUTTON",
+        sda_pad: "I2C_SDA",
+        scl_pad: "I2C_SCL",
+    }
+    pins = [
+        pin(1, "GND", GND),
+        pin(2, "3V3", V3),
+        pin(3, "EN", "EN"),
+        pin(4, "IO4", nets.get(4)),
+        pin(5, "IO5", nets.get(5)),
+        pin(6, "IO6", None),
+        pin(7, "IO7", nets.get(7)),
+        pin(8, "IO8", nets.get(8)),
+        pin(9, "IO9", nets.get(9)),
+        pin(10, "IO10", None),
+        pin(11, "IO11", None),
+        pin(12, "IO12", None),
+        pin(13, "IO13", None),
+        pin(14, "IO14", None),
+        pin(15, "IO15", None),
+        pin(16, "IO16", None),
+        pin(17, "IO17", None),
+        pin(18, "IO18", None),
+        pin(19, "IO19", "USB_D-"),
+        pin(20, "IO20", "USB_D+"),
+        pin(21, "IO0", "BOOT"),
+        pin(22, "IO2", None),
+        pin(23, "IO3", None),
+        pin(24, "IO45", None),
+        pin(25, "IO46", None),
+        pin(26, "IO47", None),
+        pin(27, "IO48", None),
+        pin(28, "TXD0", "UART0_TX"),
+        pin(29, "RXD0", "UART0_RX"),
+        pin(30, "GND", GND),
+        pin(31, "EP", GND),
+    ]
+    return comp(
+        designator,
+        "part",
+        "ESP32-S3-WROOM-1-N8R8",
+        "RF_Module:ESP32-S3-WROOM-1",
+        pins,
+        supplier="C2913203",
+    )
+
+
+LED_CIRCUIT = [
+    comp("R1", "part", "1k", "Resistor_SMD:R_0603", [pin(1, "1", "LED_CTRL"), pin(2, "2", "LED_A")]),
+    comp("D1", "part", "LED_Red", "LED_SMD:LED_0603", [pin(1, "A", "LED_A"), pin(2, "K", GND)]),
+]
+
+BUTTON_CIRCUIT = [
+    comp("SW1", "part", "SW_Push", "Button_Switch_SMD:SW_SPST", [pin(1, "1", "BUTTON"), pin(2, "2", GND)]),
+    comp("R2", "part", "10k", "Resistor_SMD:R_0603", [pin(1, "1", V3), pin(2, "2", "BUTTON")]),
+]
+
+SENSOR = comp(
+    "U2",
+    "part",
+    "SHT40",
+    "Sensor:SHT40",
+    [pin(1, "VDD", V3), pin(2, "GND", GND), pin(3, "SDA", "I2C_SDA"), pin(4, "SCL", "I2C_SCL")],
+    supplier="C2989901",
+)
+
+CASE1 = finalize([esp32s3()] + LED_CIRCUIT + BUTTON_CIRCUIT + [SENSOR])
+
+# case2：同一块板，硬件把 LED 从 IO4 挪到了 IO7（原理图已改，固件没跟上）
+CASE2 = finalize([esp32s3(led_pad=7)] + LED_CIRCUIT + BUTTON_CIRCUIT + [SENSOR])
+
+# case3：双主控共用同一条总线（真实会出事的形态）
+MCU_B = comp(
+    "U3",
+    "part",
+    "STM32F103C8T6",
+    "Package_QFP:LQFP-48",
+    [
+        pin(1, "VBAT", V3),
+        pin(2, "PC13", "LED_CTRL"),
+        pin(3, "PA0", "BUTTON"),
+        pin(4, "PA9", "UART0_TX"),
+        pin(5, "PA10", "UART0_RX"),
+        pin(6, "NRST", "NRST"),
+        pin(7, "VSS", GND),
+        pin(8, "PA2", "I2C_SDA"),
+        pin(9, "PA3", "I2C_SCL"),
+        pin(10, "PB0", None),
+    ],
+    supplier="C8734",
+)
+CASE3 = finalize([esp32s3()] + LED_CIRCUIT + BUTTON_CIRCUIT + [SENSOR, MCU_B])
+
+CASE3_MUTED = json.loads(json.dumps(CASE3))
+CASE3_MUTED["result"]["netlistAvailable"] = False
+CASE3_MUTED["result"]["netlistError"] = "schematic netlist not generated (page has unresolved symbols)"
+for c in CASE3_MUTED["result"]["components"]:
+    for p in c["pins"]:
+        p["net"] = None
+CASE3_MUTED["result"]["nets"] = []
+CASE3_MUTED["result"]["netCount"] = 0
+CASE3_MUTED["result"]["floatingPins"] = [
+    c["designator"] + "." + p["number"]
+    for c in CASE3_MUTED["result"]["components"]
+    for p in c["pins"]
+]
+
+
+def write(name, doc):
+    path = HERE / name
+    path.write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(name + ": " + str(path.stat().st_size) + " bytes")
+
+
+if __name__ == "__main__":
+    write("case1-esp32s3-clean.json", CASE1)
+    write("case2-esp32s3-repin.json", CASE2)
+    write("case3-multi-controller.json", CASE3)
+    write("case3-netlist-muted.json", CASE3_MUTED)
