@@ -169,8 +169,8 @@ python -m pincontract check fixtures/case2-esp32s3-repin.json --firmware fixture
 | # | 立项目标 | 怎么验 | 结果 |
 |---|---|---|---|
 | 1 | 从真实 EDA 工程生成固件引脚头文件 | `python capture.py --project X --header board_pins.h` | 链路待连通（见下方"当前状态"） |
-| 2 | 生成物带完整溯源（哪张图、哪份规则、哪次快照） | 看头文件顶部 banner：工程/图页/快照 SHA/规则 SHA/重生成命令 | ✅ 见 `out/case1.h` 前 12 行 |
-| 3 | 每只脚都能追到网表，不是猜 | `out/case1.md` 逐脚列 net/role/固件编号 | ✅ 31 只脚全列 |
+| 2 | 生成物带完整溯源（哪张图、哪份规则、哪次快照） | `python -m pincontract gen fixtures/case1-esp32s3-clean.json -o out/case1.h`，看 banner：工程/图页/快照 SHA/规则 SHA/重生成命令 | ✅ 实跑，banner 在文件前 12 行 |
+| 3 | 每只脚都能追到网表，不是猜 | 同上加 `--markdown out/case1.md`，逐脚列 net/role/固件编号 | ✅ 实跑，31 只脚全列 |
 | 4 | 推导不出编号时不猜、留空 | `unresolved` 字段 + 测试 `test_unknown_pin_has_no_guess` | ✅ |
 | 5 | 抓出"改版后固件没跟上" | 案例 2：报 `PIN_NUMBER_MISMATCH` 并给正确编号 | ✅ 退出码 2 |
 | 6 | 同一份固件对旧图不误报 | 案例 2 对照：drift 固件 × case1 快照 = 0 差异 | ✅ |
@@ -184,7 +184,7 @@ python -m pincontract check fixtures/case2-esp32s3-repin.json --firmware fixture
 
 ## 九、当前状态与边界
 
-**已验证**：解析、契约生成、头文件/表格/PlatformIO 输出、反向校验、自动修复、26 个单元测试、一键演示、CI workflow。全部在本机实跑，输出见上。
+**已验证**：解析、契约生成、头文件/表格/PlatformIO 输出、反向校验、自动修复、26 个单元测试、一键演示、CI workflow。全部在本机实跑，跑法与输出见上。`out/` 是生成目录，不入库。
 
 **待连通**：`capture.py` 接真实 EDA 的那一段。本机 `easyeda health` 目前 `connector: fail`（daemon v1.24.0 正常，EDA 4.1.60 里连接器扩展未激活）。这条链路的代码已写完并通过 health 门禁的错误分支验证，等窗口连上即可跑通。fixtures 里的快照 JSON 是照 `sch read` 的返回结构手写的，字段名与嵌套层级逐一对照过官方连接器源码。
 
