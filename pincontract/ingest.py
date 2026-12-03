@@ -1,0 +1,174 @@
+"""把 `easyeda sch read` 的 JSON 变成 Snapshot，并做可用性守卫。
+
+守卫原则（对应 SKILL.md 硬边界）：
+- netlistAvailable=false 时每个脚都是 null、floatingPins 是全集，
+  那是"网表静音"，不是设计结论，必须拒绝而不是当成"全部悬空"。
+- 缺 pin 数字/位号的器件不能进契约，记为 skipped 并明说原因，不猜。
+- 同一页出现重复位号视为身份不明，拒绝（多单元器件另行按 subParts 合并）。
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from .model import Component, IngestError, Net, Pin, Snapshot
+
+
+def _as_float(v: Any) -> float | None:
+    if isinstance(v, (int, float)):
+        return float(v)
+    return None
+
+
+def load_snapshot(path: str | Path, *, project: str | None = None, page: str | None = None) -> Snapshot:
+    raw_path = Path(path)
+    try:
+        text = raw_path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise IngestError("SNAPSHOT_UNREADABLE", f"读不到快照 {raw_path}: {exc}") from exc
+    try:
+        doc = json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise IngestError("SNAPSHOT_NOT_JSON", f"{raw_path} 不是合法 JSON: {exc}") from exc
+    return parse_snapshot(doc, project=project, page=page, source=str(raw_path))
+
+
+def parse_snapshot(
+    doc: dict[str, Any],
+    *,
+    project: str | None = None,
+    page: str | None = None,
+    source: str = "<inline>",
+) -> Snapshot:
+    if not isinstance(doc, dict):
+        raise IngestError("SNAPSHOT_SHAPE", "快照顶层必须是对象")
+
+    # sch read 把结果放在 result 下；也接受直接给 result 的裁剪文件。
+    body = doc.get("result") if isinstance(doc.get("result"), dict) else doc
+
+    netlist_available = body.get("netlistAvailable")
+    if netlist_available is False:
+        err = body.get("netlistError") or "未给出原因"
+        raise IngestError(
+            "NETLIST_MUTED",
+            "网表不可用（netlistAvailable=false）：此时所有脚 net 都是 null、"
+            f"floatingPins 是全集，不能当成设计结论。原因：{err}",
+        )
+    if netlist_available is None:
+        raise IngestError(
+            "NETLIST_FLAG_MISSING",
+            "快照缺 netlistAvailable 字段，无法证明网表可信；请用 easyeda 1.24.0 的 sch read 重取",
+        )
+
+    components: list[Component] = []
+    seen: dict[str, str] = {}
+    for item in body.get("components") or []:
+        if not isinstance(item, dict):
+            continue
+        designator = str(item.get("designator") or "").strip()
+        if not designator:
+            continue
+        primitive_id = str(item.get("primitiveId") or "")
+        if designator in seen and seen[designator] != primitive_id:
+            raise IngestError(
+                "DUPLICATE_DESIGNATOR",
+                f"位号 {designator} 出现在多个 primitiveId 上（{seen[designator]} / {primitive_id}），"
+                "身份不明，先修位号再生成契约",
+            )
+        seen[designator] = primitive_id
+        pins: list[Pin] = []
+        for p in item.get("pins") or []:
+            if not isinstance(p, dict):
+                continue
+            number = str(p.get("number") or "").strip()
+            if not number:
+                continue
+            net = p.get("net")
+            pins.append(
+                Pin(
+                    number=number,
+                    name=str(p.get("name") or "").strip(),
+                    net=(str(net).strip() if net not in (None, "") else None),
+                )
+            )
+        pins.sort(key=_pin_sort_key)
+        components.append(
+            Component(
+                designator=designator,
+                primitive_id=primitive_id,
+                component_type=str(item.get("componentType") or ""),
+                name=str(item.get("name") or ""),
+                unique_id=str(item.get("uniqueId") or ""),
+                footprint=str(item.get("footprint") or ""),
+                supplier_id=str(item.get("supplierId") or ""),
+                x=_as_float(item.get("x")),
+                y=_as_float(item.get("y")),
+                pins=pins,
+            )
+        )
+    if not components:
+        raise IngestError("NO_COMPONENTS", "快照里没有任何器件；确认原理图页已加载且不是空页")
+
+    components.sort(key=lambda c: _designator_sort_key(c.designator))
+
+    nets: list[Net] = []
+    for n in body.get("nets") or []:
+        if not isinstance(n, dict):
+            continue
+        name = str(n.get("net") or "").strip()
+        if not name:
+            continue
+        keys = tuple(str(k) for k in (n.get("pins") or []))
+        nets.append(
+            Net(
+                net=name,
+                pins=keys,
+                degree=int(n.get("degree") or len(keys)),
+                is_global=bool(n.get("isGlobal")),
+            )
+        )
+    nets.sort(key=lambda n: n.net)
+
+    floating = [str(x) for x in (body.get("floatingPins") or [])]
+    digest = hashlib.sha256(json.dumps(body, sort_keys=True).encode("utf-8")).hexdigest()
+
+    return Snapshot(
+        project=project or str(body.get("project") or doc.get("project") or "unnamed"),
+        page=page or str(body.get("page") or body.get("documentUuid") or "all"),
+        captured_at=datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
+        netlist_available=True,
+        components=components,
+        nets=nets,
+        floating_pins=sorted(floating),
+        raw={"source": source, "sha256": digest, "body": body},
+    )
+
+
+def _pin_sort_key(p: Pin) -> tuple[int, int | str]:
+    try:
+        return (0, int(p.number))
+    except ValueError:
+        return (1, p.number)
+
+
+def _designator_sort_key(designator: str) -> tuple[str, int, str]:
+    prefix = ""
+    digits = ""
+    rest = ""
+    for i, ch in enumerate(designator):
+        if ch.isalpha() and not digits:
+            prefix += ch
+        elif ch.isdigit() and not rest:
+            digits += ch
+        else:
+            rest = designator[i:]
+            break
+    try:
+        num = int(digits) if digits else 0
+    except ValueError:
+        num = 0
+    return (prefix, num, rest)

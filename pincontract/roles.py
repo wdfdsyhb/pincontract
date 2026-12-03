@@ -1,0 +1,142 @@
+"""引脚角色判定：电源轨 / 保留脚 / 可自由分配的 GPIO。
+
+判定只依赖两项硬证据：引脚自身的名称（来自器件库符号）和它挂的网络名
+（来自官方制造网表）。不做"猜"。分不清就落到 unknown，让上层明说没判出来，
+而不是塞一个看起来合理的角色。
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+# 电源/地网络名：先按语义，再按 isGlobal 兜底。
+_RAIL_RE = re.compile(
+    r"^(?:[ADP]?GND|AGND|DGND|PGND|EARTH|VSS[A-Z0-9_]*"
+    r"|V(?:CC|DD|BAT|BUS|SYS|IN|OUT|REF|MOTOR|SERVO|LED)[A-Z0-9_]*"
+    r"|[+-]?\d+V\d*|[+-]\d+V\d*|VBUS|VUSB|VIN|VBAT|VREF[A-Z0-9_]*"
+    r"|POWER|PWR[A-Z0-9_]*)$",
+    re.IGNORECASE,
+)
+
+# 引脚名里出现这些词，说明它由芯片内部固定功能占用，固件不能当普通 GPIO 用。
+_RESERVED_PIN_RE = re.compile(
+    r"^(?:"
+    r"GND|AGND|DGND|PGND|EP|EPAD|PAD|THERMAL|"
+    r"VDD[A-Z0-9_]*|VCC[A-Z0-9_]*|VSS[A-Z0-9_]*|VBAT|VBUS|VIN|VREF[A-Z0-9_]*|"
+    r"AVDD[A-Z0-9_]*|DVDD[A-Z0-9_]*|IOVDD|VDDIO[A-Z0-9_]*|"
+    r"EN|ENABLE|RST|RESET|NRST|CHIP_PU|CHIP_EN|"
+    r"BOOT|BOOT0|BOOT1|STRAP[A-Z0-9_]*|"
+    r"XTAL[A-Z0-9_]*|XIN|XOUT|OSC[A-Z0-9_]*|CLKIN|CLKOUT|"
+    r"SWDIO|SWCLK|SWO|JTAG[A-Z0-9_]*|TCK|TMS|TDI|TDO|TRST|"
+    r"USB[A-Z0-9_]*|D\+|D-|DM|DP|"
+    r"NC|DNU"
+    r")$",
+    re.IGNORECASE,
+)
+
+# 名称里带这些关键词，说明是已由芯片固定外设占用的脚（UART0/下载口/USB 等）。
+_RESERVED_NET_RE = re.compile(
+    r"^(?:"
+    r"CHIP_PU|EN|RST|RESET|NRST|BOOT|BOOT0|"
+    r"UART0?_(?:TX|RX)|TXD0|RXD0|U0TXD|U0RXD|"
+    r"USB_(?:D\+|D-|DP|DM)|USBDP|USBDM|"
+    r"SWD(?:IO|CLK)|TCK|TMS"
+    r")$",
+    re.IGNORECASE,
+)
+
+_PASSIVE_PREFIXES = {"R", "C", "L", "FB", "D", "LED", "TVS", "F", "Y", "X", "Q", "DZ"}
+
+_MCU_HINTS = (
+    "esp32", "esp8266", "stm32", "at32", "ch32", "gd32", "apm32", "n32",
+    "rp2040", "rp2350", "nrf52", "nrf53", "mcu", "soc", "cpu", "单片机",
+)
+
+_ROLE_POWER = "power"
+_ROLE_GROUND = "ground"
+_ROLE_RESERVED = "reserved"
+_ROLE_GPIO = "gpio"
+_ROLE_SPARE = "spare"
+_ROLE_UNKNOWN = "unknown"
+
+# 脚名长得像 MCU 的通用 IO：没接信号时它就是"空着的可用脚"，
+# 不是"禁止改动"，两者对固件工程师的意义完全相反。
+_GPIO_NAME_RE = re.compile(r"^(?:IO\d{1,2}|GPIO\d{1,2}|P[A-K]\d{1,2}|P\d\.\d{2})$", re.IGNORECASE)
+
+
+@dataclass(frozen=True)
+class PinRole:
+    role: str
+    reason: str
+
+    @property
+    def assignable(self) -> bool:
+        return self.role == _ROLE_GPIO
+
+    @property
+    def spare(self) -> bool:
+        """空闲可用脚：本身是 GPIO，但这版板子上没接东西。"""
+        return self.role == _ROLE_SPARE
+
+
+def is_rail_net(net: str | None, is_global: bool = False) -> bool:
+    if not net:
+        return False
+    if _RAIL_RE.match(net.strip()):
+        return True
+    return is_global and bool(re.search(r"gnd|vcc|vdd|vss|vbat|vbus", net, re.IGNORECASE))
+
+
+def is_power_net(net: str | None, is_global: bool = False) -> bool:
+    if not net:
+        return False
+    n = net.strip()
+    if re.fullmatch(r"[ADP]?GND|AGND|DGND|PGND|VSS[A-Z0-9_]*", n, re.IGNORECASE):
+        return False
+    return is_rail_net(n, is_global)
+
+
+def is_ground_net(net: str | None, is_global: bool = False) -> bool:
+    if not net:
+        return False
+    return bool(re.fullmatch(r"[ADP]?GND|AGND|DGND|PGND|EARTH|VSS[A-Z0-9_]*", net.strip(), re.IGNORECASE))
+
+
+def classify_pin(pin_name: str, pin_number: str, net: str | None, net_is_global: bool) -> PinRole:
+    """给定一只脚，返回它的角色和不许改的理由。"""
+    name = (pin_name or "").strip()
+    net_s = (net or "").strip()
+
+    if is_ground_net(net_s, net_is_global):
+        return PinRole(_ROLE_GROUND, f"网络 {net_s} 是地")
+    if is_power_net(net_s, net_is_global):
+        return PinRole(_ROLE_POWER, f"网络 {net_s} 是电源轨")
+
+    m = _RESERVED_PIN_RE.match(name)
+    if m:
+        return PinRole(_ROLE_RESERVED, f"脚名 {name} 属芯片固定功能（{m.group(0)}）")
+
+    m = _RESERVED_NET_RE.match(net_s)
+    if m:
+        return PinRole(_ROLE_RESERVED, f"网络 {net_s} 属固定外设/下载口（{m.group(0)}）")
+
+    if not net_s:
+        if _GPIO_NAME_RE.match(name):
+            return PinRole(_ROLE_SPARE, f"脚名 {name} 是通用 IO，当前未接信号（空闲可用）")
+        return PinRole(_ROLE_UNKNOWN, "脚未接任何网络（网表未给 net），脚名也不像通用 IO")
+
+    return PinRole(_ROLE_GPIO, f"接在信号网络 {net_s} 上")
+
+
+def is_mcu(component) -> bool:
+    blob = f"{component.component_type} {component.name} {component.footprint}".lower()
+    if any(h in blob for h in _MCU_HINTS):
+        return True
+    # 多引脚 + 名字里带 IO/GPIO 命名的脚，也是 MCU 的强线索
+    io_like = sum(1 for p in component.pins if re.match(r"^(?:IO|GPIO|P[A-K]\d{1,2}\b|PA\d)", p.name, re.IGNORECASE))
+    return len(component.pins) >= 20 and io_like >= 6
+
+
+def is_passive(component) -> bool:
+    return component.ref_prefix in _PASSIVE_PREFIXES
