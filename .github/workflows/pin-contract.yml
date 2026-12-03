@@ -1,0 +1,50 @@
+name: pin-contract
+
+# 用途：原理图改版后忘了同步固件，PR 直接红。
+#
+# 前置（本 workflow 假设快照已经能拿到）：
+#   - 自托管 runner 上跑着 easyeda daemon 与打开着工程的 EDA 窗口，或
+#   - 你把 snapshot.json 作为产物/缓存放进仓库，或
+#   - 上一步 job 负责抓快照
+# 这里给的是"已经拿到快照之后"的那一段，因为它才是每次改代码都要跑的部分。
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 单元测试
+        run: python -m unittest discover -s tests -v
+
+      - name: 演示脚本（四幕全绿才继续）
+        run: python demo.py
+
+      - name: 固件引脚 vs 原理图快照
+        # snapshot.json 不存在时跳过，不让缺快照把 PR 卡死
+        run: |
+          if [ -f snapshot.json ]; then
+            python -m pincontract check snapshot.json --firmware firmware/ \
+              --json pin-conflicts.json --markdown pin-conflicts.md
+          else
+            echo "没有 snapshot.json，跳过比对。要启用请见 README 第四节。"
+          fi
+
+      - name: 上传差异报告
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pin-conflicts
+          path: |
+            pin-conflicts.json
+            pin-conflicts.md
+          if-no-files-found: ignore

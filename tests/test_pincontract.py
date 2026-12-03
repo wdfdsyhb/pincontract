@@ -1,0 +1,229 @@
+"""pincontract 的可运行测试。只用标准库 unittest，不装任何依赖。
+
+跑法（项目根下）：
+    python -m unittest discover -s tests -v
+或：
+    python tests/test_pincontract.py
+
+每个用例都对着 fixtures/ 下真实的快照 JSON 跑，不 mock 数据——
+这些 JSON 就是 fixtures/build_fixtures.py 生成的、结构照抄 easyeda sch read 的返回。
+"""
+
+from __future__ import annotations
+
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from pincontract.contract import RuleSet, build_contract  # noqa: E402
+from pincontract.emit.c_header import (  # noqa: E402
+    render_header,
+    render_markdown,
+    render_platformio,
+)
+from pincontract.ingest import IngestError, load_snapshot  # noqa: E402
+from pincontract.lint import check, parse_firmware  # noqa: E402
+
+FIXTURES = ROOT / "fixtures"
+FIRMWARE = FIXTURES / "firmware"
+RULES = RuleSet.load(FIXTURES / "pin-rules.json")
+
+
+def contract_of(name: str):
+    snap = load_snapshot(FIXTURES / name, project=name, page="1")
+    return build_contract(snap, RULES)
+
+
+def codes(conflicts) -> list[str]:
+    return [c.code for c in conflicts]
+
+
+class TestIngest(unittest.TestCase):
+    """快照读入的守卫：不合法的输入要给出明确的错误码，不能静默降级。"""
+
+    def test_reads_clean_case(self):
+        snap = load_snapshot(FIXTURES / "case1-esp32s3-clean.json", project="case1", page="1")
+        self.assertEqual(len(snap.components), 6)  # U1 R1 D1 SW1 R2 U2
+        self.assertTrue(snap.netlist_available)
+        self.assertGreater(len(snap.nets), 5)
+
+    def test_resolves_pin_net(self):
+        snap = load_snapshot(FIXTURES / "case1-esp32s3-clean.json", project="case1", page="1")
+        self.assertEqual(snap.net_of("U1", "4"), "LED_CTRL")  # 焊盘 4 = IO4
+        self.assertIsNone(snap.net_of("U1", "7"))  # 焊盘 7 = IO7，case1 里空着
+        self.assertIsNone(snap.net_of("U1", "6"))
+
+    def test_muted_netlist_is_an_error(self):
+        """netlistAvailable=false 时不能当设计结论用，必须抛错。"""
+        with self.assertRaises(IngestError) as cm:
+            load_snapshot(FIXTURES / "case3-netlist-muted.json", project="muted", page="1")
+        self.assertEqual(cm.exception.code, "NETLIST_MUTED")
+
+    def test_missing_file(self):
+        with self.assertRaises(IngestError) as cm:
+            load_snapshot(FIXTURES / "nope.json", project="x", page="1")
+        self.assertEqual(cm.exception.code, "SNAPSHOT_UNREADABLE")
+
+
+class TestContract(unittest.TestCase):
+    """正着生成：原理图 -> 契约。"""
+
+    def setUp(self):
+        self.c = contract_of("case1-esp32s3-clean.json")
+
+    def test_single_controller(self):
+        self.assertEqual(len(self.c.controllers), 1)
+        self.assertEqual(self.c.controllers[0].designator, "U1")
+
+    def test_assignable_pins(self):
+        u1 = self.c.controllers[0]
+        assignable = {p.number: p.net for p in u1.pins if p.assignable}
+        self.assertEqual(assignable.get("4"), "LED_CTRL")
+        self.assertEqual(assignable.get("5"), "BUTTON")
+        self.assertEqual(assignable.get("8"), "I2C_SDA")
+        self.assertEqual(assignable.get("9"), "I2C_SCL")
+
+    def test_reserved_pins_are_locked(self):
+        u1 = self.c.controllers[0]
+        locked = {p.name for p in u1.pins if not p.assignable and not p.spare}
+        # EN / USB / BOOT / UART 都是固定功能脚，不许固件随便改
+        self.assertIn("EN", locked)
+        self.assertIn("IO19", locked)
+        self.assertIn("IO0", locked)
+
+    def test_free_io_is_spare_not_locked(self):
+        """没接网络的普通 IO 是 spare（可用），不能报成 locked。"""
+        u1 = self.c.controllers[0]
+        spare = [p for p in u1.pins if p.spare]
+        self.assertGreaterEqual(len(spare), 10)
+        self.assertTrue(all(p.name.startswith("IO") for p in spare))
+
+    def test_no_errors_in_clean_case(self):
+        errors = [i for i in self.c.issues if i.severity == "error"]
+        self.assertEqual(errors, [], msg=codes(errors))
+
+    def test_multi_controller_conflict_detected(self):
+        """双主控抢同一网络：case3 必须报 MULTI_CONTROLLER_PIN_ON_NET。"""
+        c = contract_of("case3-multi-controller.json")
+        self.assertEqual(len(c.controllers), 2)
+        found = [i for i in c.issues if i.code == "MULTI_CONTROLLER_PIN_ON_NET"]
+        self.assertGreaterEqual(len(found), 6)
+        subjects = {i.subject for i in found}
+        self.assertIn("LED_CTRL", subjects)
+        self.assertIn("I2C_SDA", subjects)
+
+
+class TestEmit(unittest.TestCase):
+    """输出物：C 头文件、PlatformIO 片段、Markdown 表。"""
+
+    def setUp(self):
+        self.c = contract_of("case1-esp32s3-clean.json")
+        self.h = render_header(self.c, rules_sha="dead" * 16, filename="board_pins.h")
+
+    def test_header_has_guard_and_defines(self):
+        self.assertIn("#ifndef", self.h)
+        self.assertIn("#define", self.h)
+        self.assertIn("BOARD_U1_LED_CTRL", self.h)
+        self.assertIn("BOARD_U1_BUTTON", self.h)
+        self.assertIn("BOARD_U1_I2C_SDA", self.h)
+
+    def test_plain_number_is_bare(self):
+        """ESP32 的 IO 号在固件里就是裸数字，别包成字符串。"""
+        line = next(l for l in self.h.splitlines() if "BOARD_U1_LED_CTRL " in l or "BOARD_U1_LED_CTRL\t" in l)
+        self.assertRegex(line.strip(), r"^#define BOARD_U1_LED_CTRL +4$")
+
+    def test_provenance_banner(self):
+        """每个头文件都要能追到是哪份快照、哪份规则生成的。"""
+        self.assertIn("pincontract", self.h)
+        self.assertIn("deaddeaddeaddead", self.h)  # rules sha 前 16 位
+        self.assertIn("board_pins.h", self.h)
+
+    def test_spare_and_locked_sections(self):
+        self.assertIn("SPARE_IO6", self.h)
+        self.assertIn("LOCKED", self.h)
+
+    def test_platformio_fragment(self):
+        pio = render_platformio(self.c, board="esp32-s3-devkitc-1", env="board")
+        self.assertIn("[env:board]", pio)
+        self.assertIn("board = esp32-s3-devkitc-1", pio)
+
+    def test_markdown_table(self):
+        md = render_markdown(self.c)
+        self.assertIn("LED_CTRL", md)
+        self.assertIn("|", md)
+
+
+class TestLint(unittest.TestCase):
+    """反着校验：固件头文件 -> 与原理图比对。"""
+
+    def _run(self, case: str, fw: str):
+        c = contract_of(case)
+        pins = parse_firmware([FIRMWARE / fw])
+        return check(c, pins)
+
+    def test_good_firmware_no_conflict(self):
+        """正常固件（含 (gpio_num_t) / GPIO_NUM_ 别名）不能误报。"""
+        got = self._run("case1-esp32s3-clean.json", "esp32s3-good")
+        self.assertEqual(got, [], msg=codes(got))
+
+    def test_drift_detected_after_revision(self):
+        """硬件把 LED 从 IO4 挪到 IO7，固件还写 4 —— 必须报且给出正确编号。"""
+        got = self._run("case2-esp32s3-repin.json", "esp32s3-drift")
+        mismatch = [c for c in got if c.code == "PIN_NUMBER_MISMATCH"]
+        self.assertEqual(len(mismatch), 1, msg=codes(got))
+        self.assertEqual(mismatch[0].macro, "BOARD_U1_LED_CTRL")
+        self.assertEqual(mismatch[0].firmware_pin, "4")
+        self.assertIn("7", mismatch[0].schematic_pin)
+        self.assertIn("7", mismatch[0].fix)
+
+    def test_drift_invisible_before_revision(self):
+        """同一份固件对旧原理图是对的——证明报错真来自设计变更，不是噪声。"""
+        got = self._run("case1-esp32s3-clean.json", "esp32s3-drift")
+        self.assertEqual([c for c in got if c.code == "PIN_NUMBER_MISMATCH"], [])
+
+    def test_net_name_typo(self):
+        got = self._run("case1-esp32s3-clean.json", "esp32s3-badnet")
+        bad = [c for c in got if c.code == "NET_NOT_IN_SCHEMATIC"]
+        self.assertEqual(len(bad), 2, msg=codes(got))
+        self.assertEqual({c.net for c in bad}, {"LED_CONTROL", "TEMP_SENSE"})
+
+    def test_multi_controller_shared_net(self):
+        got = self._run("case3-multi-controller.json", "mcu-b")
+        shared = [c for c in got if c.code == "NET_SHARED_BY_CONTROLLERS"]
+        self.assertGreaterEqual(len(shared), 2)
+        self.assertTrue(any("U1" in (c.schematic_pin or "") and "U3" in (c.schematic_pin or "") for c in shared))
+
+    def test_reserved_pin_use_warns(self):
+        got = self._run("case3-multi-controller.json", "mcu-b")
+        reserved = [c for c in got if c.code == "FIRMWARE_PIN_ON_RESERVED"]
+        self.assertGreaterEqual(len(reserved), 2)
+
+    def test_severity_and_exit_mapping(self):
+        from pincontract.cli import exit_code_for
+        got = self._run("case1-esp32s3-clean.json", "esp32s3-badnet")
+        self.assertEqual(exit_code_for(got), 2)
+        self.assertEqual(exit_code_for([]), 0)
+
+
+class TestRuleSet(unittest.TestCase):
+    """规则表是唯一允许写"猜"的地方，猜不出必须留空。"""
+
+    def test_esp32_io_mapping(self):
+        self.assertEqual(RULES.firmware_pin("IO4", "ESP32-S3-WROOM-1-N8R8"), ("4", "espressif-io"))
+        self.assertEqual(RULES.firmware_pin("IO45", "ESP32-S3-WROOM-1-N8R8"), ("45", "espressif-io"))
+
+    def test_stm32_port_mapping(self):
+        self.assertEqual(RULES.firmware_pin("PA5", "STM32F103C8T6")[0], "PA5")
+        self.assertEqual(RULES.firmware_pin("PC13", "STM32F103C8T6")[0], "PC13")
+
+    def test_unknown_pin_has_no_guess(self):
+        """推不出编号就返回 None，绝不填默认值。"""
+        self.assertIsNone(RULES.firmware_pin("EP", "ESP32-S3-WROOM-1-N8R8")[0])
+        self.assertIsNone(RULES.firmware_pin("3V3", "SHT40")[0])
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
