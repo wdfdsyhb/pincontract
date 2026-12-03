@@ -1,0 +1,207 @@
+# pincontract · 固件-硬件引脚契约生成器
+
+> 参赛作品 · 嘉立创EDA「AI驱动硬件开发工具生态热身赛」· 工具生态赛道
+
+话题：#嘉立创EDA AI生态热身赛
+
+从画好的 EDA 原理图**反向生成**固件侧引脚定义头文件，再把固件里已有的引脚宏**正向反查**回原理图，抓出两边的漂移。
+
+一句话说清它解决的事：**板子和代码之间那张靠 Excel 和聊天记录传递的引脚对照表，从此不靠人记。**
+
+---
+
+## 一、要解决的问题
+
+嵌入式项目里，同一只引脚存在三份定义，分别由三个人维护：
+
+| 在哪 | 谁维护 | 形式 |
+|---|---|---|
+| 原理图 | 硬件 | EDA 符号上的脚名（IO4 / PA5） |
+| 固件头文件 | 软件 | `#define LED_PIN 4` |
+| 口头/文档 | 谁记得问谁 | 群里一句话、导出的 Excel |
+
+打样改版时，硬件把 LED 从 IO4 挪到 IO7，原理图改了；固件里那个 `4` 没人想起来改。板子回来灯不亮，软硬件互相怀疑，最后发现是引脚表过期。一次打样几百块，一周时间。
+
+这类错误有个特点：**代码能编译、能烧录、能跑，只是不对。** 编译器和 IDE 都不会提醒你。
+
+## 二、怎么解
+
+```
+原理图（嘉立创EDA）
+   │  easyeda sch read —— 每只脚都带权威网表
+   ▼
+snapshot.json
+   │  pincontract gen
+   ▼
+board_pins.h        ← 固件直接 include，带溯源信息
+   │  固件开发中……
+   │  pincontract check
+   ▲
+原理图改版 ─────────┘  报出「哪个宏的编号过期了、应该改成几」
+```
+
+双向都有用：
+
+- **正向 gen**：不再手抄引脚表，生成的头文件里每只脚都注明来自哪张图的哪只脚、用了哪条推导规则。
+- **反向 check**：固件里早就写好的宏，拿去对原理图。这是真实团队的状态——代码先于这次改版存在，只能反着查。
+- **修复 fix**：编号能确定的就地改对（默认只打印 diff，`--apply` 才落盘）。
+
+### 几个不肯妥协的设计
+
+**不猜编号。** 原理图里没有"固件 GPIO 编号"这个东西，只有符号脚名（`IO4`、`PA5`）。编号一律由 `pin-rules.json` 里的显式规则推导，每条规则带 `evidence` 字段说明依据。推不出来就进 `unresolved` 列表，留空等人填——而不是填个 0 让它看起来像有答案。
+
+**网表静音不算设计结论。** `netlistAvailable=false` 时所有脚的 net 都是 null、floatingPins 是全集。这时候生成的"契约"会把整块板说成没接任何东西。工具直接抛 `NETLIST_MUTED` 退出，不产出。
+
+**空脚不是禁改脚。** 没接网络的普通 IO 归为 `spare`（可用但本版空着），不是 `locked`。把可用资源说成禁止动的，固件工程师会直接不信这个工具。
+
+**锁定脚要区分噪音。** EN / BOOT / USB D± 这类固定功能脚本来就不会有固件宏，不该报"信号缺失"；但如果固件真的把 EN 当普通 IO 驱动，就必须报。
+
+## 三、跑起来
+
+零依赖，只要 Python 3.10+（用了 `X | None` 类型写法）。不联网、不装包。
+
+```bash
+git clone <本仓库>
+cd pincontract-demo
+
+# 一键演示四幕：生成 → 校验 → 改版报错 → 修复回归
+python demo.py
+
+# 单元测试
+python -m unittest discover -s tests -v
+```
+
+`demo.py` 的输出（真实运行，非样例）：
+
+```
+第 1 幕  从原理图生成固件头文件
+$ -m pincontract gen case1-esp32s3-clean.json -o .../board_pins.h
+   #define BOARD_U1_LED_CTRL 4
+   #define BOARD_U1_BUTTON 5
+   #define BOARD_U1_I2C_SDA 8
+
+第 2 幕  固件守卫：现有固件对得上原理图
+扫了 5 个引脚宏，发现 0 条差异           退出码 0
+
+第 3 幕  硬件改版：LED 从 IO4 挪到 IO7，固件没跟上
+[ERROR] PIN_NUMBER_MISMATCH  app_pins.h:7
+        BOARD_U1_LED_CTRL 指向网络 LED_CTRL，原理图上该网络挂在 U1.7
+        （脚名 IO7，应写 7），固件写的是 4
+        -> 把 BOARD_U1_LED_CTRL 改成原理图上的编号 7
+                                        退出码 2
+
+第 4 幕  按原理图改对固件，再校验一次
+已改写 1 个文件（1 处）
+扫了 6 个引脚宏，发现 0 条差异           退出码 0
+```
+
+## 四、接进真实的嘉立创EDA
+
+```bash
+# 1. 检查链路（daemon 在跑 / 连接器已连 / 工程已打开）
+python capture.py --health
+
+# 2. 抓快照并直接生成头文件
+python capture.py --project 我的工程 --out snapshot.json --header board_pins.h
+```
+
+`capture.py` 调的是官方 `easyeda sch read`，那一步返回的每只脚都带 JSON 权威网表（来自官方制造网表，与 `sch check` 同源，不是几何推断）。链路没通就退出，不生成任何东西。
+
+链路前提四条，缺一条都会拦在第一步：daemon 在跑、扩展 Enabled、Config 页签勾了「允许外部交互」、EDA 里打开着工程。
+
+## 五、三个测试案例
+
+都是可直接跑的完整场景，固件样本在 `fixtures/firmware/`。
+
+| 案例 | 快照 | 固件 | 期望 |
+|---|---|---|---|
+| 1. 干净板 | `case1-esp32s3-clean.json` | `esp32s3-good/app_pins.h` | 0 差异，退出码 0 |
+| 2. 改版漂移 | `case2-esp32s3-repin.json`（LED 挪到 IO7） | `esp32s3-drift/app_pins.h`（还写 4） | 1 条 `PIN_NUMBER_MISMATCH`，指出应改 7，退出码 2 |
+| 3. 双主控抢线 | `case3-multi-controller.json`（ESP32 + STM32） | `mcu-b/mcu_b_pins.h` | 2 条 `NET_SHARED_BY_CONTROLLERS` + 2 条 `FIRMWARE_PIN_ON_RESERVED`，退出码 2 |
+
+案例 2 有个反向对照：同一份漂移固件对着**旧**快照（case1）跑是 0 差异。这证明报的错真来自设计变更，不是工具噪声。
+
+跑法：
+
+```bash
+python -m pincontract check fixtures/case2-esp32s3-repin.json --firmware fixtures/firmware/esp32s3-drift
+```
+
+## 六、判据都带理由
+
+`check` 报的每一类差异，都是踩过误报之后定下来的：
+
+| 代码 | 级别 | 判据 |
+|---|---|---|
+| `PIN_NUMBER_MISMATCH` | error | 宏名对得上网络，但固件写的编号和原理图不符 |
+| `PIN_IS_MODULE_PAD` | error | 把模块焊盘号当 IO 号写了（焊盘 4 ≠ GPIO 4） |
+| `NET_SHARED_BY_CONTROLLERS` | error | 一条网络挂了两只以上主控脚，固件不能各自驱动 |
+| `FIRMWARE_PIN_ON_RESERVED` | error/warn | 固件指向的脚是 EN/BOOT/USB 这类固定功能脚 |
+| `NET_NOT_IN_SCHEMATIC` | error | 宏名里带的网络名在原理图上不存在（笔误或图改过） |
+| `FIRMWARE_PIN_DUPLICATE` | error | 同一只脚被指向**不同网络**的多个宏占用 |
+| `PIN_NOT_IN_SCHEMATIC` | warn | 宏的编号不存在于任何主控 |
+| `SIGNAL_MISSING_IN_FIRMWARE` | info | 原理图接了信号，固件没有对应宏 |
+
+几条特意留的余地：
+
+- `GPIO_NUM_5` 和 `(gpio_num_t)5` 是同一只脚的两种写法，不算冲突——只有指向**不同网络**才算。
+- 电源/地脚、固定功能脚不进 `SIGNAL_MISSING_IN_FIRMWARE`，否则每条板子刷十几条噪音。
+- `warn` / `info` 不影响退出码。CI 只该被真错误拦住。
+
+## 七、接进 CI
+
+退出码就是为了这个设计的：`0` 干净、`1` 输入错误、`2` 有 error 级差异。
+
+```yaml
+# .github/workflows/pin-contract.yml（本仓库自带，改路径即可用）
+- name: 固件引脚 vs 原理图
+  run: |
+    easyeda sch read --project "$PROJECT" --page all > snapshot.json
+    python -m pincontract check snapshot.json --firmware firmware/
+```
+
+原理图改版后忘了同步固件，PR 会红。这是这套工具最实际的用法。
+
+## 八、目标验收表
+
+对照立项时写的目标，逐条给可核验的证据。
+
+| # | 立项目标 | 怎么验 | 结果 |
+|---|---|---|---|
+| 1 | 从真实 EDA 工程生成固件引脚头文件 | `python capture.py --project X --header board_pins.h` | 链路待连通（见下方"当前状态"） |
+| 2 | 生成物带完整溯源（哪张图、哪份规则、哪次快照） | 看头文件顶部 banner：工程/图页/快照 SHA/规则 SHA/重生成命令 | ✅ 见 `out/case1.h` 前 12 行 |
+| 3 | 每只脚都能追到网表，不是猜 | `out/case1.md` 逐脚列 net/role/固件编号 | ✅ 31 只脚全列 |
+| 4 | 推导不出编号时不猜、留空 | `unresolved` 字段 + 测试 `test_unknown_pin_has_no_guess` | ✅ |
+| 5 | 抓出"改版后固件没跟上" | 案例 2：报 `PIN_NUMBER_MISMATCH` 并给正确编号 | ✅ 退出码 2 |
+| 6 | 同一份固件对旧图不误报 | 案例 2 对照：drift 固件 × case1 快照 = 0 差异 | ✅ |
+| 7 | 抓出多主控抢线 | 案例 3：2 条 `NET_SHARED_BY_CONTROLLERS` | ✅ |
+| 8 | 能就地修复且不改风格 | `pincontract fix --apply` 保留 `GPIO_NUM_n` / `"PA5"` 原写法 | ✅ `pincontract/fix.py` |
+| 9 | 网表静音时拒绝出结论 | `case3-netlist-muted.json` 抛 `NETLIST_MUTED` | ✅ `test_muted_netlist_is_an_error` |
+| 10 | 至少 3 个可运行测试案例 | 见第五节，全部实跑 | ✅ |
+| 11 | 自动化测试 | `python -m unittest discover -s tests` | ✅ 26 tests OK |
+| 12 | 零依赖、评委机器直接跑 | 只用标准库 | ✅ |
+| 13 | 能进 CI | 退出码 0/1/2 语义 + 自带 workflow | ✅ |
+
+## 九、当前状态与边界
+
+**已验证**：解析、契约生成、头文件/表格/PlatformIO 输出、反向校验、自动修复、26 个单元测试、一键演示、CI workflow。全部在本机实跑，输出见上。
+
+**待连通**：`capture.py` 接真实 EDA 的那一段。本机 `easyeda health` 目前 `connector: fail`（daemon v1.24.0 正常，EDA 4.1.60 里连接器扩展未激活）。这条链路的代码已写完并通过 health 门禁的错误分支验证，等窗口连上即可跑通。fixtures 里的快照 JSON 是照 `sch read` 的返回结构手写的，字段名与嵌套层级逐一对照过官方连接器源码。
+
+**明确的边界**：
+
+- 只处理"引脚定义"这一层。不生成外设初始化代码，不判断电气参数是否合适。
+- 规则表覆盖 ESP32 / STM32 / nRF / RP2040 四类命名。其他系列要加规则，不加就进 `unresolved`。
+- 网络名拼错不自动改。改哪个名字是人的决定，工具猜一个反而把错藏起来。
+
+## 十、为什么值得做
+
+官方选题里有"嵌入式开发 AI 助手"，多数做法是让 AI 直接写固件。这条路的问题在于：AI 写代码需要引脚信息，而引脚信息恰恰是最容易错、最难验证的那部分。让 AI 猜引脚，等于把最不可靠的环节交给最会编的东西。
+
+这套工具反过来——先把引脚事实固定成机器可校验的契约，再让任何一方（人、AI、CI）去对。契约本身来自官方网表，不带猜测。
+
+在这个基础上接 AI 才有意义：AI 不用猜 IO4 是 LED 还是按键，它读契约就知道。
+
+## 许可
+
+MIT，见 `LICENSE`。
