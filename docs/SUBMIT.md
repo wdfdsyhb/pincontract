@@ -80,7 +80,7 @@ python tools/make_demo_video.py demo/video/pincontract-demo.mp4
 
 ## 三、发布前检查表
 
-- [ ] 成片 `demo/video/pincontract-demo.mp4` 已随仓库提交（6.2 MB，GitHub 直接放得下）
+- [ ] 成片 `demo/video/pincontract-demo.mp4` 已随仓库提交（3.7 MB，GitHub 直接放得下）
 - [ ] 字幕/旁白里提到的器件数与网络数与 `demo/snapshot.json` 一致（22 / 8）
 - [ ] README 第九节的验收表编号与成片一致（31 个测试）
 - [ ] 视频简介里带 `#嘉立创EDA AI生态热身赛`
