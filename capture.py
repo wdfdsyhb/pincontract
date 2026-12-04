@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -61,14 +62,63 @@ def gate(cli: str) -> None:
     print("链路检查通过")
 
 
+_PLACEHOLDER = re.compile(r"^=\{.*\}$")
+
+
+def enrich_names(cli: str, project: str | None, body: dict) -> int:
+    """把 `={Manufacturer Part}` 这种模板名换成库里真实器件名。
+
+    sch read 只回报符号上的显示名，很多库器件把名字写成 `={Manufacturer Part}`
+    这种表达式占位符；真正的型号在 sch list 的 component.name / device.name 里。
+    这里按位号对齐后回填，填不上的保留原样并在 result 里记一笔，不猜。"""
+    if not isinstance(body, dict):
+        return 0
+    cmd = ["sch", "list"]
+    if project:
+        cmd += ["--project", project]
+    code, out = run_cli(cli, *cmd)
+    if code != 0:
+        print("警告：sch list 失败，器件名保持原样", file=sys.stderr)
+        return 0
+    try:
+        doc = json.loads(out)
+    except json.JSONDecodeError:
+        return 0
+    listed = (doc.get("result") or {}).get("components") or []
+    by_desig = {}
+    for item in listed:
+        desig = str(item.get("designator") or "").strip()
+        if not desig:
+            continue
+        real = str((item.get("component") or {}).get("name") or "").strip()
+        if real and not _PLACEHOLDER.match(real):
+            by_desig[desig] = (real, str(item.get("supplierId") or ""))
+    filled = 0
+    for item in body.get("components") or []:
+        desig = str(item.get("designator") or "").strip()
+        name = str(item.get("name") or "").strip()
+        hit = by_desig.get(desig)
+        if not hit:
+            continue
+        if not name or _PLACEHOLDER.match(name):
+            item["name"] = hit[0]
+            item["nameSource"] = "sch list component.name"
+            filled += 1
+        if not item.get("supplierId") and hit[1]:
+            item["supplierId"] = hit[1]
+    return filled
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="从嘉立创EDA抓原理图快照并生成引脚契约")
     ap.add_argument("--cli", help="easyeda 可执行文件路径（默认自动找）")
     ap.add_argument("--project", help="工程名或 uuid；省略则用当前打开的工程")
-    ap.add_argument("--page", default="all", help="图页名，默认 all")
+    ap.add_argument("--page", help="图页名或 uuid；省略即整张原理图（--page all 不是合法值）")
     ap.add_argument("--out", default="snapshot.json", help="快照输出路径")
     ap.add_argument("--header", help="顺手生成的 C 头文件路径")
     ap.add_argument("--json", dest="contract_json", help="顺手生成的契约 JSON 路径")
+    ap.add_argument("--markdown", help="顺手生成的 Markdown 引脚表路径")
+    ap.add_argument("--pio", help="顺手生成的 platformio.ini 片段路径")
     ap.add_argument("--rules", help="引脚规则表")
     ap.add_argument("--health", action="store_true", help="只检查链路")
     ap.add_argument("--list", action="store_true", help="列出现打开的工程")
@@ -82,7 +132,8 @@ def main() -> int:
         return code
 
     if args.list:
-        code, out = run_cli(cli, "project", "list")
+        # 没有 project list 子命令；当前打开的工程和窗口从 health 里读
+        code, out = run_cli(cli, "health", "--json")
         print(out.rstrip())
         return code
 
@@ -91,7 +142,8 @@ def main() -> int:
     cmd = ["sch", "read"]
     if args.project:
         cmd += ["--project", args.project]
-    cmd += ["--page", args.page]
+    if args.page:
+        cmd += ["--page", args.page]
     code, out = run_cli(cli, *cmd)
     if code != 0:
         print(out.rstrip())
@@ -111,6 +163,10 @@ def main() -> int:
             file=sys.stderr,
         )
 
+    filled = enrich_names(cli, args.project, body) if isinstance(body, dict) else 0
+    if filled:
+        print(f"器件名回填 {filled} 个（来自 sch list 的库型号）")
+
     out_path = Path(args.out)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -118,7 +174,7 @@ def main() -> int:
     n_net = len(body.get("nets") or []) if isinstance(body, dict) else 0
     print(f"已写出 {out_path}（{n_comp} 个器件，{n_net} 个网络）")
 
-    if args.header or args.contract_json:
+    if args.header or args.contract_json or args.markdown or args.pio:
         py = sys.executable
         gen = [py, "-m", "pincontract", "gen", str(out_path)]
         if args.project:
@@ -129,6 +185,10 @@ def main() -> int:
             gen += ["-o", args.header]
         if args.contract_json:
             gen += ["--json", args.contract_json]
+        if args.markdown:
+            gen += ["--markdown", args.markdown]
+        if args.pio:
+            gen += ["--pio", args.pio]
         proc = subprocess.run(gen, capture_output=True, text=True, encoding="utf-8", errors="replace")
         print((proc.stdout or "") + (proc.stderr or ""))
         return proc.returncode

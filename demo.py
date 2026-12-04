@@ -5,7 +5,7 @@
 
 不依赖网络、不依赖 EDA 窗口——用 fixtures/ 里两份快照模拟"打样前的原理图"
 和"改版后的原理图"。要在真实工程上跑，把快照换成：
-    easyeda sch read --project 你的工程 --page all > snapshot.json
+    python capture.py --project 你的工程 --out snapshot.json
 
 演示四幕（每幕都打印实际命令与实际输出，不预置结果）：
   1. 正向：从 case1 快照生成 board_pins.h

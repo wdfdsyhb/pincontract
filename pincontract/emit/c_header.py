@@ -27,8 +27,8 @@ _BANNER = """/*
  * 规则: {rule_path} ({rule_sha})
  *
  * 重新生成:
- *   easyeda sch read --project {project} --page {page} > snapshot.json
- *   pincontract gen snapshot.json --rules {rule_path} -o {filename}
+ *   python capture.py --project {project} --out snapshot.json --header {filename}
+ *   （capture.py 内部即 easyeda sch read + sch list，不要手写 --page）
  */"""
 
 

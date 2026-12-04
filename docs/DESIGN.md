@@ -5,7 +5,7 @@
 ## 数据流
 
 ```
-easyeda sch read --project X --page all
+python capture.py --project X --out snapshot.json
   |  { components[], nets[], floatingPins[], netlistAvailable, check }
   v
 pincontract/ingest.py   load_snapshot()

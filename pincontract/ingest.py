@@ -136,9 +136,25 @@ def parse_snapshot(
     floating = [str(x) for x in (body.get("floatingPins") or [])]
     digest = hashlib.sha256(json.dumps(body, sort_keys=True).encode("utf-8")).hexdigest()
 
+    # 工程名与文档 uuid 在响应外壳的 context 里；没有 --page 时用它标页，
+    # 不要写成 "all"（那不是合法页名，会让重新生成的命令行跑不通）。
+    ctx = doc.get("context") if isinstance(doc.get("context"), dict) else {}
+    page_label = (
+        page
+        or str(body.get("page") or "").strip()
+        or str(ctx.get("documentUuid") or "").strip()
+        or "整张原理图"
+    )
+    project_label = (
+        project
+        or str(body.get("project") or "").strip()
+        or str(ctx.get("projectName") or "").strip()
+        or "unnamed"
+    )
+
     return Snapshot(
-        project=project or str(body.get("project") or doc.get("project") or "unnamed"),
-        page=page or str(body.get("page") or body.get("documentUuid") or "all"),
+        project=project_label,
+        page=page_label,
         captured_at=datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
         netlist_available=True,
         components=components,
