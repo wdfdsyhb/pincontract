@@ -1,0 +1,665 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-04T02:21:22+00:00",
+  "source": {
+    "project": "pincontract-demo",
+    "page": "aa947935cee9d394",
+    "snapshotSha256": "53c2ae922616e1be75e391cdc75c65ea88f7d55951538d2daf88d345ab5a5ef0",
+    "snapshotPath": "demo\\snapshot.json",
+    "netlistAvailable": true,
+    "tool": "easyeda sch read (CLI 1.24.0)"
+  },
+  "controllers": [
+    {
+      "designator": "U1",
+      "name": "ESP32-S3-WROOM-1",
+      "footprint": "{'libraryUuid': '0819f05c4eef4c71ace90d822a990e87', 'name': 'WIRELM-SMD_ESP32-S3-WROOM-1', 'uuid': '13bd741cf4ec271c'}",
+      "supplierId": "C9900163599",
+      "pinCount": 41,
+      "assignableCount": 1,
+      "spareCount": 32,
+      "pins": [
+        {
+          "number": "1",
+          "name": "GND",
+          "net": "GND",
+          "role": "ground",
+          "roleReason": "网络 GND 是地",
+          "firmwarePin": null,
+          "firmwareRule": "",
+          "reservedReason": null,
+          "assignable": false,
+          "spare": false
+        },
+        {
+          "number": "2",
+          "name": "3V3",
+          "net": "3V3",
+          "role": "power",
+          "roleReason": "网络 3V3 是电源轨",
+          "firmwarePin": null,
+          "firmwareRule": "",
+          "reservedReason": null,
+          "assignable": false,
+          "spare": false
+        },
+        {
+          "number": "3",
+          "name": "EN",
+          "net": "EN",
+          "role": "reserved",
+          "roleReason": "脚名 EN 属芯片固定功能（EN）",
+          "firmwarePin": null,
+          "firmwareRule": "",
+          "reservedReason": null,
+          "assignable": false,
+          "spare": false
+        },
+        {
+          "number": "4",
+          "name": "IO4",
+          "net": "LED_GPIO",
+          "role": "gpio",
+          "roleReason": "接在信号网络 LED_GPIO 上",
+          "firmwarePin": "4",
+          "firmwareRule": "espressif-io",
+          "reservedReason": null,
+          "assignable": true,
+          "spare": false
+        },
+        {
+          "number": "5",
+          "name": "IO5",
+          "net": null,
+          "role": "spare",
+          "roleReason": "脚名 IO5 是通用 IO，当前未接信号（空闲可用）",
+          "firmwarePin": "5",
+          "firmwareRule": "espressif-io",
+          "reservedReason": null,
+          "assignable": false,
+          "spare": true
+        },
+        {
+          "number": "6",
+          "name": "IO6",
+          "net": null,
+          "role": "spare",
+          "roleReason": "脚名 IO6 是通用 IO，当前未接信号（空闲可用）",
+          "firmwarePin": "6",
+          "firmwareRule": "espressif-io",
+          "reservedReason": null,
+          "assignable": false,
+          "spare": true
+        },
+        {
+          "number": "7",
+          "name": "IO7",
+          "net": null,
+          "role": "spare",
+          "roleReason": "脚名 IO7 是通用 IO，当前未接信号（空闲可用）",
+          "firmwarePin": "7",
+          "firmwareRule": "espressif-io",
+          "reservedReason": null,
+          "assignable": false,
+          "spare": true
+        },
+        {
+          "number": "8",
+          "name": "IO15",
+          "net": null,
+          "role": "spare",
+          "roleReason": "脚名 IO15 是通用 IO，当前未接信号（空闲可用）",
+          "firmwarePin": "15",
+          "firmwareRule": "espressif-io",
+          "reservedReason": null,
+          "assignable": false,
+          "spare": true
+        },
+        {
+          "number": "9",
+          "name": "IO16",
+          "net": null,
+          "role": "spare",
+          "roleReason": "脚名 IO16 是通用 IO，当前未接信号（空闲可用）",
+          "firmwarePin": "16",
+          "firmwareRule": "espressif-io",
+          "reservedReason": null,
+          "assignable": false,
+          "spare": true
+        },
+        {
+          "number": "10",
+          "name": "IO17",
+          "net": null,
+          "role": "spare",
+          "roleReason": "脚名 IO17 是通用 IO，当前未接信号（空闲可用）",
+          "firmwarePin": "17",
+          "firmwareRule": "espressif-io",
+          "reservedReason": null,
+          "assignable": false,
+          "spare": true
+        },
+        {
+          "number": "11",
+          "name": "IO18",
+          "net": null,
+          "role": "spare",
+          "roleReason": "脚名 IO18 是通用 IO，当前未接信号（空闲可用）",
+          "firmwarePin": "18",
+          "firmwareRule": "espressif-io",
+          "reservedReason": null,
+          "assignable": false,
+          "spare": true
+        },
+        {
+          "number": "12",
+          "name": "IO8",
+          "net": null,
+          "role": "spare",
+          "roleReason": "脚名 IO8 是通用 IO，当前未接信号（空闲可用）",
+          "firmwarePin": "8",
+          "firmwareRule": "espressif-io",
+          "reservedReason": null,
+          "assignable": false,
+          "spare": true
+        },
+        {
+          "number": "13",
+          "name": "IO19",
+          "net": null,
+          "role": "spare",
+          "roleReason": "脚名 IO19 是通用 IO，当前未接信号（空闲可用）",
+          "firmwarePin": "19",
+          "firmwareRule": "espressif-io",
+          "reservedReason": null,
+          "assignable": false,
+          "spare": true
+        },
+        {
+          "number": "14",
+          "name": "IO20",
+          "net": null,
+          "role": "spare",
+          "roleReason": "脚名 IO20 是通用 IO，当前未接信号（空闲可用）",
+          "firmwarePin": "20",
+          "firmwareRule": "espressif-io",
+          "reservedReason": null,
+          "assignable": false,
+          "spare": true
+        },
+        {
+          "number": "15",
+          "name": "IO3",
+          "net": null,
+          "role": "spare",
+          "roleReason": "脚名 IO3 是通用 IO，当前未接信号（空闲可用）",
+          "firmwarePin": "3",
+          "firmwareRule": "espressif-io",
+          "reservedReason": null,
+          "assignable": false,
+          "spare": true
+        },
+        {
+          "number": "16",
+          "name": "IO46",
+          "net": null,
+          "role": "spare",
+          "roleReason": "脚名 IO46 是通用 IO，当前未接信号（空闲可用）",
+          "firmwarePin": "46",
+          "firmwareRule": "espressif-io",
+          "reservedReason": null,
+          "assignable": false,
+          "spare": true
+        },
+        {
+          "number": "17",
+          "name": "IO9",
+          "net": null,
+          "role": "spare",
+          "roleReason": "脚名 IO9 是通用 IO，当前未接信号（空闲可用）",
+          "firmwarePin": "9",
+          "firmwareRule": "espressif-io",
+          "reservedReason": null,
+          "assignable": false,
+          "spare": true
+        },
+        {
+          "number": "18",
+          "name": "IO10",
+          "net": null,
+          "role": "spare",
+          "roleReason": "脚名 IO10 是通用 IO，当前未接信号（空闲可用）",
+          "firmwarePin": "10",
+          "firmwareRule": "espressif-io",
+          "reservedReason": null,
+          "assignable": false,
+          "spare": true
+        },
+        {
+          "number": "19",
+          "name": "IO11",
+          "net": null,
+          "role": "spare",
+          "roleReason": "脚名 IO11 是通用 IO，当前未接信号（空闲可用）",
+          "firmwarePin": "11",
+          "firmwareRule": "espressif-io",
+          "reservedReason": null,
+          "assignable": false,
+          "spare": true
+        },
+        {
+          "number": "20",
+          "name": "IO12",
+          "net": null,
+          "role": "spare",
+          "roleReason": "脚名 IO12 是通用 IO，当前未接信号（空闲可用）",
+          "firmwarePin": "12",
+          "firmwareRule": "espressif-io",
+          "reservedReason": null,
+          "assignable": false,
+          "spare": true
+        },
+        {
+          "number": "21",
+          "name": "IO13",
+          "net": null,
+          "role": "spare",
+          "roleReason": "脚名 IO13 是通用 IO，当前未接信号（空闲可用）",
+          "firmwarePin": "13",
+          "firmwareRule": "espressif-io",
+          "reservedReason": null,
+          "assignable": false,
+          "spare": true
+        },
+        {
+          "number": "22",
+          "name": "IO14",
+          "net": null,
+          "role": "spare",
+          "roleReason": "脚名 IO14 是通用 IO，当前未接信号（空闲可用）",
+          "firmwarePin": "14",
+          "firmwareRule": "espressif-io",
+          "reservedReason": null,
+          "assignable": false,
+          "spare": true
+        },
+        {
+          "number": "23",
+          "name": "IO21",
+          "net": null,
+          "role": "spare",
+          "roleReason": "脚名 IO21 是通用 IO，当前未接信号（空闲可用）",
+          "firmwarePin": "21",
+          "firmwareRule": "espressif-io",
+          "reservedReason": null,
+          "assignable": false,
+          "spare": true
+        },
+        {
+          "number": "24",
+          "name": "IO47",
+          "net": null,
+          "role": "spare",
+          "roleReason": "脚名 IO47 是通用 IO，当前未接信号（空闲可用）",
+          "firmwarePin": "47",
+          "firmwareRule": "espressif-io",
+          "reservedReason": null,
+          "assignable": false,
+          "spare": true
+        },
+        {
+          "number": "25",
+          "name": "IO48",
+          "net": null,
+          "role": "spare",
+          "roleReason": "脚名 IO48 是通用 IO，当前未接信号（空闲可用）",
+          "firmwarePin": "48",
+          "firmwareRule": "espressif-io",
+          "reservedReason": null,
+          "assignable": false,
+          "spare": true
+        },
+        {
+          "number": "26",
+          "name": "IO45",
+          "net": null,
+          "role": "spare",
+          "roleReason": "脚名 IO45 是通用 IO，当前未接信号（空闲可用）",
+          "firmwarePin": "45",
+          "firmwareRule": "espressif-io",
+          "reservedReason": null,
+          "assignable": false,
+          "spare": true
+        },
+        {
+          "number": "27",
+          "name": "IO0",
+          "net": "BOOT",
+          "role": "reserved",
+          "roleReason": "网络 BOOT 属固定外设/下载口（BOOT）",
+          "firmwarePin": "0",
+          "firmwareRule": "espressif-io",
+          "reservedReason": null,
+          "assignable": false,
+          "spare": false
+        },
+        {
+          "number": "28",
+          "name": "IO35",
+          "net": null,
+          "role": "spare",
+          "roleReason": "脚名 IO35 是通用 IO，当前未接信号（空闲可用）",
+          "firmwarePin": "35",
+          "firmwareRule": "espressif-io",
+          "reservedReason": null,
+          "assignable": false,
+          "spare": true
+        },
+        {
+          "number": "29",
+          "name": "IO36",
+          "net": null,
+          "role": "spare",
+          "roleReason": "脚名 IO36 是通用 IO，当前未接信号（空闲可用）",
+          "firmwarePin": "36",
+          "firmwareRule": "espressif-io",
+          "reservedReason": null,
+          "assignable": false,
+          "spare": true
+        },
+        {
+          "number": "30",
+          "name": "IO37",
+          "net": null,
+          "role": "spare",
+          "roleReason": "脚名 IO37 是通用 IO，当前未接信号（空闲可用）",
+          "firmwarePin": "37",
+          "firmwareRule": "espressif-io",
+          "reservedReason": null,
+          "assignable": false,
+          "spare": true
+        },
+        {
+          "number": "31",
+          "name": "IO38",
+          "net": null,
+          "role": "spare",
+          "roleReason": "脚名 IO38 是通用 IO，当前未接信号（空闲可用）",
+          "firmwarePin": "38",
+          "firmwareRule": "espressif-io",
+          "reservedReason": null,
+          "assignable": false,
+          "spare": true
+        },
+        {
+          "number": "32",
+          "name": "IO39",
+          "net": null,
+          "role": "spare",
+          "roleReason": "脚名 IO39 是通用 IO，当前未接信号（空闲可用）",
+          "firmwarePin": "39",
+          "firmwareRule": "espressif-io",
+          "reservedReason": null,
+          "assignable": false,
+          "spare": true
+        },
+        {
+          "number": "33",
+          "name": "IO40",
+          "net": null,
+          "role": "spare",
+          "roleReason": "脚名 IO40 是通用 IO，当前未接信号（空闲可用）",
+          "firmwarePin": "40",
+          "firmwareRule": "espressif-io",
+          "reservedReason": null,
+          "assignable": false,
+          "spare": true
+        },
+        {
+          "number": "34",
+          "name": "IO41",
+          "net": null,
+          "role": "spare",
+          "roleReason": "脚名 IO41 是通用 IO，当前未接信号（空闲可用）",
+          "firmwarePin": "41",
+          "firmwareRule": "espressif-io",
+          "reservedReason": null,
+          "assignable": false,
+          "spare": true
+        },
+        {
+          "number": "35",
+          "name": "IO42",
+          "net": null,
+          "role": "spare",
+          "roleReason": "脚名 IO42 是通用 IO，当前未接信号（空闲可用）",
+          "firmwarePin": "42",
+          "firmwareRule": "espressif-io",
+          "reservedReason": null,
+          "assignable": false,
+          "spare": true
+        },
+        {
+          "number": "36",
+          "name": "RXD0",
+          "net": "U0RXD",
+          "role": "reserved",
+          "roleReason": "网络 U0RXD 属固定外设/下载口（U0RXD）",
+          "firmwarePin": null,
+          "firmwareRule": "",
+          "reservedReason": null,
+          "assignable": false,
+          "spare": false
+        },
+        {
+          "number": "37",
+          "name": "TXD0",
+          "net": "U0TXD",
+          "role": "reserved",
+          "roleReason": "网络 U0TXD 属固定外设/下载口（U0TXD）",
+          "firmwarePin": null,
+          "firmwareRule": "",
+          "reservedReason": null,
+          "assignable": false,
+          "spare": false
+        },
+        {
+          "number": "38",
+          "name": "IO2",
+          "net": null,
+          "role": "spare",
+          "roleReason": "脚名 IO2 是通用 IO，当前未接信号（空闲可用）",
+          "firmwarePin": "2",
+          "firmwareRule": "espressif-io",
+          "reservedReason": null,
+          "assignable": false,
+          "spare": true
+        },
+        {
+          "number": "39",
+          "name": "IO1",
+          "net": null,
+          "role": "spare",
+          "roleReason": "脚名 IO1 是通用 IO，当前未接信号（空闲可用）",
+          "firmwarePin": "1",
+          "firmwareRule": "espressif-io",
+          "reservedReason": null,
+          "assignable": false,
+          "spare": true
+        },
+        {
+          "number": "40",
+          "name": "GND",
+          "net": "GND",
+          "role": "ground",
+          "roleReason": "网络 GND 是地",
+          "firmwarePin": null,
+          "firmwareRule": "",
+          "reservedReason": null,
+          "assignable": false,
+          "spare": false
+        },
+        {
+          "number": "41",
+          "name": "EPAD",
+          "net": "GND",
+          "role": "ground",
+          "roleReason": "网络 GND 是地",
+          "firmwarePin": null,
+          "firmwareRule": "",
+          "reservedReason": null,
+          "assignable": false,
+          "spare": false
+        }
+      ]
+    }
+  ],
+  "signals": [
+    {
+      "net": "BOOT",
+      "direction": "unknown",
+      "directionConfidence": "none",
+      "directionReason": "规则表没有匹配到方向线索，需人判",
+      "controllers": [
+        {
+          "designator": "U1",
+          "pin": "27",
+          "firmwarePin": "0"
+        }
+      ],
+      "endpoints": [
+        {
+          "designator": "R3",
+          "pin": "1",
+          "pinName": "1",
+          "kind": "passive"
+        },
+        {
+          "designator": "U1",
+          "pin": "27",
+          "pinName": "IO0",
+          "kind": "controller"
+        }
+      ]
+    },
+    {
+      "net": "EN",
+      "direction": "unknown",
+      "directionConfidence": "none",
+      "directionReason": "规则表没有匹配到方向线索，需人判",
+      "controllers": [
+        {
+          "designator": "U1",
+          "pin": "3",
+          "firmwarePin": null
+        }
+      ],
+      "endpoints": [
+        {
+          "designator": "R1",
+          "pin": "2",
+          "pinName": "2",
+          "kind": "passive"
+        },
+        {
+          "designator": "U1",
+          "pin": "3",
+          "pinName": "EN",
+          "kind": "controller"
+        }
+      ]
+    },
+    {
+      "net": "LED_GPIO",
+      "direction": "output",
+      "directionConfidence": "hint",
+      "directionReason": "网络名指向指示/背光类负载",
+      "controllers": [
+        {
+          "designator": "U1",
+          "pin": "4",
+          "firmwarePin": "4"
+        }
+      ],
+      "endpoints": [
+        {
+          "designator": "R2",
+          "pin": "1",
+          "pinName": "1",
+          "kind": "passive"
+        },
+        {
+          "designator": "U1",
+          "pin": "4",
+          "pinName": "IO4",
+          "kind": "controller"
+        }
+      ]
+    },
+    {
+      "net": "U0RXD",
+      "direction": "unknown",
+      "directionConfidence": "none",
+      "directionReason": "规则表没有匹配到方向线索，需人判",
+      "controllers": [
+        {
+          "designator": "U1",
+          "pin": "36",
+          "firmwarePin": null
+        }
+      ],
+      "endpoints": [
+        {
+          "designator": "J1",
+          "pin": "4",
+          "pinName": "4",
+          "kind": "peripheral"
+        },
+        {
+          "designator": "U1",
+          "pin": "36",
+          "pinName": "RXD0",
+          "kind": "controller"
+        }
+      ]
+    },
+    {
+      "net": "U0TXD",
+      "direction": "unknown",
+      "directionConfidence": "none",
+      "directionReason": "规则表没有匹配到方向线索，需人判",
+      "controllers": [
+        {
+          "designator": "U1",
+          "pin": "37",
+          "firmwarePin": null
+        }
+      ],
+      "endpoints": [
+        {
+          "designator": "J1",
+          "pin": "3",
+          "pinName": "3",
+          "kind": "peripheral"
+        },
+        {
+          "designator": "U1",
+          "pin": "37",
+          "pinName": "TXD0",
+          "kind": "controller"
+        }
+      ]
+    }
+  ],
+  "issues": [],
+  "unresolved": [],
+  "summary": {
+    "controllers": 1,
+    "assignablePins": 1,
+    "sparePins": 32,
+    "signals": 5,
+    "errors": 0,
+    "warnings": 0,
+    "unresolved": 0
+  }
+}
