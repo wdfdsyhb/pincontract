@@ -184,7 +184,13 @@ python -m pincontract check fixtures/case2-esp32s3-repin.json --firmware fixture
 
 ## 九、当前状态与边界
 
-**已端到端跑通**：`capture.py` → `easyeda sch read` → `pincontract gen` 这条链路在真实工程上实跑过。证据留在 `demo/`：
+**已端到端跑通**：`capture.py` → `easyeda sch read` → `pincontract gen` 这条链路在真实工程上实跑过。
+
+![被采集的原理图](docs/images/schematic.png)
+
+被采集的工程真身——嘉立创EDA 专业版 V4.1.123 打开 `pincontract-demo` 的 P1 页，五个功能分区（MCU / POWER / BOOT / UART / LED），粉色框是 `sch zone-draw` 画的。
+
+证据留在 `demo/`：
 
 | 文件 | 内容 |
 |---|---|
