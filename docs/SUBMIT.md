@@ -41,7 +41,7 @@ pincontract —— 固件-硬件引脚契约生成器
 AI 生成引脚定义这件事本身不可靠——模型不知道你的板子怎么接的。可靠的做法是先有一份从工程数据导出的契约，让 AI 和人都对着契约写代码，写错了立刻被 check 拦住。这是 AI 辅助硬件开发里最底层的一块基础设施。
 
 五、交付物
-GitHub 公开仓库（中文 README + 13 条目标验收表 + 3 个可运行测试案例 + 26 个单元测试 + 四幕演示脚本 + CI 配置）、演示视频。
+GitHub 公开仓库（中文 README + 13 条目标验收表 + 3 个可运行测试案例 + 31 个单元测试 + 四幕演示脚本 + CI 配置）、演示视频。
 ```
 
 ## 二、演示视频脚本
@@ -60,7 +60,9 @@ GitHub 公开仓库（中文 README + 13 条目标验收表 + 3 个可运行测�
 
 ### 第 1 幕 从原理图生成契约（40 秒）
 
-操作：终端里跑 `python capture.py --project <工程名> --header board_pins.h`（如果链路没通，退到 `python -m pincontract gen fixtures/case1-esp32s3-clean.json -o board_pins.h`，并在旁白里说明这是同一份快照格式）。
+操作：先 `python capture.py --health` 亮出链路已连，再跑 `python capture.py --project pincontract-demo --header demo/board_pins.h`，让「器件名回填 8 个 / 22 器件 8 网络 / 主控 1｜可分配脚 1｜信号 5」那几行停住两秒。
+
+备用（评委机器没有 EDA）：`python -m pincontract gen fixtures/case1-esp32s3-clean.json -o board_pins.h`，旁白里说明这是同一份快照格式。
 
 然后打开生成的 `board_pins.h`，滚到 banner 那一段停下。
 
@@ -120,7 +122,7 @@ GitHub 公开仓库（中文 README + 13 条目标验收表 + 3 个可运行测�
 
 ### 第 6 幕 收尾（20 秒）
 
-画面：`python -m unittest discover -s tests -v` 跑到 OK，26 个用例。
+画面：`python -m unittest discover -s tests -v` 跑到 OK，31 个用例。
 
 旁白：
 
@@ -147,7 +149,7 @@ pincontract —— 从嘉立创EDA原理图反向生成固件引脚契约。
 复现（不需要 EDA 环境，仓库内自带三份快照）：
   git clone <仓库地址> && cd pincontract
   python demo.py                      # 四幕演示
-  python -m unittest discover -s tests  # 26 个单元测试
+  python -m unittest discover -s tests  # 31 个单元测试
 
 接真实 EDA 工程：
   python capture.py --health

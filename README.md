@@ -156,7 +156,7 @@ python -m pincontract check fixtures/case2-esp32s3-repin.json --firmware fixture
 # .github/workflows/pin-contract.yml（本仓库自带，改路径即可用）
 - name: 固件引脚 vs 原理图
   run: |
-    easyeda sch read --project "$PROJECT" --page all > snapshot.json
+    python capture.py --project "$PROJECT" --out snapshot.json
     python -m pincontract check snapshot.json --firmware firmware/
 ```
 
@@ -168,7 +168,7 @@ python -m pincontract check fixtures/case2-esp32s3-repin.json --firmware fixture
 
 | # | 立项目标 | 怎么验 | 结果 |
 |---|---|---|---|
-| 1 | 从真实 EDA 工程生成固件引脚头文件 | `python capture.py --project X --header board_pins.h` | 链路待连通（见下方"当前状态"） |
+| 1 | 从真实 EDA 工程生成固件引脚头文件 | `python capture.py --project pincontract-demo --header demo/board_pins.h` | ✅ 实跑，22 器件 8 网络，产出 104 行头文件 |
 | 2 | 生成物带完整溯源（哪张图、哪份规则、哪次快照） | `python -m pincontract gen fixtures/case1-esp32s3-clean.json -o out/case1.h`，看 banner：工程/图页/快照 SHA/规则 SHA/重生成命令 | ✅ 实跑，banner 在文件前 12 行 |
 | 3 | 每只脚都能追到网表，不是猜 | 同上加 `--markdown out/case1.md`，逐脚列 net/role/固件编号 | ✅ 实跑，31 只脚全列 |
 | 4 | 推导不出编号时不猜、留空 | `unresolved` 字段 + 测试 `test_unknown_pin_has_no_guess` | ✅ |
@@ -178,15 +178,27 @@ python -m pincontract check fixtures/case2-esp32s3-repin.json --firmware fixture
 | 8 | 能就地修复且不改风格 | `pincontract fix --apply` 保留 `GPIO_NUM_n` / `"PA5"` 原写法 | ✅ `pincontract/fix.py` |
 | 9 | 网表静音时拒绝出结论 | `case3-netlist-muted.json` 抛 `NETLIST_MUTED` | ✅ `test_muted_netlist_is_an_error` |
 | 10 | 至少 3 个可运行测试案例 | 见第五节，全部实跑 | ✅ |
-| 11 | 自动化测试 | `python -m unittest discover -s tests` | ✅ 26 tests OK |
+| 11 | 自动化测试 | `python -m unittest discover -s tests` | ✅ 31 tests OK（含 5 条跑真实快照的用例） |
 | 12 | 零依赖、评委机器直接跑 | 只用标准库 | ✅ |
 | 13 | 能进 CI | 退出码 0/1/2 语义 + 自带 workflow | ✅ |
 
 ## 九、当前状态与边界
 
-**已验证**：解析、契约生成、头文件/表格/PlatformIO 输出、反向校验、自动修复、26 个单元测试、一键演示、CI workflow。全部在本机实跑，跑法与输出见上。`out/` 是生成目录，不入库。
+**已端到端跑通**：`capture.py` → `easyeda sch read` → `pincontract gen` 这条链路在真实工程上实跑过。证据留在 `demo/`：
 
-**待连通**：`capture.py` 接真实 EDA 的那一段。本机 `easyeda health` 目前 `connector: fail`（daemon v1.24.0 正常，EDA 4.1.60 里连接器扩展未激活）。这条链路的代码已写完并通过 health 门禁的错误分支验证，等窗口连上即可跑通。fixtures 里的快照 JSON 是照 `sch read` 的返回结构手写的，字段名与嵌套层级逐一对照过官方连接器源码。
+| 文件 | 内容 |
+|---|---|
+| `demo/snapshot.json` | 从 `easyeda sch read` 原样抓下的原理图快照：22 个器件、8 条网络 |
+| `demo/board_pins.h` | 由该快照生成的 104 行固件头文件 |
+| `demo/contract.json` | 结构化契约（每只脚的 net / role / 固件编号 / 来源） |
+| `demo/引脚表.md` | 人读版引脚表 |
+| `demo/platformio.ini` | 生成的 PlatformIO 片段 |
+
+被采集的工程是一块为本次演示现画的 ESP32-S3 板：ESP32-S3-WROOM-1 主控、3V3 去耦（10uF + 100nF）、EN 上拉、BOOT 上拉、GPIO4 经 1k 限流点 LED、UART0 引到 4 针排针。原理图 `sch check` 全绿（0 悬空脚 / 0 悬空线 / 0 交叉 / 0 标记重叠），快照里的网表不是靠人补出来的。
+
+`tests/test_pincontract.py::TestRealEdaSnapshot` 里 5 条用例直接读这份真实快照，快照不存在时整组 skip —— CI 无 EDA 环境照样绿，有快照就自动升级成真数据校验。
+
+**已验证**：真实 EDA 采集、解析、契约生成、头文件/表格/PlatformIO 输出、反向校验、自动修复、31 个单元测试（含 5 条真实快照用例）、一键演示、CI workflow。全部实跑，跑法与输出见上。`out/` 是自行生成的目录，不入库。
 
 **明确的边界**：
 
