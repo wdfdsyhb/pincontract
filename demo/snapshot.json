@@ -1,9 +1,9 @@
 {
-  "id": "req_756",
+  "id": "req_758",
   "type": "response",
   "version": "v1",
   "windowId": "c46e1710-f88b-4b35-bfb9-dbf35b2096a6",
-  "createdAt": "2026-12-04T02:21:21.9618095Z",
+  "createdAt": "2026-12-04T02:28:18.8919909Z",
   "ok": true,
   "result": {
     "check": {
@@ -852,6 +852,6 @@
     "pageVisibility": "hidden"
   },
   "mutationContextAvailable": true,
-  "seq": 720,
+  "seq": 722,
   "seqAbandoned": 0
 }

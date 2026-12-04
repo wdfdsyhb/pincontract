@@ -3,7 +3,7 @@
  * 由 pincontract 从嘉立创EDA原理图网表生成 —— 请勿手改。
  *
  * 工程: pincontract-demo    图页: aa947935cee9d394
- * 快照: 53c2ae922616e1be  生成于 2026-12-04T02:21:22+00:00
+ * 快照: 53c2ae922616e1be  生成于 2026-12-04T02:36:55+00:00
  * 规则: fixtures/pin-rules.json (80f273bf3b02355b)
  *
  * 重新生成:

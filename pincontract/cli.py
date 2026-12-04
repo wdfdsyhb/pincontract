@@ -32,6 +32,14 @@ from .model import IngestError
 DEFAULT_RULES = Path("fixtures/pin-rules.json")
 
 
+def _display_path(p: Path) -> str:
+    """把头文件 banner 里的路径显示成仓库相对形式，避免绝对路径泄漏到产物与视频里。"""
+    try:
+        return p.resolve().relative_to(Path.cwd().resolve()).as_posix()
+    except (ValueError, OSError):
+        return p.name
+
+
 def _load_rules(path: str | None) -> RuleSet:
     p = Path(path) if path else DEFAULT_RULES
     if not p.exists():
@@ -77,7 +85,7 @@ def cmd_gen(args: argparse.Namespace) -> int:
         prefix=args.prefix,
         rules_sha=_rules_sha(rules_path),
         filename=Path(args.out).name if args.out else "board_pins.h",
-        rules_path=str(rules_path or DEFAULT_RULES),
+        rules_path=_display_path(Path(rules_path) if rules_path else DEFAULT_RULES),
     )
     if args.out:
         Path(args.out).parent.mkdir(parents=True, exist_ok=True)

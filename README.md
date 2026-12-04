@@ -206,7 +206,23 @@ python -m pincontract check fixtures/case2-esp32s3-repin.json --firmware fixture
 - 规则表覆盖 ESP32 / STM32 / nRF / RP2040 四类命名。其他系列要加规则，不加就进 `unresolved`。
 - 网络名拼错不自动改。改哪个名字是人的决定，工具猜一个反而把错藏起来。
 
-## 十、为什么值得做
+## 十、演示视频
+
+成片：`demo/video/pincontract-demo.mp4`，1920×1080 / 24fps / 2 分 12 秒 / 带中文旁白。
+
+画面不是录屏，是脚本真跑一遍命令、把真实 stdout 与退出码回放成终端。每条命令都当场执行，换台机器重跑，画面跟着真实结果变——不会出现"演示里能跑、你那儿不行"。
+
+重新生成：
+
+```bash
+python tools/make_demo_video.py demo/video/pincontract-demo.mp4
+```
+
+改旁白词改 `tools/narration.py`，删掉 `demo/video/voice/` 下的缓存会重新合成语音。依赖：`pillow`、`numpy`、`edge-tts`、`ffmpeg`——只用于出片，工具本体仍是零依赖标准库。
+
+十二幕的旁白稿与分镜说明见 `docs/SUBMIT.md`。
+
+## 十一、为什么值得做
 
 官方选题里有"嵌入式开发 AI 助手"，多数做法是让 AI 直接写固件。这条路的问题在于：AI 写代码需要引脚信息，而引脚信息恰恰是最容易错、最难验证的那部分。让 AI 猜引脚，等于把最不可靠的环节交给最会编的东西。
 

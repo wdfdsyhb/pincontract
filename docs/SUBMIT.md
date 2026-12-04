@@ -44,96 +44,42 @@ AI 生成引脚定义这件事本身不可靠——模型不知道你的板子�
 GitHub 公开仓库（中文 README + 13 条目标验收表 + 3 个可运行测试案例 + 31 个单元测试 + 四幕演示脚本 + CI 配置）、演示视频。
 ```
 
-## 二、演示视频脚本
+## 二、演示视频（已生成）
 
-目标：让人在三分钟内看懂问题存在、工具管用、异常时怎么处理。不露脸也行，屏幕录制加旁白就够。
+成片在 `demo/video/pincontract-demo.mp4`，2 分 12 秒，1920×1080，中文旁白。
 
-设备：屏幕录制（OBS 或 Win+G），分辨率 1080p，鼠标移动慢一点。
+做法跟原计划的录屏不同：`tools/make_demo_video.py` 真跑每一幕的命令，把真实 stdout 与退出码回放成终端动画，按旁白语音时长铺画面。好处是不用手速节奏、换机器重跑画面跟着真实结果变。
 
-### 第 0 幕 开场（20 秒）
+重新出片：
 
-画面：编辑器里并排两个文件——原理图截图（或 EDA 窗口）和 `app_pins.h`。
+```bash
+python tools/make_demo_video.py demo/video/pincontract-demo.mp4
+```
 
-旁白：
+改词改 `tools/narration.py`，删 `demo/video/voice/` 重新合成语音。
 
-> 一块板子的引脚，在原理图上连着网络，在固件里写死编号。中间靠人同步。改一处漏一处，就是打一版废板。
+### 十二幕分镜
 
-### 第 1 幕 从原理图生成契约（40 秒）
+| # | 幕 | 画面内容 | 在证明什么 |
+|---|---|---|---|
+| 1 | title | 一句话立题 | 同一只脚有三份定义 |
+| 2 | problem | 三行对照：原理图 / 选型表 / 固件 | 三处靠人同步 |
+| 3 | accident | 改版把 LED 从 IO4 挪到 IO7，固件那个 4 没人改 | 编译能过，只是不对 |
+| 4 | link | `capture.py --health` 亮链路 | 网表来自官方接口，不是几何猜 |
+| 5 | capture | `capture.py --project pincontract-demo --header demo/board_pins.h` | 22 器件 8 网络一条命令 |
+| 6 | header | 打开 `demo/board_pins.h` banner 与三段分段 | 产物自带溯源，按角色分段 |
+| 7 | clean | 同一只脚的两种写法不误报 | 不乱叫 |
+| 8 | drift | 改版后 `check` 报 PIN_NUMBER_MISMATCH，退出码 2 | 抓得住漂移，CI 能拦 |
+| 9 | fix | `fix --apply` 就地改，保留原写法，再查零差异 | 答案唯一才动手 |
+| 10 | muted | 网表静音 → 报错退出，不出假报告 | 拿不到数据不等于没连接 |
+| 11 | shared | 两主控抢同一根线 → 先报短接 | 严重度排序 |
+| 12 | end | 31 个测试、零依赖、三份快照 | 评委机器能验完整链路 |
 
-操作：先 `python capture.py --health` 亮出链路已连，再跑 `python capture.py --project pincontract-demo --header demo/board_pins.h`，让「器件名回填 8 个 / 22 器件 8 网络 / 主控 1｜可分配脚 1｜信号 5」那几行停住两秒。
+## 三、发布前检查表
 
-备用（评委机器没有 EDA）：`python -m pincontract gen fixtures/case1-esp32s3-clean.json -o board_pins.h`，旁白里说明这是同一份快照格式。
-
-然后打开生成的 `board_pins.h`，滚到 banner 那一段停下。
-
-旁白：
-
-> 头文件顶部写了它是从哪份快照、哪份规则、什么时间生成的，还给两条重生成命令。评审和同事看到这个文件，能一路追回原理图。
-
-继续往下滚，指到 `BOARD_U1_LED_CTRL 4`、`SPARE_IO6`、`LOCKED_USB_D 19` 三段。
-
-> 接了信号的脚给宏，没接的空脚单列一段——改板时最该派活的就是这些。锁定段是 EN、BOOT、USB 这类不能动的脚。
-
-### 第 2 幕 现有固件不误报（25 秒）
-
-操作：`python -m pincontract check fixtures/case1-esp32s3-clean.json --firmware fixtures/firmware/esp32s3-good`
-
-旁白：
-
-> 先证明它不乱叫。这份固件里的写法有 `GPIO_NUM_5` 也有 `(gpio_num_t)5`，同一只脚的两种别名，工具认得出来，不当冲突报。
-
-### 第 3 幕 改版漂移被拦住（50 秒）★ 核心
-
-操作：`python -m pincontract check fixtures/case2-esp32s3-repin.json --firmware fixtures/firmware/esp32s3-drift`
-
-停住，让报错完整显示。旁白念出关键那行：
-
-> `PIN_NUMBER_MISMATCH app_pins.h:7 BOARD_U1_LED_CTRL 指向网络 LED_CTRL，原理图上该网络挂在 U1.7（脚名 IO7，应写 7），固件写的是 4`
-
-> 原理图上把 LED 从 IO4 挪到 IO7 了，固件还写着 4。编译能过，烧进去灯不亮，查半天。
-
-再看机器可读的那份：`--json` 输出，指到 `"code": "PIN_NUMBER_MISMATCH"` 和 `"fix"` 字段。
-
-> 每条冲突都带机器能读的代码和修复建议，可以直接接进 CI 卡门禁。退出码 2 表示有 error。
-
-### 第 4 幕 修复并回归（40 秒）
-
-操作：`python -m pincontract fix fixtures/case2-esp32s3-repin.json --firmware <目录>` 先看 diff，再 `--apply`，再跑一次 check。
-
-旁白：
-
-> 编号漂移的答案是唯一的，工具直接改，还保留你原来的写法——`GPIO_NUM_4` 就改成 `GPIO_NUM_7`，不给你统一成裸数字。改完再 check，零差异。
-
-### 第 5 幕 异常处理（35 秒）★ 评审要看这个
-
-演示两件工具不硬猜的事。
-
-**一、网表静音**：`python -m pincontract check fixtures/case3-netlist-muted.json --firmware ...`
-
-> 这份快照里 `netlistAvailable` 是 false，也就是 EDA 这次没给出网表。这时候所有脚都显示未连接——但那是工具没拿到数据，不是设计结论。所以直接报错退出，不生成一份"全是断线"的假报告。
-
-**二、多主控抢线**：`python -m pincontract check fixtures/case3-multi-controller.json --firmware fixtures/firmware/mcu-b`
-
-> 这块板子上 ESP32 和 STM32 都接到了 LED_CTRL。工具报的是 `NET_SHARED_BY_CONTROLLERS`，并且把两个 owner 都列出来。这种冲突比脚号写错严重得多，所以它先报这个，不再纠结脚号。
-
-**三、宏名笔误**：改一个宏名成 `LED_CONTROL`，重跑。
-
-> `NET_NOT_IN_SCHEMATIC` —— 全图没有这个网络。这种情况工具只报不改，因为答案有两个方向：可能宏名写错了，也可能原理图漏了这根线。猜一个就把分歧抹掉了。
-
-### 第 6 幕 收尾（20 秒）
-
-画面：`python -m unittest discover -s tests -v` 跑到 OK，31 个用例。
-
-旁白：
-
-> 工具本身零依赖，纯标准库，评委机器上装个 Python 就能跑。三份测试快照都在仓库里，不需要 EDA 环境就能验完整链路。
-
-## 三、录制检查表
-
-- [ ] 终端字号调到 18pt 以上，观众看得清
-- [ ] 先在干净目录跑一遍，确认没有残留的 `board_pins.h` 影响演示
-- [ ] 第 3 幕的报错信息要停够 3 秒，别一闪而过
-- [ ] 第 5 幕三个异常都要露出来，这是评审维度里"条件变化/异常时的处理"
+- [ ] 成片 `demo/video/pincontract-demo.mp4` 已随仓库提交（6.2 MB，GitHub 直接放得下）
+- [ ] 字幕/旁白里提到的器件数与网络数与 `demo/snapshot.json` 一致（22 / 8）
+- [ ] README 第九节的验收表编号与成片一致（31 个测试）
 - [ ] 视频简介里带 `#嘉立创EDA AI生态热身赛`
 - [ ] 视频简介里写清楚复现命令，方便评审自己跑
 
