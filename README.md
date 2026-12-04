@@ -214,7 +214,7 @@ python -m pincontract check fixtures/case2-esp32s3-repin.json --firmware fixture
 
 ## 十、演示视频
 
-成片：`demo/video/pincontract-demo.mp4`，1920×1080 / 24fps / 2 分 12 秒 / 带中文旁白。
+成片：[demo/video/pincontract-demo.mp4](demo/video/pincontract-demo.mp4)，1920×1080 / 24fps / 2 分 12 秒 / 带中文旁白。仓库里点开即下，也可以直接看 [raw 直链](https://raw.githubusercontent.com/wdfdsyhb/pincontract/main/demo/video/pincontract-demo.mp4)。
 
 画面不是录屏，是脚本真跑一遍命令、把真实 stdout 与退出码回放成终端。每条命令都当场执行，换台机器重跑，画面跟着真实结果变——不会出现"演示里能跑、你那儿不行"。
 
