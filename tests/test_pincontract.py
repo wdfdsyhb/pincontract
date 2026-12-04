@@ -225,5 +225,66 @@ class TestRuleSet(unittest.TestCase):
         self.assertIsNone(RULES.firmware_pin("3V3", "SHT40")[0])
 
 
+class TestRealEdaSnapshot(unittest.TestCase):
+    """真实工程快照：demo/snapshot.json 是 capture.py 从嘉立创EDA 抓下来的原样输出，
+    不是构造的 fixtures。这一组用例证明"接真的工程数据也能跑"。
+
+    demo/ 不在时整组跳过（仓库里只放抓取结果，别人 clone 下来照样能跑）。
+    """
+
+    LIVE = ROOT / "demo" / "snapshot.json"
+
+    def setUp(self):
+        if not self.LIVE.exists():
+            self.skipTest("demo/snapshot.json 不存在，跑 capture.py 抓一次再测试")
+
+    def test_project_name_from_context(self):
+        """工程名不该靠"文件名"猜，也不该出现 'unnamed'。"""
+        snap = load_snapshot(self.LIVE)
+        self.assertEqual(snap.project, "pincontract-demo")
+        self.assertNotEqual(snap.page, "all")
+
+    def test_netlist_is_authoritative(self):
+        """每只脚的网络必须来自官方网表，不是几何推断。"""
+        snap = load_snapshot(self.LIVE)
+        self.assertTrue(snap.netlist_available)
+        self.assertEqual(snap.net_of("U1", "4"), "LED_GPIO")
+        self.assertEqual(snap.net_of("U1", "27"), "BOOT")
+        self.assertEqual(snap.net_of("U1", "36"), "U0RXD")
+        self.assertIsNone(snap.net_of("U1", "5"))  # 打了 NC 的脚不该有线
+
+    def test_gnd_reaches_every_ground_pin(self):
+        snap = load_snapshot(self.LIVE)
+        gnd = next(n for n in snap.nets if "U1.1" in n.pins)
+        self.assertIn("U1.40", gnd.pins)
+        self.assertIn("U1.41", gnd.pins)  # EPAD 也是地
+        self.assertIn("C1.2", gnd.pins)
+        self.assertGreaterEqual(gnd.degree, 6)
+
+    def test_generates_header_without_guessing(self):
+        """真实快照上：1 个可分配脚、32 个空脚，且不凭空造编号。"""
+        snap = load_snapshot(self.LIVE)
+        c = build_contract(snap, RULES)
+        self.assertEqual(len(c.controllers), 1)
+        assignable = [p for p in c.controllers[0].pins if p.assignable]
+        self.assertEqual([p.net for p in assignable], ["LED_GPIO"])
+        self.assertEqual(assignable[0].firmware_pin, "4")
+        spare = [p for p in c.controllers[0].pins if p.spare]
+        self.assertEqual(len(spare), 32)
+        header = render_header(c)
+        self.assertIn("#define BOARD_U1_LED_GPIO 4", header)
+        self.assertIn("ESP32-S3-WROOM-1", header)  # 器件名已回填，不是 ={Manufacturer Part}
+
+    def test_real_board_catches_drift(self):
+        """真实板子上：固件写 LED_CTRL 而图上是 LED_GPIO —— 必须报错。"""
+        snap = load_snapshot(self.LIVE)
+        c = build_contract(snap, RULES)
+        fw = parse_firmware([FIRMWARE / "esp32s3-drift"])
+        got = check(c, fw)
+        found = codes(got)
+        self.assertIn("NET_NOT_IN_SCHEMATIC", found)
+        self.assertIn("SIGNAL_MISSING_IN_FIRMWARE", found)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
