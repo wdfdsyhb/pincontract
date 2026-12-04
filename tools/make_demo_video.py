@@ -81,6 +81,20 @@ def is_wide(ch: str) -> bool:
     )
 
 
+def scrub(s: str) -> str:
+    """把本机绝对路径换成通用写法，别让视频里露出用户名与临时目录。"""
+    home = Path.home()
+    cand = [
+        (str(ROOT / "out" / "_video"), "out"),
+        (str(ROOT), "."),
+        (str(home / "AppData" / "Local" / "Temp"), "%TEMP%"),
+        (str(home), "~"),
+    ]
+    for a, b in cand:
+        s = s.replace(a, b).replace(a.replace("\\", "/"), b)
+    return s
+
+
 def wrap(text: str, width_px: float) -> list[str]:
     """按像素宽度折行；续行缩进 4 格，避免长报错糊成一片。"""
     out, cur, w = [], "", 0.0
@@ -191,11 +205,11 @@ class Scene:
                     t += dur / n_steps
                 t += 0.10
             elif k == "out":
-                src = e[1]
+                src = scrub(e[1])
                 if src.startswith("  ["):
                     # 报告行里用空格对齐列，压成两格，否则一行放不下
                     src = re.sub(r" {2,}", "  ", src)
-                out_lines = wrap(src, W - 2 * PAD_X - 10) if src else [""]
+                out_lines = wrap(src, (W - 2 * PAD_X - 10) * 0.94) if src else [""]
                 for ln in out_lines:
                     lines = lines + [ln]
                     snaps.append((t, lines, False))
@@ -222,7 +236,7 @@ class Scene:
                 t += 0.3
         if not snaps:
             snaps = [(0.0, lines, False)]
-        return snaps, t, lines[-400:]
+        return snaps, t, lines[-3:]
 
 
 def line_color(s: str) -> tuple:
@@ -297,6 +311,8 @@ END_ROWS = [
     ("修复 fix     答案唯一的冲突直接改，保留原写法风格", FG),
     ("", FG),
     ("仓库自带三份可复现快照，评委不装 EDA 也能验完整链路。", DIM),
+    ("", FG),
+    ("github.com/wdfdsyhb/pincontract", (120, 160, 200)),
 ]
 
 
@@ -360,7 +376,10 @@ def build_scenes() -> list[Scene]:
     scenes.append(s)
 
     s = mk("capture", "二、从真实工程抓快照", "抓的是 official sch read，每只脚都带权威网表")
-    tmp = Path(tempfile.mkdtemp(prefix="pc-video-"))
+    tmp = ROOT / "out" / "_video"
+    if tmp.exists():
+        shutil.rmtree(tmp)
+    tmp.mkdir(parents=True)
     snap = tmp / "snapshot.json"
     hdr = tmp / "board_pins.h"
     ctr = tmp / "contract.json"
