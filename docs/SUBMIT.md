@@ -93,7 +93,7 @@ pincontract —— 从嘉立创EDA原理图反向生成固件引脚契约。
 解决的问题：引脚定义散在原理图、选型表、固件代码三处，靠人同步，改一处漏两处。
 
 复现（不需要 EDA 环境，仓库内自带三份快照）：
-  git clone <仓库地址> && cd pincontract
+  git clone https://github.com/wdfdsyhb/pincontract && cd pincontract
   python demo.py                      # 四幕演示
   python -m unittest discover -s tests  # 31 个单元测试
 
