@@ -147,3 +147,42 @@ def run_explain(report: dict[str, Any], vendor: str, *,
         "answer": result["content"],
         "responseModel": result.get("responseModel", "?"),
     }
+
+
+def offline_answer(report: dict[str, Any]) -> str:
+    """离线兜底：纯模板拼接，不联网、不需要 key、不编造字段之外的值。
+
+    与在线 prompt 要求的四行结构一一对应（类型 / 图侧期望 / 固件现状 / 建议动作），
+    字段缺失时显示占位符 -，绝不猜测。评委裸跑也能读懂报告。
+    """
+    conflicts = report.get("conflicts", [])
+    if not conflicts:
+        return "没有冲突需要解释。"
+    blocks = []
+    for c in conflicts:
+        pin = c.get("schematicPin") or "-"
+        net = c.get("net") or "-"
+        macro = c.get("macro") or "-"
+        fw = c.get("firmwarePin") or "-"
+        loc = f"{c.get('file')}:{c.get('line')}" if c.get("file") else "固件"
+        fix = c.get("fix") or "人工核对"
+        blocks.append(
+            f"1. 冲突类型：{c.get('code')}（{c.get('severity')}）\n"
+            f"2. 原理图期望值：{pin}，网络 {net}\n"
+            f"3. 固件现状：{loc} 的 {macro} 写成 {fw}\n"
+            f"4. 建议动作：{fix}"
+        )
+    return "\n\n".join(blocks)
+
+
+def run_offline(report: dict[str, Any]) -> dict[str, Any]:
+    """offline 通道的记录，结构与 run_explain 一致，可直接写进结果文件。"""
+    conflicts = report.get("conflicts", [])
+    return {
+        "vendor": "offline",
+        "model": "模板拼接（未联网）",
+        "responseModel": "-",
+        "conflicts": len(conflicts),
+        "passed": len(conflicts) == 0,
+        "answer": offline_answer(report),
+    }

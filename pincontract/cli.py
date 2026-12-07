@@ -22,7 +22,7 @@ from . import __version__
 from .contract import RuleSet, build_contract
 from .emit import render_header, render_markdown, render_platformio, rule_sha256
 from .ingest import load_snapshot
-from .explain import VENDORS, run_explain
+from .explain import VENDORS, run_explain, run_offline
 from .fix import apply as fix_apply
 from .fix import plan as fix_plan
 from .fix import render_diff as fix_render_diff
@@ -286,14 +286,17 @@ def cmd_render(args: argparse.Namespace) -> int:
 def cmd_explain(args: argparse.Namespace) -> int:
     """把 check 报告交给指定厂商的模型逐条解释，输出存档供兼容性实测核对。"""
     report = json.loads(Path(args.report).read_text(encoding="utf-8"))
-    try:
-        record = run_explain(
-            report, args.llm,
-            base_url=args.base_url, model=args.model, api_key_env=args.api_key_env,
-        )
-    except (ValueError, RuntimeError) as exc:
-        print(f"[explain] {exc}", file=sys.stderr)
-        return 1
+    if getattr(args, "offline", False):
+        record = run_offline(report)  # 不联网、不需要 key 的兜底通道
+    else:
+        try:
+            record = run_explain(
+                report, args.llm,
+                base_url=args.base_url, model=args.model, api_key_env=args.api_key_env,
+            )
+        except (ValueError, RuntimeError) as exc:
+            print(f"[explain] {exc}", file=sys.stderr)
+            return 1
 
     record["report"] = args.report
     record["generatedAt"] = __import__("datetime").datetime.now().isoformat(timespec="seconds")
@@ -372,6 +375,8 @@ def build_parser() -> argparse.ArgumentParser:
     e.add_argument("--base-url", help="custom：OpenAI 兼容接口地址")
     e.add_argument("--model", help="覆盖预设里的模型名")
     e.add_argument("--api-key-env", help="覆盖预设里的 key 环境变量名")
+    e.add_argument("--offline", action="store_true",
+                   help="不联网：模板逐条拼接解释，无需 API key（评委裸跑用）")
     e.set_defaults(func=cmd_explain)
     return p
 

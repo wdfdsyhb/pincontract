@@ -129,5 +129,43 @@ class ExplainTest(unittest.TestCase):
             self.assertIn("IO7", text)
 
 
+class OfflineExplainTest(unittest.TestCase):
+    """--offline 离线兜底：不联网、不需要 key，评委裸跑也能读懂报告。"""
+
+    def test_offline_answer_quotes_all_fields(self):
+        answer = explain.offline_answer(FAKE_REPORT)
+        # 四行结构与在线 prompt 一一对应，字段逐字引用
+        self.assertIn("PIN_DRIFT", answer)
+        self.assertIn("IO7", answer)          # 期望脚号
+        self.assertIn("LED_GPIO", answer)     # 网络名
+        self.assertIn("BOARD_LED_CTRL", answer)
+        self.assertIn("IO4", answer)          # 固件现状
+        self.assertIn("改成 IO7", answer)      # 建议动作来自 fix 字段
+
+    def test_offline_answer_empty_report(self):
+        self.assertEqual(explain.offline_answer({"conflicts": []}), "没有冲突需要解释。")
+
+    def test_offline_answer_never_guesses(self):
+        """字段缺失时显示占位符，绝不编造。"""
+        bare = {"conflicts": [{"code": "X", "severity": "error", "message": "m"}]}
+        answer = explain.offline_answer(bare)
+        self.assertIn("-，网络 -", answer)
+        self.assertNotIn("IO", answer)
+
+    def test_cli_explain_offline_needs_no_key(self):
+        """main(['explain', ..., '--offline']) 无环境变量也能落盘退出 0。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            report_path = Path(tmp) / "report.json"
+            out_path = Path(tmp) / "offline.md"
+            report_path.write_text(
+                json.dumps(FAKE_REPORT, ensure_ascii=False), encoding="utf-8")
+            with mock.patch.dict("os.environ", {}, clear=True):
+                code = main(["explain", str(report_path), "--offline", "-o", str(out_path)])
+            self.assertEqual(code, 0)
+            text = out_path.read_text(encoding="utf-8")
+            self.assertIn("offline / 模板拼接（未联网）", text)
+            self.assertIn("IO7", text)
+
+
 if __name__ == "__main__":
     unittest.main()
