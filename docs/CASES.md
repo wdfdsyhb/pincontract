@@ -1,8 +1,8 @@
 # 测试案例包（对应立项反馈：独立案例 + 复现命令 + 运行结果 + 异常处理证据）
 
 以下所有输出为 2026-12-07 在仓库根目录实测采集，非构造文本；退出码为命令本身返回值。
-测试版本：commit `45581e0`（`python -m pincontract --version` = pincontract 0.3.0）。
-单元测试 69 条全绿：`python -m unittest discover -s tests`。
+测试版本：commit `262abb9`（`python -m pincontract --version` = pincontract 0.3.0）。
+单元测试 73 条全绿：`python -m unittest discover -s tests`。
 
 ## 案例矩阵
 
@@ -16,6 +16,7 @@
 | C5 | STM32 HAL 生成 | 脚名→PORT/GPIO_PIN 宏，保留脚注释 | `python -m pincontract gen fixtures/case5-stm32f103.json --family stm32 --hal out/case5_hal.h -o out/case5.h` | 0 |
 | C6 | 改版变更清单 | 两次快照逐脚 diff | `python -m pincontract diff fixtures/case1-esp32s3-clean.json fixtures/case2-esp32s3-repin.json` | 2 |
 | C7 | **真实 EDA 工程三层校验** | 非构造快照：直读打开的 EDA 工程（3 页 + 已布线 PCB） | `python capture.py --project esp32s3-ai-module-board --all-pages --out out/real-allpages.json --with-pcb --pcb-doc df51864caabc7fae` | 0 |
+| C8 | 生成物自洽 | gen 出的头文件回头过 check 必须 0 差异 | `python -m pincontract check out/demo-snapshot.json --firmware out/fw` | 0 |
 
 ## C1 干净工程正向生成
 
@@ -226,4 +227,41 @@ $ python -m pincontract check out/real-allpages.json --firmware fixtures/firmwar
    之后 `sch list` 报「needs a schematic document」导致器件名回填全失效——需带 `--doc` 钉住图页。
 
 第 2 条尤其值得记：它不报错，只是悄悄少做事。真机验证的价值就在这里。
+
+
+## C8 生成物自洽：头文件回头过 check 必须干净
+
+工具生成的 `board_pins.h` 再喂回 `check`，应该 0 差异。这条不是理论要求——
+真机上第一次跑就撞了 5 条假 ERROR：工具把自家产物判成问题。
+
+### 复现命令
+
+```
+python -m pincontract gen out/demo-snapshot.json -o out/fw/board_pins.h
+python -m pincontract check out/demo-snapshot.json --firmware out/fw
+```
+
+### 修复前后
+
+| 宏 | 修复前 | 原因 | 修复后 |
+|---|---|---|---|
+| `BOARD_U1_SPARE_IO5=5` | `NET_NOT_IN_SCHEMATIC` ERROR | 空闲脚清单被当成接线声明，去找不存在的网络 `SPARE_IO5` | 跳过；反向校验——脚若已接信号才报 `PIN_SPARE_STALE` |
+| `BOARD_U1_LOCKED_BOOT=0` | `FIRMWARE_PIN_ON_RESERVED` ERROR | 说明性宏被当成"占用了保留脚" | 跳过 |
+| `BOARD_U1_PIN_COUNT 31u` | `PIN_NOT_IN_SCHEMATIC` WARN | 元信息的值也是数字，被当成引脚号 | 跳过 |
+
+修复后同一命令输出：
+
+```
+$ python -m pincontract check out/demo-snapshot.json --firmware out/fw
+扫了 35 个引脚宏，发现 0 条差异
+```
+
+### 为什么 `SPARE` 不能简单跳过
+
+单纯跳过会让「改板后头文件过期」这个真问题漏掉。现在的逻辑是反向校验：
+`SPARE_X` 指向的脚如果已经接了信号（角色不再是 `spare`），报 `PIN_SPARE_STALE`
+并说明「头文件是旧的，重新跑 gen」——该报的时候照报，不该报的时候闭嘴。
+
+回归测试在 `tests/test_lint_selfgen.py`：gen → 写文件 → parse_firmware → check
+往返 0 差异；另有一条验证改版后旧头文件的 `SPARE` 宏确实会被抓出来。
 
