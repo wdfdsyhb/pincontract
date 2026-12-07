@@ -221,9 +221,31 @@ CASE4_PCB["result"]["pcb"] = {
     "nets": _case4_pcb,
 }
 
+# case5：STM32F103C8T6 主控，脚名是 ST 官方 P 端口记法，喂 --family stm32 --hal 输出 HAL 宏。
+# PA13/PA14 接 SWD 排针（保留脚，验证"接了网但被规则拦下"），NRST 悬空（复位脚）。
+def stm32f103(designator="U1"):
+    pins = [
+        pin(1, "VBAT", V3),
+        pin(2, "PA5", "LED_CTRL"),
+        pin(3, "PB0", "BUTTON"),
+        pin(4, "PB6", "I2C_SCL"),
+        pin(5, "PB7", "I2C_SDA"),
+        pin(6, "PA9", "UART0_TX"),
+        pin(7, "PA10", "UART0_RX"),
+        pin(8, "PA13", "SWDIO"),
+        pin(9, "PA14", "SWCLK"),
+        pin(10, "NRST", None),
+        pin(11, "VSS", GND),
+        pin(12, "PB1", None),
+    ]
+    return comp(designator, "part", "STM32F103C8T6", "Package_QFP:LQFP-48", pins, supplier="C8734")
+
+CASE5 = finalize([stm32f103()] + LED_CIRCUIT + BUTTON_CIRCUIT + [SENSOR])
+
 if __name__ == "__main__":
     write("case1-esp32s3-clean.json", CASE1)
     write("case2-esp32s3-repin.json", CASE2)
     write("case3-multi-controller.json", CASE3)
     write("case3-netlist-muted.json", CASE3_MUTED)
     write("case4-pcb-drift.json", CASE4_PCB)
+    write("case5-stm32f103.json", CASE5)

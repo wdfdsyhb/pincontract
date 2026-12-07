@@ -21,6 +21,7 @@ from pathlib import Path
 from . import __version__
 from .contract import RuleSet, build_contract
 from .emit import render_header, render_markdown, render_platformio, rule_sha256
+from .emit.stm32 import render_stm32_hal
 from .ingest import load_snapshot
 from .explain import VENDORS, run_explain, run_offline
 from .fix import apply as fix_apply
@@ -109,6 +110,12 @@ def cmd_gen(args: argparse.Namespace) -> int:
             render_platformio(contract, board=args.pio_board, env=args.pio_env), encoding="utf-8"
         )
         print(f"已写出 {args.pio}")
+
+    if args.family == "stm32" and args.hal:
+        Path(args.hal).parent.mkdir(parents=True, exist_ok=True)
+        hal = render_stm32_hal(contract, prefix=args.prefix)
+        Path(args.hal).write_text(hal, encoding="utf-8")
+        print(f"已写出 STM32 HAL 片段 {args.hal}（{len(hal.splitlines())} 行）")
 
     s = doc["summary"]
     print(
@@ -389,6 +396,8 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--pio-board", default="BOARD_ID", help="PlatformIO board 值")
     g.add_argument("--pio-env", default="app", help="PlatformIO env 名")
     g.add_argument("--prefix", default="BOARD_", help="宏前缀，默认 BOARD_")
+    g.add_argument("--family", choices=["esp32", "stm32"], default="esp32", help="芯片家族；stm32 时配合 --hal 输出 HAL 宏")
+    g.add_argument("--hal", help="STM32 HAL 片段输出路径（需 --family stm32）")
     g.set_defaults(func=cmd_gen)
 
     c = sub.add_parser("check", help="用固件里的宏反查原理图，报漂移")

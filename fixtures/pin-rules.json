@@ -58,6 +58,16 @@
       "pattern": "^IO(26|27|28|29|30|31|32)$",
       "family": "esp32s3-n8r8",
       "reason": "ESP32-S3 N8R8 模组内部接 SPI Flash/PSRAM，外部不可用"
+    },
+    {
+      "pattern": "^PA(13|14)$",
+      "family": "stm32",
+      "reason": "SWD 调试口默认复用"
+    },
+    {
+      "pattern": "^NRST$",
+      "family": "stm32",
+      "reason": "复位脚，不参与固件分配"
     }
   ],
   "directionHints": [
