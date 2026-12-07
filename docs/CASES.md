@@ -45,13 +45,18 @@ $ python -m pincontract check fixtures/case1-esp32s3-clean.json --firmware fixtu
 
 退出码 0。C2a/C2b 合起来证明：报差异只因原理图版本变化，工具本身不制造噪音。
 
-## C3 多主控抢线（U1 与 U3 都把 I2C_SDA/SCL 当输出）
+## C3 多主控抢线（U1 与 U3 抢同一批输出驱动：LED_CTRL / BUTTON / I2C_SDA / I2C_SCL）
 
 ```
 $ python -m pincontract check fixtures/case3-multi-controller.json --firmware fixtures/firmware/esp32s3-good
-  [ERROR] NET_SHARED_BY_CONTROLLERS  app_pins.h:9              网络 I2C_SDA 同时挂了 2 个主控脚（U1.8, U3.8），固件不能各自当输出驱动
+扫了 5 个引脚宏，发现 4 条差异
+  [ERROR] NET_SHARED_BY_CONTROLLERS  app_pins.h:7             网络 LED_CTRL 同时挂了 2 个主控脚（U1.4, U3.2），固件不能各自当输出驱动
           -> 先改原理图把这条线拆开，再定固件引脚；两侧都写同一个网络是板上短接
-  [ERROR] NET_SHARED_BY_CONTROLLERS  app_pins.h:10             网络 I2C_SCL 同时挂了 2 个主控脚（U1.9, U3.9），固件不能各自当输出驱动
+  [ERROR] NET_SHARED_BY_CONTROLLERS  app_pins.h:8             网络 BUTTON 同时挂了 2 个主控脚（U1.5, U3.3），固件不能各自当输出驱动
+          -> 先改原理图把这条线拆开，再定固件引脚；两侧都写同一个网络是板上短接
+  [ERROR] NET_SHARED_BY_CONTROLLERS  app_pins.h:9             网络 I2C_SDA 同时挂了 2 个主控脚（U1.8, U3.8），固件不能各自当输出驱动
+          -> 先改原理图把这条线拆开，再定固件引脚；两侧都写同一个网络是板上短接
+  [ERROR] NET_SHARED_BY_CONTROLLERS  app_pins.h:10            网络 I2C_SCL 同时挂了 2 个主控脚（U1.9, U3.9），固件不能各自当输出驱动
           -> 先改原理图把这条线拆开，再定固件引脚；两侧都写同一个网络是板上短接
 ```
 
@@ -69,7 +74,8 @@ $ python -m pincontract fix fixtures/case2-esp32s3-repin.json --firmware fixture
 
 共 1 处待改。加 --apply 才会写回文件。
 
-# 第二步：在临时副本上真的写回
+# 第二步：在干净副本上真的写回（先清残留，避免 cp -r 嵌套出两份文件）
+$ rm -rf /tmp/fixdemo && cp -r fixtures/firmware/esp32s3-drift /tmp/fixdemo
 $ python -m pincontract fix fixtures/case2-esp32s3-repin.json --firmware /tmp/fixdemo --apply
 已改写 1 个文件（1 处）          # apply 后第 7 行：#define BOARD_U1_LED_CTRL     7（对齐与宏风格保持原样）
 
