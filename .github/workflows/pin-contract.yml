@@ -48,3 +48,28 @@ jobs:
             pin-conflicts.json
             pin-conflicts.md
           if-no-files-found: ignore
+
+  comment:
+    # 把差异报告贴成 PR 评论（已有 bot 评论则原地更新，不刷屏）
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    needs: check
+    permissions:
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 下载差异报告
+        uses: actions/download-artifact@v4
+        with:
+          name: pin-conflicts
+          path: .
+
+      - name: 贴 PR 评论
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python tools/ci_comment.py --report pin-conflicts.json
