@@ -27,6 +27,7 @@ from .fix import apply as fix_apply
 from .fix import plan as fix_plan
 from .fix import render_diff as fix_render_diff
 from .lint import check as lint_check
+from .pcbcheck import compare_pcb
 from .lint import parse_firmware
 from .model import IngestError
 
@@ -137,11 +138,14 @@ def cmd_check(args: argparse.Namespace) -> int:
     contract = build_contract(snap, rules, controller_designators=controllers)
     firmware = parse_firmware([args.firmware])
     conflicts = lint_check(contract, firmware)
+    # 第三层：快照带 PCB 实测网络（capture --with-pcb 生成）时，加一跳图↔板对账。
+    conflicts = conflicts + compare_pcb(snap)
 
     payload = {
         "schemaVersion": 1,
         "firmwareFiles": args.firmware,
         "macrosScanned": len(firmware),
+        "pcbChecked": snap.pcb_available,
         "conflicts": [c.to_dict() for c in conflicts],
         "summary": {
             "macros": len(firmware),

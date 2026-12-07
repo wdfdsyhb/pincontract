@@ -193,8 +193,37 @@ def write(name, doc):
     print(name + ": " + str(path.stat().st_size) + " bytes")
 
 
+# case4：同一块 case2 的图，PCB 只导了一半网表（真机事故形态）。
+# - LED_CTRL 板上只剩 U1.7，R1.1 那根线丢了 → 成员不一致
+# - BUTTON 整条网络没导进板 → 图有板无
+# - SENSE_PAD 板上多出来（测试点，板上才有的网络）→ 板有图无
+def pcb_nets_like_schematic(nets, drop=()):
+    """照抄图侧网络（同名同成员），按需删除整条网。"""
+    out = []
+    for n in nets:
+        if n["net"] in drop:
+            continue
+        out.append({"net": n["net"], "pins": list(n["pins"]), "degree": len(n["pins"])})
+    return out
+
+# PCB 侧网络：以图侧为底本 —— 删 BUTTON、LED_CTRL 丢 R1.1、加 SENSE_PAD 测试点
+_case4_pcb = pcb_nets_like_schematic(CASE2["result"]["nets"], drop={"BUTTON"})
+_case4_pcb.append({"net": "SENSE_PAD", "pins": ["TP1.1"], "degree": 1})
+for _n in _case4_pcb:
+    if _n["net"] == "LED_CTRL":
+        _n["pins"] = [p for p in _n["pins"] if not p.startswith("R1.")]
+        _n["degree"] = len(_n["pins"])
+
+CASE4_PCB = json.loads(json.dumps(CASE2))
+CASE4_PCB["result"]["pcb"] = {
+    "available": True,
+    "boardName": "esp32s3-demo-board",
+    "nets": _case4_pcb,
+}
+
 if __name__ == "__main__":
     write("case1-esp32s3-clean.json", CASE1)
     write("case2-esp32s3-repin.json", CASE2)
     write("case3-multi-controller.json", CASE3)
     write("case3-netlist-muted.json", CASE3_MUTED)
+    write("case4-pcb-drift.json", CASE4_PCB)

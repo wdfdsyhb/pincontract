@@ -83,6 +83,8 @@ class Snapshot:
     components: list[Component]
     nets: list[Net]
     floating_pins: list[str]
+    pcb_available: bool = False
+    pcb_nets: list[Net] = field(default_factory=list)
     raw: dict[str, Any] = field(default_factory=dict)
 
     def component(self, designator: str) -> Component | None:

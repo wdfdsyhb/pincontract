@@ -134,6 +134,26 @@ def parse_snapshot(
     nets.sort(key=lambda n: n.net)
 
     floating = [str(x) for x in (body.get("floatingPins") or [])]
+
+    # 可选的 PCB 实测网络块（capture --with-pcb 写入）：三层校验的数据源。
+    # 没有这块就跳过 PCB 对账——两层校验（图↔固件）照常跑。
+    pcb_available = False
+    pcb_nets: list[Net] = []
+    pcb_body = body.get("pcb")
+    if isinstance(pcb_body, dict) and pcb_body.get("available"):
+        pcb_available = True
+        for n in pcb_body.get("nets") or []:
+            if not isinstance(n, dict):
+                continue
+            name = str(n.get("net") or "").strip()
+            if not name:
+                continue
+            keys = tuple(str(k) for k in (n.get("pins") or []))
+            pcb_nets.append(
+                Net(net=name, pins=keys, degree=int(n.get("degree") or len(keys)), is_global=False)
+            )
+        pcb_nets.sort(key=lambda n: n.net)
+
     digest = hashlib.sha256(json.dumps(body, sort_keys=True).encode("utf-8")).hexdigest()
 
     # 工程名与文档 uuid 在响应外壳的 context 里；没有 --page 时用它标页，
@@ -160,6 +180,8 @@ def parse_snapshot(
         components=components,
         nets=nets,
         floating_pins=sorted(floating),
+        pcb_available=pcb_available,
+        pcb_nets=pcb_nets,
         raw={"source": source, "sha256": digest, "body": body},
     )
 

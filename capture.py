@@ -109,6 +109,44 @@ def enrich_names(cli: str, project: str | None, body: dict) -> int:
     return filled
 
 
+def fetch_pcb_nets(cli: str, project: str | None) -> dict:
+    """抓 PCB 实测网络，返回可写进快照的 pcb 块。
+
+    原则：PCB 抓取失败不毁原理图快照——两层校验照常跑，pcb 块记
+    available=false 和失败原因。子命令输出形状以真机为准，这里做两层
+    兼容解析（result.nets 或 result 直接是数组），解析不了就记 note 不猜。
+    """
+    cmd = ["pcb", "nets", "--json"]
+    if project:
+        cmd += ["--project", project]
+    code, out = run_cli(cli, *cmd)
+    if code != 0:
+        tail = out.strip().splitlines()[-1] if out.strip() else "(无输出)"
+        return {"available": False, "note": f"pcb nets 失败（退出码 {code}）：{tail[:200]}"}
+    try:
+        doc = json.loads(out)
+    except json.JSONDecodeError:
+        return {"available": False, "note": "pcb nets 输出不是 JSON：" + out[:200]}
+    body = doc.get("result") if isinstance(doc.get("result"), (dict, list)) else doc
+    raw_nets = body.get("nets") if isinstance(body, dict) else body
+    if not isinstance(raw_nets, list):
+        return {"available": False, "note": "pcb nets 输出里找不到 nets 数组：" + json.dumps(doc)[:200]}
+    nets = []
+    for n in raw_nets:
+        if not isinstance(n, dict):
+            continue
+        name = str(n.get("net") or n.get("name") or "").strip()
+        if not name:
+            continue
+        pins = [str(k) for k in (n.get("pins") or [])]
+        nets.append({"net": name, "pins": pins, "degree": int(n.get("degree") or len(pins))})
+    board = body.get("boardName") or body.get("name") if isinstance(body, dict) else None
+    block = {"available": True, "nets": nets}
+    if board:
+        block["boardName"] = str(board)
+    return block
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="从嘉立创EDA抓原理图快照并生成引脚契约")
     ap.add_argument("--cli", help="easyeda 可执行文件路径（默认自动找）")
@@ -120,6 +158,8 @@ def main() -> int:
     ap.add_argument("--markdown", help="顺手生成的 Markdown 引脚表路径")
     ap.add_argument("--pio", help="顺手生成的 platformio.ini 片段路径")
     ap.add_argument("--rules", help="引脚规则表")
+    ap.add_argument("--with-pcb", action="store_true",
+                    help="顺带抓 PCB 实测网络写进快照 pcb 块（check 第三层校验用）")
     ap.add_argument("--health", action="store_true", help="只检查链路")
     ap.add_argument("--list", action="store_true", help="列出现打开的工程")
     args = ap.parse_args()
@@ -166,6 +206,16 @@ def main() -> int:
     filled = enrich_names(cli, args.project, body) if isinstance(body, dict) else 0
     if filled:
         print(f"器件名回填 {filled} 个（来自 sch list 的库型号）")
+
+    if args.with_pcb and isinstance(body, dict):
+        pcb_block = fetch_pcb_nets(cli, args.project)
+        body["pcb"] = pcb_block
+        if pcb_block.get("available"):
+            n_pcb = len(pcb_block.get("nets", []))
+            print(f"PCB 实测网络已并入快照（{n_pcb} 条）")
+        else:
+            note = pcb_block.get("note")
+            print(f"PCB 网络抓取失败（不毁原理图快照）：{note}", file=sys.stderr)
 
     out_path = Path(args.out)
     out_path.parent.mkdir(parents=True, exist_ok=True)
