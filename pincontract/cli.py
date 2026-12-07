@@ -29,6 +29,7 @@ from .fix import render_diff as fix_render_diff
 from .lint import check as lint_check
 from .pcbcheck import compare_pcb
 from .lint import parse_firmware
+from .schdiff import diff_snapshots
 from .model import IngestError
 
 DEFAULT_RULES = Path("fixtures/pin-rules.json")
@@ -287,6 +288,47 @@ def cmd_render(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_diff(args: argparse.Namespace) -> int:
+    """两个快照的变更清单：回答"这次改版动了什么"。0 无变更，2 有变更。"""
+    try:
+        old = load_snapshot(args.snapshot_old, project=args.project or _default_project(args.snapshot_old))
+        new = load_snapshot(args.snapshot_new, project=args.project or _default_project(args.snapshot_new))
+    except IngestError as exc:
+        print(f"[{exc.code}] {exc}", file=sys.stderr)
+        return 1
+
+    changes = diff_snapshots(old, new)
+    payload = {
+        "schemaVersion": 1,
+        "old": {"source": old.raw.get("source"), "capturedAt": old.captured_at},
+        "new": {"source": new.raw.get("source"), "capturedAt": new.captured_at},
+        "changes": [c.to_dict() for c in changes],
+        "summary": {
+            "total": len(changes),
+            "pinNetChanged": sum(1 for c in changes if c.code == "PIN_NET_CHANGED"),
+            "compAdded": sum(1 for c in changes if c.code == "COMP_ADDED"),
+            "compRemoved": sum(1 for c in changes if c.code == "COMP_REMOVED"),
+        },
+    }
+
+    if args.json:
+        _dump_json(payload, args.json)
+    if not changes:
+        print("两个快照完全一致，没有变更。")
+        return 0
+    print(f"共 {len(changes)} 处变更：")
+    for c in changes:
+        print(f"  {c.code:16} {c.message}")
+    if args.markdown:
+        lines = ["# 原理图改版变更清单", "", "| 变更 | 说明 |", "|---|---|"]
+        for c in changes:
+            lines.append(f"| {c.code} | {c.message} |")
+        Path(args.markdown).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.markdown).write_text("\n".join(lines) + "\n", encoding="utf-8")
+        print(f"已写出 {args.markdown}")
+    return 2
+
+
 def cmd_explain(args: argparse.Namespace) -> int:
     """把 check 报告交给指定厂商的模型逐条解释，输出存档供兼容性实测核对。"""
     report = json.loads(Path(args.report).read_text(encoding="utf-8"))
@@ -381,6 +423,14 @@ def build_parser() -> argparse.ArgumentParser:
     e.add_argument("--api-key-env", help="覆盖预设里的 key 环境变量名")
     e.add_argument("--offline", action="store_true",
                    help="不联网：模板逐条拼接解释，无需 API key（评委裸跑用）")
+    d2 = sub.add_parser("diff", help="对比两个快照，列出改版变更清单")
+    d2.add_argument("snapshot_old", help="改版前的快照 JSON")
+    d2.add_argument("snapshot_new", help="改版后的快照 JSON")
+    d2.add_argument("--project", help="覆盖两个快照里的工程名")
+    d2.add_argument("--json", help="变更清单 JSON 输出路径")
+    d2.add_argument("--markdown", help="变更清单 Markdown 输出路径")
+    d2.set_defaults(func=cmd_diff)
+
     e.set_defaults(func=cmd_explain)
     return p
 
