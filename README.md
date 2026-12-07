@@ -196,7 +196,7 @@ Skill 包装见 [skills/pincontract/SKILL.md](skills/pincontract/SKILL.md)。
 | 8 | 能就地修复且不改风格 | `pincontract fix --apply` 保留 `GPIO_NUM_n` / `"PA5"` 原写法 | ✅ `pincontract/fix.py` |
 | 9 | 网表静音时拒绝出结论 | `case3-netlist-muted.json` 抛 `NETLIST_MUTED` | ✅ `test_muted_netlist_is_an_error` |
 | 10 | 至少 3 个可运行测试案例 | 见第五节，全部实跑 | ✅ |
-| 11 | 自动化测试 | `python -m unittest discover -s tests` | ✅ 78 tests OK（含 explain/PCB 对账/diff/STM32 HAL/多页合并/生成物自洽/真实 3 页工程用例） |
+| 11 | 自动化测试 | `python -m unittest discover -s tests` | ✅ 84 tests OK（含 explain/PCB 对账/diff/STM32 HAL/多页合并/生成物自洽/真实 3 页与 5 页工程用例） |
 | 12 | 零依赖、评委机器直接跑 | 只用标准库 | ✅ |
 | 13 | 能进 CI | 退出码 0/1/2 语义 + 自带 workflow | ✅ |
 
@@ -222,7 +222,7 @@ Skill 包装见 [skills/pincontract/SKILL.md](skills/pincontract/SKILL.md)。
 
 `tests/test_pincontract.py::TestRealEdaSnapshot` 里 5 条用例直接读这份真实快照，快照不存在时整组 skip —— CI 无 EDA 环境照样绿，有快照就自动升级成真数据校验。
 
-**已验证**：真实 EDA 采集、解析、契约生成、头文件/表格/PlatformIO 输出、反向校验、自动修复、78 个单元测试（含 5 条单页 + 5 条真实 3 页工程用例）、一键演示、CI workflow。全部实跑，跑法与输出见上。`out/` 是自行生成的目录，不入库。
+**已验证**：真实 EDA 采集、解析、契约生成、头文件/表格/PlatformIO 输出、反向校验、自动修复、84 个单元测试（含 5 条单页 + 5 条真实 3 页 + 5 条真实 5 页工程用例）、一键演示、CI workflow。全部实跑，跑法与输出见上。`out/` 是自行生成的目录，不入库。
 
 **真机三层校验**：在 3 页原理图 + 已布线 PCB 的 `esp32s3-ai-module-board` 上跑通「图 → 固件 → 板」三层对账，原理图侧与 PCB 侧都是 46 器件 / 32 网络，`PCB_NET_*` 冲突 0 条。命令与完整输出见 [docs/CASES.md](docs/CASES.md) 的 C7。
 

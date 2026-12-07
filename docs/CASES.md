@@ -2,7 +2,7 @@
 
 以下所有输出为 2026-12-07 在仓库根目录实测采集，非构造文本；退出码为命令本身返回值。
 测试版本：commit `dc60b9a`（`python -m pincontract --version` = pincontract 0.3.0）。
-单元测试 78 条全绿：`python -m unittest discover -s tests`。
+单元测试 84 条全绿：`python -m unittest discover -s tests`。
 
 ## 案例矩阵
 
@@ -265,3 +265,78 @@ $ python -m pincontract check out/demo-snapshot.json --firmware out/fw
 回归测试在 `tests/test_lint_selfgen.py`：gen → 写文件 → parse_firmware → check
 往返 0 差异；另有一条验证改版后旧头文件的 `SPARE` 宏确实会被抓出来。
 
+
+## C9 真机 5 页工程：网络名与引脚名重名时不能误判
+
+比 C8 更隐蔽的一处自相矛盾，也是真机撞出来的。
+
+### 现象
+
+拿 `gen` 生成的 `board_pins.h` 喂回 `check`，报一条 ERROR：
+
+```
+[ERROR] NET_NOT_IN_SCHEMATIC  board_pins.h:73
+        BOARD_U1_IO0_NET 的宏名指向网络 IO0_NET，原理图里没有这个网络
+```
+
+但原理图里明明有 `IO0`，而且就接在这只脚上（`U1.27, R4.2, SW1.1`，degree=3）。
+
+### 根因
+
+`gen` 给每个接线宏配一条网络名声明：
+
+```c
+#define BOARD_U1_IO0 0
+#define BOARD_U1_IO0_NET "IO0"
+```
+
+值 `"IO0"` 是字符串，而 `parse_firmware` 有一条 string 模式（用来认 STM32 的 `"PC13"` 这种写法）。
+ESP32-S3 的引脚名恰好是 `IO0` / `IO2` 形状——**引脚名和网络名同名**，
+于是网络名声明被当成引脚声明，拿 `IO0` 去查引脚表查不到，报网络不存在。
+
+C8 修的是「值的形状像引脚号」，这条修的是「值的形状像引脚名」。同一类问题，
+不同触发条件，所以 C8 的 `_generated_macro_kind` 拦不住它。
+
+### 修复
+
+在 `parse_firmware` 里按宏名后缀先排除网络名声明：
+
+```python
+_NET_DECL_SUFFIX = re.compile(r"_NET$")
+...
+if _NET_DECL_SUFFIX.search(macro):
+    continue
+```
+
+### 为什么 5 页工程才撞到
+
+`pincontract-demo`（8 条网络）里没有网络名与引脚名重名的情况，这个 bug 在演示工程上一直隐形。
+换成 `esp32s3-integrated`（36 条网络，引脚名 `IO0` / `IO2` 同时是网络名）立刻暴露。
+这就是为什么必须拿真工程跑，不能只靠构造 fixture。
+
+### 5 页真机工程结果
+
+| 项 | 值 |
+|---|---|
+| 图页 | 5 页（01-电源输入与USB / 02-主控与按键 / 03-音频 / 04-显示屏与接口 / 05-传感器与摇杆） |
+| 器件 | 36 |
+| 网络 | 36 |
+| PCB | 已布线，143 个焊盘，36 条网络 |
+| 图↔板对账 | 0 条冲突 |
+| `gen` 结果 | 主控 1 / 可分配脚 19 / 信号 24 / 错误 0 / 警告 2 |
+| 闭环自校验 | 35 个引脚宏，0 条差异 |
+
+两条 WARN 是真实的设计问题，不是工具误报：`I2C_SCL` 与 `I2C_SDA` 只接了主控，
+图上没有任何传感器挂上去。工具报得对。
+
+### 回归测试
+
+- `tests/test_real_5page.py`：5 条，跑真机导出的 `demo/snapshot-5page-integrated.json`
+- `tests/test_lint_selfgen.py::test_net_decl_macro_not_treated_as_pin`：直接锁住 `*_NET` 不进引脚列表
+
+复现命令：
+
+```
+python -m pincontract gen demo/snapshot-5page-integrated.json -o out/integrated.h
+python -m pincontract check demo/snapshot-5page-integrated.json --firmware out/_fw5
+```
