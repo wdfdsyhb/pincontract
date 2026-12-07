@@ -10,6 +10,9 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from .pinnames import stem as pin_stem
+from .pinnames import variants as pin_variants
+
 # 电源/地网络名：先按语义，再按 isGlobal 兜底。
 _RAIL_RE = re.compile(
     r"^(?:[ADP]?GND|AGND|DGND|PGND|EARTH|VSS[A-Z0-9_]*"
@@ -113,16 +116,21 @@ def classify_pin(pin_name: str, pin_number: str, net: str | None, net_is_global:
     if is_power_net(net_s, net_is_global):
         return PinRole(_ROLE_POWER, f"网络 {net_s} 是电源轨")
 
-    m = _RESERVED_PIN_RE.match(name)
-    if m:
-        return PinRole(_ROLE_RESERVED, f"脚名 {name} 属芯片固定功能（{m.group(0)}）")
+    # 符号脚名常带功能后缀（PA13_SWDIO、PA6/ADC12_IN6），逐个候选段试保留词表：
+    # 只看整名会把这类脚漏判成普通 GPIO，固件就敢往 SWD 脚上推挽输出。
+    for candidate in pin_variants(name):
+        m = _RESERVED_PIN_RE.match(candidate)
+        if m:
+            return PinRole(_ROLE_RESERVED, f"脚名 {name} 属芯片固定功能（{m.group(0)}）")
 
     m = _RESERVED_NET_RE.match(net_s)
     if m:
         return PinRole(_ROLE_RESERVED, f"网络 {net_s} 属固定外设/下载口（{m.group(0)}）")
 
     if not net_s:
-        if _GPIO_NAME_RE.match(name):
+        # 空脚判定同理：PA5_SPI1_SCK 没接东西时仍是可派活的通用 IO，
+        # 裸端口名是第一段，用 pin_stem() 取。
+        if _GPIO_NAME_RE.match(name) or _GPIO_NAME_RE.match(pin_stem(name)):
             return PinRole(_ROLE_SPARE, f"脚名 {name} 是通用 IO，当前未接信号（空闲可用）")
         return PinRole(_ROLE_UNKNOWN, "脚未接任何网络（网表未给 net），脚名也不像通用 IO")
 

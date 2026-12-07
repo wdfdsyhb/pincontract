@@ -222,7 +222,7 @@ def read_page(cli: str, project: str | None, page: str) -> dict | None:
     return body if isinstance(body, dict) else None
 
 
-def merge_pages(bodies: list[dict]) -> dict:
+def merge_pages(bodies: list[dict], page_ids: list[str] | None = None) -> dict:
     """把多页 sch read 结果合并成一张整图快照。
 
     真机事实：跨页连接靠**网络名**合并，但 `sch read --page` 只回报本页成员——
@@ -280,6 +280,13 @@ def merge_pages(bodies: list[dict]) -> dict:
         "check": next((b.get("check") for b in bodies if b.get("check")), None),
         "mergedPages": len(bodies),
     }
+    # 溯源：合并结果的图页字段不能是「整张原理图」或第一页的名字——
+    # 验收目标要求生成物能说清数据来自哪几张图。这里显式带上页名列表，
+    # ingest 会把它拼成「5 页合并：P1 + P2 + …」，头文件 banner 才有据可依。
+    ids = [str(p).strip() for p in (page_ids or []) if str(p).strip()]
+    if ids:
+        merged["pages"] = ids
+        merged["page"] = f"{len(ids)} 页合并：" + " + ".join(ids)
     return merged
 
 
@@ -326,16 +333,21 @@ def main() -> int:
         if not page_ids:
             raise SystemExit("--all-pages 拿不到图页列表；用 --pages 显式给 uuid（easyeda doc ls 可查）")
         bodies = []
+        read_ids = []
         for pid in page_ids:
             got = read_page(cli, args.project, pid)
             if got:
                 bodies.append(got)
+                read_ids.append(pid)
         if not bodies:
             raise SystemExit("所有图页都读失败，没有可合并的快照")
-        body = merge_pages(bodies)
+        body = merge_pages(bodies, read_ids)
         doc = {"result": body}
         print(f"多页合并：{len(bodies)}/{len(page_ids)} 页成功，{body['componentCount']} 个器件，{body['netCount']} 个网络")
-        args.page = args.page or page_ids[0]
+        # 合并后的页名是「N 页合并：…」这种溯源标签，不能当 --doc 用（不是真实页 uuid）。
+        # enrich_names 需要一个真实图页钉住前台文档，用第一张成功读到的页。
+        enrich_page = read_ids[0] if read_ids else None
+        args.page = args.page or body["page"]
     else:
         cmd = ["sch", "read"]
         if args.project:
@@ -356,6 +368,7 @@ def main() -> int:
 
         # 官方返回可能是 {result: ...} 包裹，也可能直接是正文；两种都存原样，交给 ingest 判。
         body = doc.get("result") if isinstance(doc, dict) and "result" in doc else doc
+        enrich_page = args.page
     if isinstance(body, dict) and body.get("netlistAvailable") is False:
         print(
             "警告：这次快照 netlistAvailable=false（网表没生成出来）。\n"
@@ -363,7 +376,7 @@ def main() -> int:
             file=sys.stderr,
         )
 
-    filled = enrich_names(cli, args.project, body, args.page) if isinstance(body, dict) else 0
+    filled = enrich_names(cli, args.project, body, enrich_page) if isinstance(body, dict) else 0
     if filled:
         print(f"器件名回填 {filled} 个（来自 sch list 的库型号）")
 

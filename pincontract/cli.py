@@ -71,7 +71,45 @@ def _dump_json(obj, out: str | None) -> None:
         print(text)
 
 
+def _print_controllers(snap) -> int:
+    """列出快照里所有候选主控，供 --controller 挑位号。
+
+    存在的理由：CONTROLLER_NOT_FOUND 的提示里就叫人「先看有哪些候选」，
+    但原来没有这个开关，用户照着提示敲会拿到 unrecognized arguments。
+    只读快照，不跑任何规则与模型。
+    """
+    from .roles import is_mcu
+
+    rows = [c for c in snap.components if is_mcu(c)]
+    if not rows:
+        print("快照里没有识别到主控（MCU）。用 --controller 指定位号，或在规则表里补该器件家族的特征词。",
+              file=sys.stderr)
+        loose = [c for c in snap.components if len(c.pins) >= 20]
+        if loose:
+            print("脚数 ≥20 的器件（可能是封装怪或非标准符号，可试 --controller）：", file=sys.stderr)
+            for c in loose:
+                print(f"  {c.designator:6} {len(c.pins):3} 脚  {c.name}", file=sys.stderr)
+        return 3
+    print(f"识别到 {len(rows)} 个候选主控：")
+    for c in rows:
+        # sch read 的 name 常是 ={Manufacturer Part} 占位符（真名在 sch list 里，
+        # capture.py 会回填）。裸看快照时退回封装名，别让用户对着占位符发愣。
+        label = c.name
+        if not label or label.startswith("={"):
+            label = c.footprint or "（名称未回填，跑 capture.py 可取真名）"
+        print(f"  {c.designator:6} {len(c.pins):3} 脚  {label}")
+    return 0
+
+
 def cmd_gen(args: argparse.Namespace) -> int:
+    if getattr(args, "list_controllers", False):
+        try:
+            snap = load_snapshot(args.snapshot, project=args.project or _default_project(args.snapshot),
+                                 page=args.page)
+        except IngestError as exc:
+            print(f"[{exc.code}] {exc}", file=sys.stderr)
+            return 1
+        return _print_controllers(snap)
     rules_path = args.rules
     rules = _load_rules(rules_path)
     try:
@@ -135,6 +173,14 @@ def exit_code_for(conflicts) -> int:
 
 
 def cmd_check(args: argparse.Namespace) -> int:
+    if getattr(args, "list_controllers", False):
+        try:
+            snap = load_snapshot(args.snapshot, project=args.project or _default_project(args.snapshot),
+                                 page=args.page)
+        except IngestError as exc:
+            print(f"[{exc.code}] {exc}", file=sys.stderr)
+            return 1
+        return _print_controllers(snap)
     rules = _load_rules(args.rules)
     try:
         snap = load_snapshot(args.snapshot, project=args.project or _default_project(args.snapshot), page=args.page)
@@ -180,6 +226,14 @@ def cmd_check(args: argparse.Namespace) -> int:
 
 
 def cmd_fix(args: argparse.Namespace) -> int:
+    if getattr(args, "list_controllers", False):
+        try:
+            snap = load_snapshot(args.snapshot, project=args.project or _default_project(args.snapshot),
+                                 page=args.page)
+        except IngestError as exc:
+            print(f"[{exc.code}] {exc}", file=sys.stderr)
+            return 1
+        return _print_controllers(snap)
     rules = _load_rules(args.rules)
     try:
         snap = load_snapshot(args.snapshot, project=args.project or _default_project(args.snapshot), page=args.page)
@@ -386,6 +440,8 @@ def build_parser() -> argparse.ArgumentParser:
         sp.add_argument("--controller", help="只处理这些位号，逗号分隔，如 U1,U2")
         sp.add_argument("--project", help="覆盖快照里的工程名（用于头部溯源信息）")
         sp.add_argument("--page", help="覆盖快照里的图页名")
+        sp.add_argument("--list-controllers", dest="list_controllers", action="store_true",
+                        help="只列出快照里识别到的候选主控，供 --controller 选位号")
 
     g = sub.add_parser("gen", help="生成 C 头文件 / 契约 JSON / 说明文档")
     common(g)

@@ -224,6 +224,97 @@ class TestRuleSet(unittest.TestCase):
         self.assertIsNone(RULES.firmware_pin("EP", "ESP32-S3-WROOM-1-N8R8")[0])
         self.assertIsNone(RULES.firmware_pin("3V3", "SHT40")[0])
 
+    def test_suffix_pin_names_resolve(self):
+        """真实器件库把备选功能写进脚名：PA5_SPI1_SCK、PB0/ADC12_IN8、IO4/U1TXD。
+
+        严格锚定的规则对这些脚一条也匹配不上，整个工具会退化成「全未解析」。
+        归一化只影响查找——返回的仍是裸端口名，报告里继续用原始脚名。
+        """
+        self.assertEqual(RULES.firmware_pin("PA5_SPI1_SCK", "STM32F103C8T6"), ("PA5", "stm32-pa-pk"))
+        self.assertEqual(RULES.firmware_pin("PB0/ADC12_IN8", "STM32F103C8T6"), ("PB0", "stm32-pa-pk"))
+        self.assertEqual(RULES.firmware_pin("PA14/JTCK-SWCLK", "STM32F103C8T6"), ("PA14", "stm32-pa-pk"))
+        self.assertEqual(RULES.firmware_pin("IO4/U1TXD", "ESP32-S3-WROOM-1-N8R8"), ("4", "espressif-io"))
+        # 归一化不制造幻觉：没有真端口名的脚照样 None
+        self.assertIsNone(RULES.firmware_pin("SPI1_SCK", "STM32F103C8T6")[0])
+        self.assertIsNone(RULES.firmware_pin("VDD_SPI", "STM32F103C8T6")[0])
+
+
+class TestPinnames(unittest.TestCase):
+    """脚名归一化是纯函数，单独锁住边界。"""
+
+    def test_variants_keep_original_first(self):
+        from pincontract.pinnames import variants
+
+        self.assertEqual(variants("PA5_SPI1_SCK"), ["PA5_SPI1_SCK", "PA5", "SPI1", "SCK"])
+        self.assertEqual(variants("IO4"), ["IO4"])
+        self.assertEqual(variants(""), [])
+        self.assertEqual(variants("  PA6/ADC12_IN6  "), ["PA6/ADC12_IN6", "PA6", "ADC12", "IN6"])
+
+    def test_dot_is_not_a_separator(self):
+        """NRF 的 P1.02 里那个点是端口号的一部分，切了就把 P1 和 02 拆散。"""
+        from pincontract.pinnames import stem, variants
+
+        self.assertEqual(variants("P1.02"), ["P1.02"])
+        self.assertEqual(stem("P1.02"), "P1.02")
+
+
+class TestSuffixPinSnapshot(unittest.TestCase):
+    """整条链路：带后缀脚名的快照要能出完整契约，而不是一堆 UNRESOLVED。"""
+
+    def test_all_signals_resolve(self):
+        contract = contract_of("case6-suffix-pins.json")
+        doc = contract.to_dict()
+        self.assertEqual(doc["summary"]["unresolved"], 0)
+        self.assertEqual(doc["summary"]["controllers"], 1)
+
+    def test_firmware_pin_is_bare_port(self):
+        contract = contract_of("case6-suffix-pins.json")
+        ctrl = contract.to_dict()["controllers"][0]
+        by_name = {p["name"]: p for p in ctrl["pins"]}
+        self.assertEqual(by_name["PA5_SPI1_SCK"]["firmwarePin"], "PA5")
+        self.assertEqual(by_name["PB0/ADC12_IN8"]["firmwarePin"], "PB0")
+        # 报告里保留原始脚名，不能被归一化改写
+        self.assertIn("PB0/ADC12_IN8", by_name)
+
+    def test_suffix_swd_pin_still_reserved(self):
+        """PA13_SWDIO 带后缀，保留脚判定不能漏——漏了固件就敢往 SWD 脚上推挽输出。"""
+        contract = contract_of("case6-suffix-pins.json")
+        ctrl = contract.to_dict()["controllers"][0]
+        pin = next(p for p in ctrl["pins"] if p["name"] == "PA13_SWDIO")
+        self.assertFalse(pin["assignable"])
+        self.assertIn("SWD", pin["reservedReason"] or "")
+
+
+class TestListControllers(unittest.TestCase):
+    """--list-controllers 是错误提示里指名的开关，必须真的存在且能跑。"""
+
+    def test_lists_mcu(self):
+        from pincontract.cli import main
+
+        import contextlib
+        import io
+
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            code = main(["gen", str(FIXTURES / "case1-esp32s3-clean.json"), "--list-controllers"])
+        self.assertEqual(code, 0)
+        out = buf.getvalue()
+        self.assertIn("U1", out)
+        self.assertIn("ESP32-S3-WROOM-1-N8R8", out)
+        # 从属器件不能被当成主控列出来
+        self.assertNotIn("SHT40", out)
+
+    def test_no_mcu_returns_3(self):
+        from pincontract.cli import main
+
+        import contextlib
+        import io
+
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(io.StringIO()):
+            code = main(["gen", str(FIXTURES / "case3-netlist-muted.json"), "--list-controllers"])
+        self.assertIn(code, (1, 3))
+
 
 class TestRealEdaSnapshot(unittest.TestCase):
     """真实工程快照：demo/snapshot.json 是 capture.py 从嘉立创EDA 抓下来的原样输出，

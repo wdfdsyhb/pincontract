@@ -54,6 +54,27 @@ class MergePagesTest(unittest.TestCase):
         self.assertEqual(sorted(gnd["pins"]), ["C1.2", "R1.2", "U1.1"])
         self.assertEqual(gnd["degree"], 3)
 
+    def test_pages_provenance_recorded(self):
+        """合并结果要自证「数据来自哪几张图」。
+
+        验收目标第 2 条要求生成物带完整溯源（哪张图、哪份规则、哪次快照）。
+        合并后没有单一页 uuid，必须显式带页名列表，否则头文件只能写
+        「图页: 整张原理图」，评审看不出这是 5 页拼出来的。
+        """
+        p1 = page([{"designator": "U1", "pins": []}], [("A", ["U1.1"])])
+        p2 = page([{"designator": "R1", "pins": []}], [("B", ["R1.1"])])
+        merged = capture.merge_pages([p1, p2], ["P1UUID", "P2UUID"])
+        self.assertEqual(merged["pages"], ["P1UUID", "P2UUID"])
+        self.assertIn("2 页合并", merged["page"])
+        self.assertIn("P1UUID", merged["page"])
+
+    def test_pages_provenance_optional(self):
+        """老调用方只传 bodies 时行为不变，不能突然多出奇怪的 page 字段。"""
+        p1 = page([{"designator": "U1", "pins": []}], [("A", ["U1.1"])])
+        merged = capture.merge_pages([p1])
+        self.assertNotIn("pages", merged)
+        self.assertNotIn("page", merged)
+
     def test_netlist_muted_propagates(self):
         """任一页网表静音，合并结果就标不可用，不许悄悄放行。"""
         ok = page([{"designator": "U1", "pins": []}], [("A", ["U1.1"])])

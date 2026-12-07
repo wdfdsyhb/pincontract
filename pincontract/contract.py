@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from .model import Component, Snapshot
+from .pinnames import variants as pin_variants
 from .roles import classify_pin, is_mcu, is_passive, is_rail_net
 
 SCHEMA_VERSION = 1
@@ -42,31 +43,42 @@ class RuleSet:
         )
 
     def firmware_pin(self, pin_name: str, component: Component) -> tuple[str | None, str]:
-        """返回 (固件引脚号, 命中的规则 id)。"""
-        name = (pin_name or "").strip()
-        for rule in self.families:
-            pat = (rule.get("match") or {}).get("pinName")
-            if not pat:
-                continue
-            m = re.match(pat, name)
-            if not m:
-                continue
-            template = str(rule.get("gpio") or "")
-            out = template
-            for idx, group in enumerate(m.groups(), start=1):
-                out = out.replace(f"${idx}", group or "")
-            if out and out != template:
-                return out, str(rule.get("id") or "unnamed")
+        """返回 (固件引脚号, 命中的规则 id)。
+
+        真实器件库的符号脚名带功能后缀（PA5_SPI1_SCK、PA6/ADC12_IN6、IO4/U1TXD），
+        规则表写的是裸端口名。这里按 pin_variants() 逐段试：原名先试，再试各段前缀。
+        命中后仍用原始脚名做外部呈现——归一化只影响查找，不改证据。
+        """
+        for name in pin_variants(pin_name):
+            for rule in self.families:
+                pat = (rule.get("match") or {}).get("pinName")
+                if not pat:
+                    continue
+                m = re.match(pat, name)
+                if not m:
+                    continue
+                template = str(rule.get("gpio") or "")
+                out = template
+                for idx, group in enumerate(m.groups(), start=1):
+                    out = out.replace(f"${idx}", group or "")
+                if out and out != template:
+                    return out, str(rule.get("id") or "unnamed")
         return None, ""
 
     def reserved_reason(self, pin_name: str, component: Component) -> str | None:
+        """命中芯片固定功能脚（SWD/BOOT/XTAL/strap…）时返回原因。
+
+        与 firmware_pin 同样要过归一化：符号脚名写成 PA13_SWDIO 时，
+        只拿整名匹配会让 SWD 脚被当成普通 GPIO，固件就敢往上推挽输出。
+        """
         blob = f"{component.name} {component.footprint} {component.component_type}".lower()
-        for rule in self.reserved:
-            family = str(rule.get("family") or "").lower()
-            if family and family not in blob:
-                continue
-            if re.match(str(rule.get("pattern") or ""), (pin_name or "").strip()):
-                return str(rule.get("reason") or "保留脚")
+        for name in pin_variants(pin_name):
+            for rule in self.reserved:
+                family = str(rule.get("family") or "").lower()
+                if family and family not in blob:
+                    continue
+                if re.match(str(rule.get("pattern") or ""), name):
+                    return str(rule.get("reason") or "保留脚")
         return None
 
     def direction_hint(self, net: str) -> tuple[str, str, str] | None:
@@ -241,7 +253,7 @@ def build_contract(
                     severity="error",
                     subject=d,
                     message=f"指定的主控 {d} 不在快照里",
-                    fix="核对位号，或用 --list-controllers 先看有哪些候选",
+                    fix="核对位号，或用 --list-controllers 列出快照里识别到的候选主控",
                 )
             )
 

@@ -242,6 +242,31 @@ def stm32f103(designator="U1"):
 
 CASE5 = finalize([stm32f103()] + LED_CIRCUIT + BUTTON_CIRCUIT + [SENSOR])
 
+
+# case6：真实器件库的脚名写法。
+# ST / 雅特力 / 沁恒的符号几乎都把多功能脚的备选功能写进脚名——PA5_SPI1_SCK、
+# PA6/ADC12_IN6、PA13_SWDIO。这类脚名用严格锚定的 ^P([A-K])(\d{1,2})$ 一条也匹配不上，
+# 整个工具会退化成「全未解析」。本用例锁住归一化行为：能识出端口号，
+# 能识出 SWD 保留脚，能识出裸端口名的空闲脚。
+def stm32f103_suffix(designator="U1"):
+    pins = [
+        pin(1, "VBAT", V3),
+        pin(2, "PA5_SPI1_SCK", "LED_CTRL"),
+        pin(3, "PB0/ADC12_IN8", "BUTTON"),
+        pin(4, "PB6/I2C1_SCL", "I2C_SCL"),
+        pin(5, "PB7/I2C1_SDA", "I2C_SDA"),
+        pin(6, "PA9/USART1_TX", "UART0_TX"),
+        pin(7, "PA10/USART1_RX", "UART0_RX"),
+        pin(8, "PA13_SWDIO", "SWDIO"),
+        pin(9, "PA14/JTCK-SWCLK", "SWCLK"),
+        pin(10, "NRST", None),
+        pin(11, "VSS", GND),
+        pin(12, "PB1", None),
+    ]
+    return comp(designator, "part", "STM32F103C8T6", "Package_QFP:LQFP-48", pins, supplier="C8734")
+
+CASE6 = finalize([stm32f103_suffix()] + LED_CIRCUIT + BUTTON_CIRCUIT + [SENSOR])
+
 if __name__ == "__main__":
     write("case1-esp32s3-clean.json", CASE1)
     write("case2-esp32s3-repin.json", CASE2)
@@ -249,3 +274,4 @@ if __name__ == "__main__":
     write("case3-netlist-muted.json", CASE3_MUTED)
     write("case4-pcb-drift.json", CASE4_PCB)
     write("case5-stm32f103.json", CASE5)
+    write("case6-suffix-pins.json", CASE6)

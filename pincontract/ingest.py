@@ -24,6 +24,21 @@ def _as_float(v: Any) -> float | None:
     return None
 
 
+def _as_text(v: Any) -> str:
+    """把 footprint 这类字段统一成字符串。
+
+    真机 fact：sch read 的 footprint 既可能是字符串，也可能是一整个对象
+    {"libraryUuid":…,"name":"WIRELM-SMD_ESP32-S3-WROOM-1","uuid":…}。
+    直接 str(dict) 会把 Python repr 塞进头文件注释和识别日志里，
+    取 name 才是人看的那一层。
+    """
+    if v is None:
+        return ""
+    if isinstance(v, dict):
+        return str(v.get("name") or v.get("title") or "").strip()
+    return str(v).strip()
+
+
 def load_snapshot(path: str | Path, *, project: str | None = None, page: str | None = None) -> Snapshot:
     raw_path = Path(path)
     try:
@@ -103,7 +118,7 @@ def parse_snapshot(
                 component_type=str(item.get("componentType") or ""),
                 name=str(item.get("name") or ""),
                 unique_id=str(item.get("uniqueId") or ""),
-                footprint=str(item.get("footprint") or ""),
+                footprint=_as_text(item.get("footprint")),
                 supplier_id=str(item.get("supplierId") or ""),
                 x=_as_float(item.get("x")),
                 y=_as_float(item.get("y")),
@@ -159,12 +174,21 @@ def parse_snapshot(
     # 工程名与文档 uuid 在响应外壳的 context 里；没有 --page 时用它标页，
     # 不要写成 "all"（那不是合法页名，会让重新生成的命令行跑不通）。
     ctx = doc.get("context") if isinstance(doc.get("context"), dict) else {}
-    page_label = (
-        page
-        or str(body.get("page") or "").strip()
-        or str(ctx.get("documentUuid") or "").strip()
-        or "整张原理图"
-    )
+    # 多页合并快照要能自证「数据来自几张图」。capture.py 新版会写 page/pages，
+    # 早先抓的快照只有 mergedPages，这里兜一层，老快照也不用重抓。
+    merged_pages = body.get("mergedPages")
+    page_list = body.get("pages") if isinstance(body.get("pages"), list) else []
+    if not page and not str(body.get("page") or "").strip() and page_list:
+        page_label = f"{len(page_list)} 页合并：" + " + ".join(str(p) for p in page_list)
+    elif not page and not str(body.get("page") or "").strip() and isinstance(merged_pages, int) and merged_pages > 1:
+        page_label = f"{merged_pages} 页合并"
+    else:
+        page_label = (
+            page
+            or str(body.get("page") or "").strip()
+            or str(ctx.get("documentUuid") or "").strip()
+            or "整张原理图"
+        )
     project_label = (
         project
         or str(body.get("project") or "").strip()

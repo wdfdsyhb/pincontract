@@ -42,6 +42,14 @@ class Real5PageTest(unittest.TestCase):
         self.assertEqual(body["componentCount"], 36)
         self.assertEqual(body["netCount"], 36)
 
+    def test_page_label_reports_merge(self):
+        """头文件的「图页」字段要能自证这是 5 页拼出来的，不能写「整张原理图」。
+
+        这份快照是 capture --all-pages 抓的，没有单一页 uuid；
+        ingest 从 mergedPages 兜出「5 页合并」，验收目标第 2 条的溯源才立得住。
+        """
+        self.assertEqual(self.snap.page, "5 页合并")
+
     def test_controller_is_recognised(self):
         """有真 MCU 才谈得上生成契约。"""
         doc = self.contract.to_dict()
