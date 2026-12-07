@@ -301,6 +301,7 @@ def cmd_explain(args: argparse.Namespace) -> int:
         f"# LLM 冲突解释 —— {record['vendor']} / {record['model']}\n\n"
         f"- 输入报告：{args.report}\n"
         f"- 冲突条数：{record['conflicts']}\n"
+        f"- API 返回模型版本：{record.get('responseModel', '-')}\n"
         f"- 时间：{record['generatedAt']}\n\n"
         f"## 模型输出\n\n{record['answer']}\n"
     )

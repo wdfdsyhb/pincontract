@@ -31,7 +31,7 @@ VENDORS: dict[str, dict[str, str]] = {
     },
     "doubao": {
         "base_url": "https://ark.cn-beijing.volces.com/api/v3",
-        "model": "doubao-seed-1-6-flash-250615",
+        "model": "doubao-seed-2-1-pro-260915",
         "api_key_env": "ARK_API_KEY",
     },
     "glm": {
@@ -44,8 +44,10 @@ VENDORS: dict[str, dict[str, str]] = {
 SYSTEM_PROMPT = (
     "你是嵌入式硬件与固件联调工程师。只依据用户给出的冲突数据解释，"
     "禁止编造数据里没有的引脚号或网络名。对每条冲突输出四行："
-    "1) 冲突类型；2) 原理图期望值（原样引用 schematicPin/net 等字段）；"
-    "3) 固件现状；4) 建议动作（改宏还是改原理图，引用 fix 字段）。"
+    "1) 冲突类型（引用 code 字段）；"
+    "2) 原理图期望值——必须逐字引用 schematicPin 和 net 两个字段的值，一个都不能省；"
+    "3) 固件现状（引用 macro 与 firmwarePin 字段）；"
+    "4) 建议动作（改宏还是改原理图，引用 fix 字段）。"
     "用简体中文，直接给结论，不要客套。"
 )
 
@@ -108,7 +110,10 @@ def chat_completions(base_url: str, api_key: str, model: str,
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         raise RuntimeError(f"{url} 连接失败：{exc}") from exc
     try:
-        return payload["choices"][0]["message"]["content"]
+        return {
+            "content": payload["choices"][0]["message"]["content"],
+            "responseModel": payload.get("model", "?"),
+        }
     except (KeyError, IndexError, TypeError) as exc:
         raise RuntimeError(f"响应结构不是 OpenAI 兼容格式：{str(payload)[:200]}") from exc
 
@@ -136,8 +141,9 @@ def run_explain(report: dict[str, Any], vendor: str, *,
             "vendor": vendor, "model": mdl, "conflicts": 0,
             "answer": "没有冲突，无需解释。", "passed": True,
         }
-    answer = chat_completions(base, key, mdl, SYSTEM_PROMPT, build_user_prompt(report))
+    result = chat_completions(base, key, mdl, SYSTEM_PROMPT, build_user_prompt(report))
     return {
         "vendor": vendor, "model": mdl, "conflicts": len(conflicts),
-        "answer": answer,
+        "answer": result["content"],
+        "responseModel": result.get("responseModel", "?"),
     }

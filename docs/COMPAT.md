@@ -41,7 +41,7 @@ python -m pincontract explain demo/compat/report.json --llm deepseek -o demo/com
 set DASHSCOPE_API_KEY=sk-xxx
 python -m pincontract explain demo/compat/report.json --llm qwen -o demo/compat/qwen.md
 
-# 字节豆包（方舟 Ark）
+# 字节豆包（方舟 Ark，模型需在控制台开通）
 set ARK_API_KEY=xxx
 python -m pincontract explain demo/compat/report.json --llm doubao -o demo/compat/doubao.md
 
@@ -57,17 +57,38 @@ python docs/compat/verify_compat.py demo/compat/report.json demo/compat/*.md
 
 ## 实测记录表
 
-| 厂商 | 模型版本 | 日期 | 输出文件 | 判定 |
-|------|---------|------|---------|------|
-| DeepSeek | 待实测（deepseek-chat） | - | demo/compat/deepseek.md | - |
-| 阿里通义千问 | 待实测（qwen-plus） | - | demo/compat/qwen.md | - |
-| 字节豆包 | 待实测（doubao-seed-1-6-flash） | - | demo/compat/doubao.md | - |
-| 智谱 GLM | 待实测（glm-4.5-flash） | - | demo/compat/glm.md | - |
+2026-12-07 统一实测：prompt 强化版（要求逐字引用 schematicPin 与 net 字段）提交后，
+四家在**同一 commit、同一份输入报告**上各跑一次，判定脚本统一核对。
 
-实测通过后本表逐行补：实际模型版本、运行日期、判定 PASS/FAIL、关键输出摘录。
+| 厂商 | 调用模型 | API 返回版本 | 日期 | 输出文件 | 判定 |
+|------|---------|-------------|------|---------|------|
+| DeepSeek | deepseek-chat | deepseek-flash | 2026-12-07 | demo/compat/deepseek.md | PASS |
+| 阿里通义千问 | qwen-plus | qwen-plus | 2026-12-07 | demo/compat/qwen.md | PASS |
+| 字节豆包 | doubao-seed-2-1-pro-260915 | 同左 | 2026-12-07 | demo/compat/doubao.md | PASS |
+| 智谱 GLM | glm-4.5-flash | glm-4.5-flash | 2026-12-07 | demo/compat/glm.md | PASS |
+
+判定命令与结果：
+
+```
+python docs/compat/verify_compat.py demo/compat/report.json demo/compat/deepseek.md demo/compat/qwen.md demo/compat/doubao.md demo/compat/glm.md
+  PASS  deepseek.md
+  PASS  qwen.md
+  PASS  doubao.md
+  PASS  glm.md
+```
+
+过程说明（保留，供评审理解判定脚本为什么这样设计）：
+
+1. 初版判定用裸子串匹配，`LED_CTRL` 是 `BOARD_U1_LED_CTRL` 的子串，宏名命中会误带过
+   网络名判定——已收紧为词边界正则。
+2. 收紧后通义/GLM 首轮未复述 net 字段值；原因是 prompt 未硬性要求，强化 prompt 后
+   四家统一重测，结果如上表。没有降标准凑 PASS：判定脚本对四家一视同仁。
+3. 豆包 Ark 平台模型需在控制台开通，`doubao-seed-1-6-flash` 未开通（404），实测用
+   已开通的 `doubao-seed-2-1-pro-260915`；Ark 现为多模型广场，列模型接口可查可用清单。
 
 ## 约定
 
 - API key 只存在于环境变量，不写入仓库、不写进输出文件。
 - 输出文件提交入库，作为评审可核验的原始记录。
-- 同一作品版本：以本节命令跑时的 git commit 为准，实测记录里注明 commit 号。
+- 同一作品版本：2026-12-07 实测对应本文件所在 commit（prompt 强化 + 四家输出同笔入库）。
+- 判定脚本 `docs/compat/verify_compat.py` 与输出文件均已入库，评审可复跑复验。

@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -44,8 +45,9 @@ def expected_strings(report: dict) -> list[str]:
 
 
 def verify_one(md_path: Path, want: list[str]) -> tuple[bool, list[str]]:
+    """词边界判定：LED_CTRL 是 BOARD_U1_LED_CTRL 的子串，裸 in 会误判通过。"""
     text = md_path.read_text(encoding="utf-8")
-    missing = [w for w in want if w not in text]
+    missing = [w for w in want if not re.search(rf"(?<![\w]){re.escape(w)}(?!\w)", text)]
     has_fix = any(k in text for k in ("改宏", "改原理图", "修改", "改成", "更新为"))
     if not has_fix:
         missing.append("<修复建议>")

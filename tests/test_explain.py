@@ -62,12 +62,16 @@ class ExplainTest(unittest.TestCase):
         self.assertIn("LED_GPIO", prompt)
         self.assertNotIn("prim-", prompt)     # 压掉无关字段
 
+    FAKE_API_RESULT = {"content": FAKE_ANSWER, "responseModel": "deepseek-chat"}
+
     def test_run_explain_calls_openai_compatible_api(self):
-        with mock.patch.object(explain, "chat_completions", return_value=FAKE_ANSWER) as m:
+        with mock.patch.object(explain, "chat_completions",
+                               return_value=self.FAKE_API_RESULT) as m:
             record = explain.run_explain(
                 FAKE_REPORT, "deepseek", api_key="sk-test")
         self.assertEqual(record["vendor"], "deepseek")
         self.assertEqual(record["model"], "deepseek-chat")
+        self.assertEqual(record["responseModel"], "deepseek-chat")
         self.assertEqual(record["conflicts"], 1)
         self.assertIn("IO7", record["answer"])
         args, kwargs = m.call_args
@@ -116,7 +120,7 @@ class ExplainTest(unittest.TestCase):
                 json.dumps(FAKE_REPORT, ensure_ascii=False), encoding="utf-8")
             with mock.patch.dict("os.environ", {"DEEPSEEK_API_KEY": "sk-test"}), \
                     mock.patch.object(explain, "chat_completions",
-                                      return_value=FAKE_ANSWER):
+                                      return_value=self.FAKE_API_RESULT):
                 code = main(["explain", str(report_path),
                              "--llm", "deepseek", "-o", str(out_path)])
             self.assertEqual(code, 0)
