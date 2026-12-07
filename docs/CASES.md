@@ -1,8 +1,8 @@
 # 测试案例包（对应立项反馈：独立案例 + 复现命令 + 运行结果 + 异常处理证据）
 
 以下所有输出为 2026-12-07 在仓库根目录实测采集，非构造文本；退出码为命令本身返回值。
-测试版本：commit `dc60b9a`（`python -m pincontract --version` = pincontract 0.3.0）。
-单元测试 84 条全绿：`python -m unittest discover -s tests`。
+测试版本：`python -m pincontract --version` = pincontract 0.3.0（commit 随本轮改动更新）。
+单元测试 95 条全绿：`python -m unittest discover -s tests`。
 
 ## 案例矩阵
 
@@ -17,6 +17,8 @@
 | C6 | 改版变更清单 | 两次快照逐脚 diff | `python -m pincontract diff fixtures/case1-esp32s3-clean.json fixtures/case2-esp32s3-repin.json` | 2 |
 | C7 | **真实 EDA 工程三层校验** | 非构造快照：直读打开的 EDA 工程（3 页 + 已布线 PCB） | `python capture.py --project esp32s3-ai-module-board --all-pages --out out/real-allpages.json --with-pcb --pcb-doc df51864caabc7fae` | 0 |
 | C8 | 生成物自洽 | gen 出的头文件回头过 check 必须 0 差异 | `python -m pincontract check out/demo-snapshot.json --firmware out/fw` | 0 |
+| C9 | 网络名与引脚名重名 | `*_NET` 声明不得被当引脚 | 见 C9 节 | — |
+| C10 | 真实器件库的带后缀脚名 | `PA5_SPI1_SCK` 类脚名照样能解析，保留脚不漏判 | `python -m pincontract gen fixtures/case6-suffix-pins.json -o out/case6.h` | 0 |
 
 ## C1 干净工程正向生成
 
@@ -340,3 +342,84 @@ if _NET_DECL_SUFFIX.search(macro):
 python -m pincontract gen demo/snapshot-5page-integrated.json -o out/integrated.h
 python -m pincontract check demo/snapshot-5page-integrated.json --firmware out/_fw5
 ```
+
+## C10 真实器件库的带后缀脚名（通用性缺口）
+
+### 现象
+
+前九个案例跑的都是**自造 fixture**，脚名是裸端口名（`IO4`、`PA5`、`PB6`）。
+真实器件库里不是这么写的——ST、雅特力、沁恒的符号几乎都把多功能脚的备选功能写进脚名：
+
+```
+PA5_SPI1_SCK      PA6/ADC12_IN6      PA13_SWDIO      IO4/U1TXD
+```
+
+规则表里写的是 `^P([A-K])(\d{1,2})$`（严格锚定）。拿带后缀的脚名去 `re.match` 一条也命中不了，
+结果整个工具退化成「全未解析」——换个符号库就完全不能用。
+
+实测：造一份六脚的 STM32 快照（`PA5_SPI1_SCK` / `PA6/ADC12_IN6` / `PA13_SWDIO` 等），
+修之前是 `主控 1｜可分配脚 2｜信号 5｜错误 0｜警告 1｜未解析 2`，
+两只带后缀的脚直接掉进 UNRESOLVED。
+
+### 根因
+
+三处独立的正则都在用原始脚名做严格匹配：
+
+| 位置 | 用途 | 后果 |
+|---|---|---|
+| `pincontract/contract.py:44` `firmware_pin()` | 脚名 → 固件引脚号 | 匹配不上 → 进 unresolved |
+| `pincontract/contract.py:67` `reserved_reason()` | 保留脚判定 | 漏判 → SWD 脚被当普通 GPIO |
+| `pincontract/roles.py:107` `classify_pin()` | 空脚/保留脚分类 | 空脚判不出 spare |
+
+第二处最危险：`PA13_SWDIO` 漏判成普通 GPIO 时，工具会给固件发一个"这只脚可以推挽输出"的许可。
+实际上那是 SWD 调试口，占了就下不进程序。
+
+### 修复
+
+新增 `pincontract/pinnames.py`，只做一件事——把脚名按分隔符切段，返回「原名 + 各段」的候选序列：
+
+```python
+_SEP = re.compile(r"[/_\s()\[\]{}（）【】]+")
+
+def variants(pin_name):
+    out = [name]                       # 原名永远排第一
+    for seg in _SEP.split(name):
+        if seg and seg not in out:
+            out.append(seg)
+    return out
+```
+
+三处调用点改成按候选序列逐个试，先中先用。**报告与注释继续用原始脚名**——
+归一化只是查找手段，不能反过来改写证据。头文件里仍然是
+`/* U1.2 (PA5_SPI1_SCK) -> LED_CTRL */`，宏值是 `"PA5"`。
+
+点号故意不切：nRF 的 `P1.02` 里那个点是端口号的一部分，切了就把 P1 和 02 拆散。
+
+### 结果
+
+```
+$ python -m pincontract gen fixtures/case6-suffix-pins.json -o out/case6.h
+主控 1｜可分配脚 4｜信号 8｜错误 0｜警告 1｜未解析 0
+已写出 out/case6.h（53 行）
+```
+
+| 脚名 | 修前 | 修后 |
+|---|---|---|
+| `PA5_SPI1_SCK` | UNRESOLVED | `BOARD_U1_LED_CTRL "PA5"` |
+| `PB0/ADC12_IN8` | UNRESOLVED | `BOARD_U1_BUTTON "PB0"` |
+| `PB6/I2C1_SCL` | UNRESOLVED | `BOARD_U1_I2C_SCL "PB6"` |
+| `PA13_SWDIO` | 当普通 GPIO | `BOARD_U1_LOCKED_SWDIO "PA13"`，拦下 |
+| `PA14/JTCK-SWCLK` | UNRESOLVED | `BOARD_U1_LOCKED_SWCLK "PA14"` |
+
+### 回归测试
+
+- `TestPinnames`：2 条，锁住切段规则与"点号不是分隔符"
+- `TestRuleSet::test_suffix_pin_names_resolve`：4 条脚名映射 + 2 条"不能凭空造出端口名"
+  （`SPI1_SCK` 和 `VDD_SPI` 必须仍然返回 None）
+- `TestSuffixPinSnapshot`：3 条，整条链路跑 `fixtures/case6-suffix-pins.json`，
+  断言 unresolved == 0、`firmwarePin` 是裸端口、SWD 保留脚不漏判
+
+### 这个缺口是怎么发现的
+
+不是构造 fixture 发现的。是查真实器件库时看到 ST 的符号脚名带后缀，才发现规则表一条都匹配不上。
+**自造 fixture 全绿不代表通用**——这点和 C9 是同一课。
