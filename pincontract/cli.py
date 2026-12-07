@@ -22,6 +22,7 @@ from . import __version__
 from .contract import RuleSet, build_contract
 from .emit import render_header, render_markdown, render_platformio, rule_sha256
 from .ingest import load_snapshot
+from .explain import VENDORS, run_explain
 from .fix import apply as fix_apply
 from .fix import plan as fix_plan
 from .fix import render_diff as fix_render_diff
@@ -282,6 +283,38 @@ def cmd_render(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_explain(args: argparse.Namespace) -> int:
+    """把 check 报告交给指定厂商的模型逐条解释，输出存档供兼容性实测核对。"""
+    report = json.loads(Path(args.report).read_text(encoding="utf-8"))
+    try:
+        record = run_explain(
+            report, args.llm,
+            base_url=args.base_url, model=args.model, api_key_env=args.api_key_env,
+        )
+    except (ValueError, RuntimeError) as exc:
+        print(f"[explain] {exc}", file=sys.stderr)
+        return 1
+
+    record["report"] = args.report
+    record["generatedAt"] = __import__("datetime").datetime.now().isoformat(timespec="seconds")
+    body = (
+        f"# LLM 冲突解释 —— {record['vendor']} / {record['model']}\n\n"
+        f"- 输入报告：{args.report}\n"
+        f"- 冲突条数：{record['conflicts']}\n"
+        f"- 时间：{record['generatedAt']}\n\n"
+        f"## 模型输出\n\n{record['answer']}\n"
+    )
+    if args.out:
+        out = Path(args.out)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(body, encoding="utf-8")
+        print(f"已写出 {out}")
+    else:
+        sys.stdout.write(body)
+    print(f"{record['vendor']}/{record['model']} 解释了 {record['conflicts']} 条冲突")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="pincontract",
@@ -329,6 +362,16 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--pio-board", default="BOARD_ID")
     r.add_argument("--pio-env", default="app")
     r.set_defaults(func=cmd_render)
+
+    e = sub.add_parser("explain", help="让指定厂商的大模型解释 check 报告（兼容性实测用）")
+    e.add_argument("report", help="check --json 产出的差异报告")
+    e.add_argument("--llm", default="deepseek",
+                   help=f"厂商预设：{', '.join(VENDORS)} 或 custom（默认 deepseek）")
+    e.add_argument("-o", "--out", help="解释结果 Markdown 输出路径")
+    e.add_argument("--base-url", help="custom：OpenAI 兼容接口地址")
+    e.add_argument("--model", help="覆盖预设里的模型名")
+    e.add_argument("--api-key-env", help="覆盖预设里的 key 环境变量名")
+    e.set_defaults(func=cmd_explain)
     return p
 
 

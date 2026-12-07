@@ -162,6 +162,13 @@ python -m pincontract check fixtures/case2-esp32s3-repin.json --firmware fixture
 
 原理图改版后忘了同步固件，PR 会红。这是这套工具最实际的用法。
 
+### 模型兼容性实测
+
+`explain` 子命令把 check 报告交给不同厂商的大模型逐条解释（DeepSeek / 通义 / 豆包 / GLM
+预设，标准库直调 OpenAI 兼容接口，key 只走环境变量）。同一份输入
+`demo/compat/report.json`，判定用 `docs/compat/verify_compat.py` 自动核对模型是否
+复述了期望编号与网络名。实测命令与记录见 [docs/COMPAT.md](docs/COMPAT.md)。
+
 ## 八、目标验收表
 
 对照立项时写的目标，逐条给可核验的证据。
@@ -178,7 +185,7 @@ python -m pincontract check fixtures/case2-esp32s3-repin.json --firmware fixture
 | 8 | 能就地修复且不改风格 | `pincontract fix --apply` 保留 `GPIO_NUM_n` / `"PA5"` 原写法 | ✅ `pincontract/fix.py` |
 | 9 | 网表静音时拒绝出结论 | `case3-netlist-muted.json` 抛 `NETLIST_MUTED` | ✅ `test_muted_netlist_is_an_error` |
 | 10 | 至少 3 个可运行测试案例 | 见第五节，全部实跑 | ✅ |
-| 11 | 自动化测试 | `python -m unittest discover -s tests` | ✅ 31 tests OK（含 5 条跑真实快照的用例） |
+| 11 | 自动化测试 | `python -m unittest discover -s tests` | ✅ 39 tests OK（含 8 条 explain 通道用例） |
 | 12 | 零依赖、评委机器直接跑 | 只用标准库 | ✅ |
 | 13 | 能进 CI | 退出码 0/1/2 语义 + 自带 workflow | ✅ |
 

@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "firmwareFiles": "fixtures/firmware/esp32s3-drift",
+  "macrosScanned": 6,
+  "conflicts": [
+    {
+      "code": "PIN_NUMBER_MISMATCH",
+      "severity": "error",
+      "macro": "BOARD_U1_LED_CTRL",
+      "firmwarePin": "4",
+      "schematicPin": "U1.7",
+      "net": "LED_CTRL",
+      "message": "BOARD_U1_LED_CTRL 指向网络 LED_CTRL，原理图上该网络挂在 U1.7（脚名 IO7，应写 7），固件写的是 4",
+      "fix": "把 BOARD_U1_LED_CTRL 改成原理图上的编号 7",
+      "file": "fixtures\\firmware\\esp32s3-drift\\app_pins.h",
+      "line": 7
+    }
+  ],
+  "summary": {
+    "macros": 6,
+    "errors": 1,
+    "warnings": 0,
+    "info": 0
+  }
+}
