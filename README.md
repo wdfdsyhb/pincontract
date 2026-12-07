@@ -162,6 +162,13 @@ python -m pincontract check fixtures/case2-esp32s3-repin.json --firmware fixture
 
 原理图改版后忘了同步固件，PR 会红。这是这套工具最实际的用法。
 
+### 工具能力与案例包
+
+工具能力按「输入 / EDA 操作 / 输出 / 验收方法」四要素拆解见
+[docs/CAPABILITY.md](docs/CAPABILITY.md)；三个独立案例 + 修复闭环 + 四条异常路径的
+复现命令与真实运行输出见 [docs/CASES.md](docs/CASES.md)；Agent 宿主可直接安装的
+Skill 包装见 [skills/pincontract/SKILL.md](skills/pincontract/SKILL.md)。
+
 ### 模型兼容性实测
 
 `explain` 子命令把 check 报告交给不同厂商的大模型逐条解释（DeepSeek / 通义 / 豆包 / GLM

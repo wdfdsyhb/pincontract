@@ -1,0 +1,106 @@
+# 测试案例包（对应立项反馈：独立案例 + 复现命令 + 运行结果 + 异常处理证据）
+
+以下所有输出为 2026-12-07 在仓库根目录实测采集，非构造文本；退出码为命令本身返回值。
+测试版本：commit `90311fa`（`python -m pincontract --version` = pincontract 0.3.0）。
+
+## 案例矩阵
+
+| # | 案例 | 验证目标 | 复现命令 | 退出码 |
+|---|------|---------|---------|--------|
+| C1 | 干净工程正向生成 | 网表→头文件，溯源完整 | `python -m pincontract gen fixtures/case1-esp32s3-clean.json -o out/case1.h --markdown out/case1.md` | 0 |
+| C2a | 改版漂移检测 | 抓"改图没改代码" | `python -m pincontract check fixtures/case2-esp32s3-repin.json --firmware fixtures/firmware/esp32s3-drift` | 2 |
+| C2b | 同固件×旧图对照 | 不误报 | `python -m pincontract check fixtures/case1-esp32s3-clean.json --firmware fixtures/firmware/esp32s3-drift` | 0 |
+| C3 | 多主控抢线 | I2C 双主控冲突 | `python -m pincontract check fixtures/case3-multi-controller.json --firmware fixtures/firmware/esp32s3-good` | 2 |
+| C4 | 修复闭环 | dry-run→apply→复查 | 见下文三步 | 0 |
+
+## C1 干净工程正向生成
+
+```
+$ python -m pincontract gen fixtures/case1-esp32s3-clean.json -o out/case1.h --markdown out/case1.md
+主控 1｜可分配脚 4｜信号 10｜错误 0｜警告 0｜未解析 0
+已写出 out/case1.h（87 行）
+已写出 out/case1.md
+```
+
+验收点：头文件前 12 行 banner 含工程名/图页/快照 SHA-256/规则 SHA-256/重生成命令；
+31 只脚逐脚列 net 与 role；未解析 0 表示无猜测填充。
+
+## C2a 改版漂移检测（对照固件 esp32s3-drift，宏写 4，原理图已是 U1.7）
+
+```
+$ python -m pincontract check fixtures/case2-esp32s3-repin.json --firmware fixtures/firmware/esp32s3-drift
+扫了 6 个引脚宏，发现 1 条差异
+  [ERROR] PIN_NUMBER_MISMATCH        app_pins.h:7             BOARD_U1_LED_CTRL 指向网络 LED_CTRL，原理图上该网络挂在 U1.7（脚名 IO7，应写 7），固件写的是 4
+          -> 把 BOARD_U1_LED_CTRL 改成原理图上的编号 7
+```
+
+退出码 **2**：分析完成但存在 error 级问题——这是有价值的失败，供 CI 区分。
+
+## C2b 同固件×旧图对照
+
+```
+$ python -m pincontract check fixtures/case1-esp32s3-clean.json --firmware fixtures/firmware/esp32s3-drift
+扫了 6 个引脚宏，发现 0 条差异
+```
+
+退出码 0。C2a/C2b 合起来证明：报差异只因原理图版本变化，工具本身不制造噪音。
+
+## C3 多主控抢线（U1 与 U3 都把 I2C_SDA/SCL 当输出）
+
+```
+$ python -m pincontract check fixtures/case3-multi-controller.json --firmware fixtures/firmware/esp32s3-good
+  [ERROR] NET_SHARED_BY_CONTROLLERS  app_pins.h:9              网络 I2C_SDA 同时挂了 2 个主控脚（U1.8, U3.8），固件不能各自当输出驱动
+          -> 先改原理图把这条线拆开，再定固件引脚；两侧都写同一个网络是板上短接
+  [ERROR] NET_SHARED_BY_CONTROLLERS  app_pins.h:10             网络 I2C_SCL 同时挂了 2 个主控脚（U1.9, U3.9），固件不能各自当输出驱动
+          -> 先改原理图把这条线拆开，再定固件引脚；两侧都写同一个网络是板上短接
+```
+
+退出码 2。每条冲突给"改图"方向的修复建议，而非只报错。
+
+## C4 修复闭环（dry-run → apply → 复查）
+
+```
+# 第一步：默认 dry-run，只打印 diff
+$ python -m pincontract fix fixtures/case2-esp32s3-repin.json --firmware fixtures/firmware/esp32s3-drift
+--- fixtures\firmware\esp32s3-drift\app_pins.h:7
+- #define BOARD_U1_LED_CTRL     4
++ #define BOARD_U1_LED_CTRL     7
+  (PIN_NUMBER_MISMATCH：4 -> 7（原理图 U1.7）)
+
+共 1 处待改。加 --apply 才会写回文件。
+
+# 第二步：在临时副本上真的写回
+$ python -m pincontract fix fixtures/case2-esp32s3-repin.json --firmware /tmp/fixdemo --apply
+已改写 1 个文件（1 处）          # apply 后第 7 行：#define BOARD_U1_LED_CTRL     7（对齐与宏风格保持原样）
+
+# 第三步：复查应为 0 差异
+$ python -m pincontract check fixtures/case2-esp32s3-repin.json --firmware /tmp/fixdemo
+扫了 6 个引脚宏，发现 0 条差异    # 退出码 0
+```
+
+## 真实 EDA 链路案例
+
+capture.py 在打开的嘉立创EDA工程上现场跑过 `sch read` → `gen`：22 器件 / 8 网络 /
+104 行头文件，过程见演示视频第 4–7 幕与 [docs/WORK-SUBMIT.md](WORK-SUBMIT.md)。
+离线 fixtures 是同一 `sch read` 格式的脱敏快照，两条入口共用 `gen/check/fix` 主体。
+
+## 异常处理证据（四条异常路径的真实输出与退出码）
+
+| 异常 | 触发方式 | 真实输出 | 退出码 |
+|------|---------|---------|--------|
+| 网表静音拒绝出结论 | `python -m pincontract gen fixtures/case3-netlist-muted.json` | `[NETLIST_MUTED] 网表不可用（netlistAvailable=false）：此时所有脚 net 都是 null、floatingPins 是全集，不能当成设计结论。原因：schematic netlist not generated (page has unresolved symbols)` | 1 |
+| fix 误写防护 | 不加 --apply | 只打印 diff，写 `共 1 处待改。加 --apply 才会写回文件。`，文件不变 | 0 |
+| LLM key 缺失 | `python -m pincontract explain out/c2.json --llm deepseek`（无环境变量） | `[explain] 缺少 API key：请设置环境变量 DEEPSEEK_API_KEY（不落盘）` | 1 |
+| 快照读不了 | `python -m pincontract gen fixtures/no-such-file.json` | `[SNAPSHOT_UNREADABLE] 读不到快照 fixtures\no-such-file.json: [Errno 2] No such file or directory: 'fixtures\\no-such-file.json'` | 1 |
+
+异常路径的共同原则：**错误信息带结构化代号（NETLIST_MUTED 等）与原因**，脚本可判定、
+人可读；分析性失败（发现冲突）走退出码 2，输入性失败走 1，成功走 0。
+
+## 自动化回归
+
+```
+$ python -m unittest discover -s tests
+Ran 39 tests ... OK
+```
+
+CI（.github/workflows/pin-contract.yml）每次 push 跑同一条命令，2026-12-07 起全绿。
