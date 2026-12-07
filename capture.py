@@ -65,7 +65,7 @@ def gate(cli: str) -> None:
 _PLACEHOLDER = re.compile(r"^=\{.*\}$")
 
 
-def enrich_names(cli: str, project: str | None, body: dict) -> int:
+def enrich_names(cli: str, project: str | None, body: dict, page: str | None = None) -> int:
     """把 `={Manufacturer Part}` 这种模板名换成库里真实器件名。
 
     sch read 只回报符号上的显示名，很多库器件把名字写成 `={Manufacturer Part}`
@@ -73,9 +73,13 @@ def enrich_names(cli: str, project: str | None, body: dict) -> int:
     这里按位号对齐后回填，填不上的保留原样并在 result 里记一笔，不猜。"""
     if not isinstance(body, dict):
         return 0
+    # 真机坑：前面的 pcb dump 会把前台文档切到 PCB，之后 sch list 会报
+    # "needs a schematic document, but the foreground document is pcb"。带上 --doc 钉住图页。
     cmd = ["sch", "list"]
     if project:
         cmd += ["--project", project]
+    if page:
+        cmd += ["--doc", page]
     code, out = run_cli(cli, *cmd)
     if code != 0:
         print("警告：sch list 失败，器件名保持原样", file=sys.stderr)
@@ -109,42 +113,172 @@ def enrich_names(cli: str, project: str | None, body: dict) -> int:
     return filled
 
 
-def fetch_pcb_nets(cli: str, project: str | None) -> dict:
+def fetch_pcb_nets(cli: str, project: str | None, pcb_doc: str | None = None) -> dict:
     """抓 PCB 实测网络，返回可写进快照的 pcb 块。
 
+    真机事实：`pcb nets` 只给网名/长度/颜色，**没有成员引脚**，无法做成员级对账。
+    `pcb dump` 每个焊盘带 designator + padNumber + net，才是能反推网络成员的数据源。
+    这里用 dump 反推 net → [designator.padNumber]，与原理图侧同构。
+
     原则：PCB 抓取失败不毁原理图快照——两层校验照常跑，pcb 块记
-    available=false 和失败原因。子命令输出形状以真机为准，这里做两层
-    兼容解析（result.nets 或 result 直接是数组），解析不了就记 note 不猜。
+    available=false 和失败原因，不猜。
     """
-    cmd = ["pcb", "nets", "--json"]
+    # 两个路由参数要同时给：多个窗口连着时 --doc 单独用会报
+    # "2 windows connected — pass --project or --window"，
+    # 而 --project 单独用又会落到前景的原理图页上报"needs a pcb document"。
+    cmd = ["pcb", "dump"]
+    if project:
+        cmd += ["--project", project]
+    if pcb_doc:
+        cmd += ["--doc", pcb_doc]
+    code, out = run_cli(cli, *cmd)
+    if code != 0:
+        tail = out.strip().splitlines()[-1] if out.strip() else "(无输出)"
+        return {"available": False, "note": f"pcb dump 失败（退出码 {code}）：{tail[:200]}"}
+    # dump 的 JSON 混在日志行里，从第一个 { 开始截
+    start = out.find("{")
+    if start < 0:
+        return {"available": False, "note": "pcb dump 输出里找不到 JSON：" + out[:200]}
+    try:
+        doc = json.loads(out[start:])
+    except json.JSONDecodeError as exc:
+        return {"available": False, "note": f"pcb dump 输出不是 JSON（{exc}）：" + out[start:start + 200]}
+
+    comps = doc.get("components")
+    if not isinstance(comps, list) or not comps:
+        return {"available": False, "note": "pcb dump 里没有 components（板可能是空的或读取失败）"}
+
+    by_net: dict[str, list[str]] = {}
+    pads_seen = 0
+    for c in comps:
+        if not isinstance(c, dict):
+            continue
+        des = str(c.get("designator") or "").strip()
+        pads = c.get("pads")
+        if not des or not isinstance(pads, list):
+            continue
+        for pad in pads:
+            if not isinstance(pad, dict):
+                continue
+            net = str(pad.get("net") or "").strip()
+            num = str(pad.get("padNumber") or "").strip()
+            if not net or not num:
+                continue  # 无网络焊盘（机械/未连接）不进对账
+            by_net.setdefault(net, []).append(des + "." + num)
+            pads_seen += 1
+
+    if not by_net:
+        return {"available": False, "note": "pcb dump 的焊盘上没有任何网络（板未导入网表）"}
+
+    nets = [
+        {"net": n, "pins": sorted(keys), "degree": len(keys)}
+        for n, keys in sorted(by_net.items())
+    ]
+    block = {
+        "available": True,
+        "nets": nets,
+        "source": "pcb dump（焊盘 designator+padNumber+net 反推）",
+        "padCount": pads_seen,
+        "componentCount": len(comps),
+    }
+    return block
+
+
+def list_schematic_pages(cli: str, project: str | None) -> list[str]:
+    """从 doc ls 取全部 schematic 图页 uuid（跳过 pcb）。"""
+    cmd = ["doc", "ls"]
     if project:
         cmd += ["--project", project]
     code, out = run_cli(cli, *cmd)
     if code != 0:
-        tail = out.strip().splitlines()[-1] if out.strip() else "(无输出)"
-        return {"available": False, "note": f"pcb nets 失败（退出码 {code}）：{tail[:200]}"}
+        print("警告：doc ls 失败，拿不到图页列表", file=sys.stderr)
+        return []
+    pages = []
+    for line in out.splitlines():
+        parts = line.split()
+        if len(parts) >= 3 and parts[0].lower() == "schematic":
+            pages.append(parts[-1])
+    return pages
+
+
+def read_page(cli: str, project: str | None, page: str) -> dict | None:
+    """读单个图页，返回 body（失败返回 None 并打原因）。"""
+    cmd = ["sch", "read"]
+    if project:
+        cmd += ["--project", project]
+    cmd += ["--page", page, "--doc", page]
+    code, out = run_cli(cli, *cmd)
+    if code != 0:
+        print(f"警告：读图页 {page} 失败（退出码 {code}）：{out.strip().splitlines()[-1][:160]}", file=sys.stderr)
+        return None
     try:
         doc = json.loads(out)
     except json.JSONDecodeError:
-        return {"available": False, "note": "pcb nets 输出不是 JSON：" + out[:200]}
-    body = doc.get("result") if isinstance(doc.get("result"), (dict, list)) else doc
-    raw_nets = body.get("nets") if isinstance(body, dict) else body
-    if not isinstance(raw_nets, list):
-        return {"available": False, "note": "pcb nets 输出里找不到 nets 数组：" + json.dumps(doc)[:200]}
-    nets = []
-    for n in raw_nets:
-        if not isinstance(n, dict):
-            continue
-        name = str(n.get("net") or n.get("name") or "").strip()
-        if not name:
-            continue
-        pins = [str(k) for k in (n.get("pins") or [])]
-        nets.append({"net": name, "pins": pins, "degree": int(n.get("degree") or len(pins))})
-    board = body.get("boardName") or body.get("name") if isinstance(body, dict) else None
-    block = {"available": True, "nets": nets}
-    if board:
-        block["boardName"] = str(board)
-    return block
+        print(f"警告：图页 {page} 的输出不是 JSON", file=sys.stderr)
+        return None
+    body = doc.get("result") if isinstance(doc, dict) and "result" in doc else doc
+    return body if isinstance(body, dict) else None
+
+
+def merge_pages(bodies: list[dict]) -> dict:
+    """把多页 sch read 结果合并成一张整图快照。
+
+    真机事实：跨页连接靠**网络名**合并，但 `sch read --page` 只回报本页成员——
+    P1 的 LED_DIN 只有 U1.11，P3 的 LED_DIN 只有 D1.4，板上却是两者之和。
+    `--all-pages` 也不做这个合并（LED_DIN 仍是 degree=1）。
+    所以这里按网名求并集、按位号合并器件，否则三层校验必然误报"板上多"。
+    """
+    comps: dict[str, dict] = {}
+    nets: dict[str, dict] = {}
+    floating: list[str] = []
+    netlist_ok = True
+    for body in bodies:
+        if body.get("netlistAvailable") is False:
+            netlist_ok = False
+        for c in body.get("components") or []:
+            des = str(c.get("designator") or "").strip()
+            if not des:
+                continue
+            prev = comps.get(des)
+            if prev is None:
+                comps[des] = c
+            else:
+                # 同一器件多页出现：保留字段更全的那份
+                if len(c.get("pins") or []) > len(prev.get("pins") or []):
+                    comps[des] = c
+        for n in body.get("nets") or []:
+            name = str(n.get("net") or "").strip()
+            if not name:
+                continue
+            slot = nets.setdefault(name, {"net": name, "pins": [], "isGlobal": bool(n.get("isGlobal"))})
+            for pin in n.get("pins") or []:
+                if pin not in slot["pins"]:
+                    slot["pins"].append(pin)
+            slot["isGlobal"] = slot["isGlobal"] or bool(n.get("isGlobal"))
+        for f in body.get("floatingPins") or []:
+            if f not in floating:
+                floating.append(f)
+    net_list = []
+    for name in sorted(nets):
+        slot = nets[name]
+        net_list.append({
+            "net": name,
+            "pins": slot["pins"],
+            "degree": len(slot["pins"]),
+            "isGlobal": slot["isGlobal"],
+        })
+    merged = {
+        "componentCount": len(comps),
+        "components": [comps[k] for k in sorted(comps)],
+        "nets": net_list,
+        "netCount": len(net_list),
+        "netlistAvailable": netlist_ok,
+        "floatingPins": floating,
+        "floatingPinCount": len(floating),
+        "check": next((b.get("check") for b in bodies if b.get("check")), None),
+        "mergedPages": len(bodies),
+    }
+    return merged
 
 
 def main() -> int:
@@ -152,6 +286,9 @@ def main() -> int:
     ap.add_argument("--cli", help="easyeda 可执行文件路径（默认自动找）")
     ap.add_argument("--project", help="工程名或 uuid；省略则用当前打开的工程")
     ap.add_argument("--page", help="图页名或 uuid；省略即整张原理图（--page all 不是合法值）")
+    ap.add_argument("--all-pages", action="store_true",
+                    help="多页工程：逐页读取并按网名/位号求并集（跨页连接靠网络名合并，单页读会漏成员）")
+    ap.add_argument("--pages", help="要合并的图页 uuid，逗号分隔；省略则从 doc ls 自动取全部 schematic")
     ap.add_argument("--out", default="snapshot.json", help="快照输出路径")
     ap.add_argument("--header", help="顺手生成的 C 头文件路径")
     ap.add_argument("--json", dest="contract_json", help="顺手生成的契约 JSON 路径")
@@ -160,6 +297,7 @@ def main() -> int:
     ap.add_argument("--rules", help="引脚规则表")
     ap.add_argument("--with-pcb", action="store_true",
                     help="顺带抓 PCB 实测网络写进快照 pcb 块（check 第三层校验用）")
+    ap.add_argument("--pcb-doc", help="PCB 文档 uuid；多 PCB 工程用它指定，省略则用当前激活的板")
     ap.add_argument("--health", action="store_true", help="只检查链路")
     ap.add_argument("--list", action="store_true", help="列出现打开的工程")
     args = ap.parse_args()
@@ -179,23 +317,43 @@ def main() -> int:
 
     gate(cli)
 
-    cmd = ["sch", "read"]
-    if args.project:
-        cmd += ["--project", args.project]
-    if args.page:
-        cmd += ["--page", args.page]
-    code, out = run_cli(cli, *cmd)
-    if code != 0:
-        print(out.rstrip())
-        raise SystemExit(f"sch read 失败（退出码 {code}）")
+    if args.all_pages or args.pages:
+        page_ids = [p.strip() for p in (args.pages or "").split(",") if p.strip()]
+        if not page_ids:
+            page_ids = list_schematic_pages(cli, args.project)
+        if not page_ids:
+            raise SystemExit("--all-pages 拿不到图页列表；用 --pages 显式给 uuid（easyeda doc ls 可查）")
+        bodies = []
+        for pid in page_ids:
+            got = read_page(cli, args.project, pid)
+            if got:
+                bodies.append(got)
+        if not bodies:
+            raise SystemExit("所有图页都读失败，没有可合并的快照")
+        body = merge_pages(bodies)
+        doc = {"result": body}
+        print(f"多页合并：{len(bodies)}/{len(page_ids)} 页成功，{body['componentCount']} 个器件，{body['netCount']} 个网络")
+        args.page = args.page or page_ids[0]
+    else:
+        cmd = ["sch", "read"]
+        if args.project:
+            cmd += ["--project", args.project]
+        if args.page:
+            # 多页工程里 --doc 会先切到目标页并确认 document.current，
+            # 避免"没有激活图页 → Failed to read schematic components"。
+            cmd += ["--page", args.page, "--doc", args.page]
+        code, out = run_cli(cli, *cmd)
+        if code != 0:
+            print(out.rstrip())
+            raise SystemExit(f"sch read 失败（退出码 {code}）")
 
-    try:
-        doc = json.loads(out)
-    except json.JSONDecodeError as exc:
-        raise SystemExit(f"sch read 的输出不是 JSON（{exc}）；前 300 字符：\n{out[:300]}")
+        try:
+            doc = json.loads(out)
+        except json.JSONDecodeError as exc:
+            raise SystemExit(f"sch read 的输出不是 JSON（{exc}）；前 300 字符：\n{out[:300]}")
 
-    # 官方返回可能是 {result: ...} 包裹，也可能直接是正文；两种都存原样，交给 ingest 判。
-    body = doc.get("result") if isinstance(doc, dict) and "result" in doc else doc
+        # 官方返回可能是 {result: ...} 包裹，也可能直接是正文；两种都存原样，交给 ingest 判。
+        body = doc.get("result") if isinstance(doc, dict) and "result" in doc else doc
     if isinstance(body, dict) and body.get("netlistAvailable") is False:
         print(
             "警告：这次快照 netlistAvailable=false（网表没生成出来）。\n"
@@ -203,12 +361,12 @@ def main() -> int:
             file=sys.stderr,
         )
 
-    filled = enrich_names(cli, args.project, body) if isinstance(body, dict) else 0
+    filled = enrich_names(cli, args.project, body, args.page) if isinstance(body, dict) else 0
     if filled:
         print(f"器件名回填 {filled} 个（来自 sch list 的库型号）")
 
     if args.with_pcb and isinstance(body, dict):
-        pcb_block = fetch_pcb_nets(cli, args.project)
+        pcb_block = fetch_pcb_nets(cli, args.project, args.pcb_doc)
         body["pcb"] = pcb_block
         if pcb_block.get("available"):
             n_pcb = len(pcb_block.get("nets", []))
