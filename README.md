@@ -8,6 +8,10 @@
 
 一句话说清它解决的事：**板子和代码之间那张靠 Excel 和聊天记录传递的引脚对照表，从此不靠人记。**
 
+核心链路（采集 → 生成 → 校验 → 修复）**全程零模型**：不联网、不需要 API key、结果确定可复现。
+大模型只用于 `explain` 这一个可选子命令，把冲突报告翻译成给人看的解释——没有 key 时走
+`--offline` 离线模板，同样能用。这符合工具赛道的定位：模型是增强能力，不是运行前提。
+
 ---
 
 ## 一、要解决的问题
@@ -111,6 +115,10 @@ python capture.py --project 我的工程 --out snapshot.json --header board_pins
 
 `capture.py` 调的是官方 `easyeda sch read`，那一步返回的每只脚都带 JSON 权威网表（来自官方制造网表，与 `sch check` 同源，不是几何推断）。链路没通就退出，不生成任何东西。
 
+本机 CLI 路径与官方命令不同名：官方文档写 `lceda-pro doctor`，本机实际是
+`C:\Users\ASUS\.local\bin\easyeda.exe health`（v1.24.0）。两者查的是同一条链路
+（daemon / 连接器 / 工程窗口），`capture.py --health` 内部调的就是它。
+
 链路前提四条，缺一条都会拦在第一步：daemon 在跑、扩展 Enabled、Config 页签勾了「允许外部交互」、EDA 里打开着工程。
 
 ## 五、三个测试案例
@@ -174,6 +182,11 @@ python -m pincontract check fixtures/case2-esp32s3-repin.json --firmware fixture
 Skill 包装见 [skills/pincontract/SKILL.md](skills/pincontract/SKILL.md)。
 
 ### 模型兼容性实测
+
+四家模型厂商实测全部 PASS（2026-12-07，同一 commit、同一份输入报告）：
+DeepSeek `deepseek-flash`、通义 `qwen-plus`、豆包 `doubao-seed-2-1-pro-260915`、智谱 `glm-4.5-flash`。
+其中 `deepseek-flash` 与 `glm-4.5-flash` 都是低成本的 flash 档模型，照样通过判定——
+说明这个任务对模型能力要求不高，用便宜模型就够。
 
 `explain` 子命令把 check 报告交给不同厂商的大模型逐条解释（DeepSeek / 通义 / 豆包 / GLM
 预设，标准库直调 OpenAI 兼容接口，key 只走环境变量）。同一份输入
