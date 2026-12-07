@@ -1,7 +1,8 @@
 # 测试案例包（对应立项反馈：独立案例 + 复现命令 + 运行结果 + 异常处理证据）
 
 以下所有输出为 2026-12-07 在仓库根目录实测采集，非构造文本；退出码为命令本身返回值。
-测试版本：commit `90311fa`（`python -m pincontract --version` = pincontract 0.3.0）。
+测试版本：commit `3e0c434`（`python -m pincontract --version` = pincontract 0.3.0）。
+单元测试 59 条全绿：`python -m unittest discover -s tests`。
 
 ## 案例矩阵
 
@@ -12,6 +13,8 @@
 | C2b | 同固件×旧图对照 | 不误报 | `python -m pincontract check fixtures/case1-esp32s3-clean.json --firmware fixtures/firmware/esp32s3-drift` | 0 |
 | C3 | 多主控抢线 | I2C 双主控冲突 | `python -m pincontract check fixtures/case3-multi-controller.json --firmware fixtures/firmware/esp32s3-good` | 2 |
 | C4 | 修复闭环 | dry-run→apply→复查 | 见下文三步 | 0 |
+| C5 | STM32 HAL 生成 | 脚名→PORT/GPIO_PIN 宏，保留脚注释 | `python -m pincontract gen fixtures/case5-stm32f103.json --family stm32 --hal out/case5_hal.h -o out/case5.h` | 0 |
+| C6 | 改版变更清单 | 两次快照逐脚 diff | `python -m pincontract diff fixtures/case1-esp32s3-clean.json fixtures/case2-esp32s3-repin.json` | 2 |
 
 ## C1 干净工程正向生成
 
@@ -106,7 +109,59 @@ capture.py 在打开的嘉立创EDA工程上现场跑过 `sch read` → `gen`：
 
 ```
 $ python -m unittest discover -s tests
-Ran 39 tests ... OK
+Ran 59 tests ... OK
 ```
 
-CI（.github/workflows/pin-contract.yml）每次 push 跑同一条命令，2026-12-07 起全绿。
+CI（.github/workflows/pin-contract.yml）每次 push 跑同一条命令，2026-12-07 起全绿；
+PR 事件额外由 tools/ci_comment.py 把冲突报告回贴到 PR 评论（BOT_MARK 去重，评论失败不弄红已完成 job）。
+
+## C5 STM32 HAL 生成（case5：STM32F103C8T6，脚名 PA5/PB0/PB6/PB7…）
+
+```
+$ python -m pincontract gen fixtures/case5-stm32f103.json --family stm32 --hal out/case5_hal.h -o out/case5.h --markdown out/case5.md
+主控 1｜可分配脚 4｜信号 8｜错误 0｜警告 1｜未解析 0
+已写出 out/case5.h（53 行）
+已写出 out/case5.md
+已写出 STM32 HAL 片段 out/case5_hal.h（18 行）
+```
+
+out/case5_hal.h 关键行（真实输出）：
+
+```c
+#define BOARD_LED_CTRL_PORT GPIOA
+#define BOARD_LED_CTRL_PIN  GPIO_PIN_5
+#define BOARD_BUTTON_PORT   GPIOB
+#define BOARD_BUTTON_PIN    GPIO_PIN_0
+#define BOARD_I2C_SCL_PORT  GPIOB
+#define BOARD_I2C_SCL_PIN   GPIO_PIN_6
+#define BOARD_I2C_SDA_PORT  GPIOB
+#define BOARD_I2C_SDA_PIN   GPIO_PIN_7
+```
+
+验收点：
+
+- PA13/PA14 接了 SWDIO/SWCLK 网络但被规则拦下：HAL 片段里以注释行说明「保留 —— SWD 调试口默认复用」，不生成宏；同时 gen 在主头文件里报 `RESERVED_PIN_USED` 警告（保留脚被接了普通信号）。
+- UART0_TX/UART0_RX 归为芯片固定外设脚，不算可分配 GPIO（与 ESP32 的 TXD0/RXD0 同一策略）。
+- NRST 悬空 → 复位脚注释；不猜编号。
+
+## C6 改版变更清单（diff：回答"这次到底动了哪根线"）
+
+```
+$ python -m pincontract diff fixtures/case1-esp32s3-clean.json fixtures/case2-esp32s3-repin.json
+共 2 处变更：
+  PIN_NET_CHANGED  U1.4 原来接 LED_CTRL，现在悬空
+  PIN_NET_CHANGED  U1.7 新接网络 LED_CTRL（原来悬空）
+```
+
+退出码 **2**（有变更）。与 C2a 互补：check 告诉固件「跟图对不上」，diff 告诉硬件「这次改版动了什么」——两者对账一致（LED_CTRL 从 U1.4 挪到 U1.7）。
+
+### 异常处理补充（对 C6）
+
+快照缺失时报 `SNAPSHOT_UNREADABLE` 退出 1：
+
+```
+$ python -m pincontract diff fixtures/no-such.json fixtures/case1-esp32s3-clean.json
+[SNAPSHOT_UNREADABLE] 读不到快照 fixtures/no-such.json: [Errno 2] No such file or directory
+```
+
+两个相同快照时输出「两个快照完全一致，没有变更。」退出 0。

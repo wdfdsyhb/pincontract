@@ -45,6 +45,10 @@ board_pins.h        ← 固件直接 include，带溯源信息
 - **正向 gen**：不再手抄引脚表，生成的头文件里每只脚都注明来自哪张图的哪只脚、用了哪条推导规则。
 - **反向 check**：固件里早就写好的宏，拿去对原理图。这是真实团队的状态——代码先于这次改版存在，只能反着查。
 - **修复 fix**：编号能确定的就地改对（默认只打印 diff，`--apply` 才落盘）。
+- **改版 diff**：`pincontract diff 旧快照.json 新快照.json` 列出两次改版之间逐脚网络变更，回答"这次到底动了哪根线"。
+- **三层校验 check**：`capture.py --with-pcb` 抓 PCB 实测网络后，check 会多一跳图↔板对账（板缺网/成员不一致/板上多网），抓出"原理图对了、PCB 没导全"的真机事故。
+- **STM32 HAL**：`gen --family stm32 --hal stm32_hal.h` 额外输出 `BOARD_XXX_PORT GPIOA` / `BOARD_XXX_PIN GPIO_PIN_5` 风格宏；SWD/复位保留脚自动注释不生成。
+- **离线解释**：`explain --offline` 不联网也能按固定模板解释每条冲突，评委没有 API key 时兜底。
 
 ### 几个不肯妥协的设计
 
@@ -192,7 +196,7 @@ Skill 包装见 [skills/pincontract/SKILL.md](skills/pincontract/SKILL.md)。
 | 8 | 能就地修复且不改风格 | `pincontract fix --apply` 保留 `GPIO_NUM_n` / `"PA5"` 原写法 | ✅ `pincontract/fix.py` |
 | 9 | 网表静音时拒绝出结论 | `case3-netlist-muted.json` 抛 `NETLIST_MUTED` | ✅ `test_muted_netlist_is_an_error` |
 | 10 | 至少 3 个可运行测试案例 | 见第五节，全部实跑 | ✅ |
-| 11 | 自动化测试 | `python -m unittest discover -s tests` | ✅ 39 tests OK（含 8 条 explain 通道用例） |
+| 11 | 自动化测试 | `python -m unittest discover -s tests` | ✅ 59 tests OK（含 explain/PCB 对账/diff/STM32 HAL 用例） |
 | 12 | 零依赖、评委机器直接跑 | 只用标准库 | ✅ |
 | 13 | 能进 CI | 退出码 0/1/2 语义 + 自带 workflow | ✅ |
 
