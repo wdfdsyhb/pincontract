@@ -1,8 +1,8 @@
 # 测试案例包（对应立项反馈：独立案例 + 复现命令 + 运行结果 + 异常处理证据）
 
 以下所有输出为 2026-12-07 在仓库根目录实测采集，非构造文本；退出码为命令本身返回值。
-测试版本：commit `3e0c434`（`python -m pincontract --version` = pincontract 0.3.0）。
-单元测试 59 条全绿：`python -m unittest discover -s tests`。
+测试版本：commit `45581e0`（`python -m pincontract --version` = pincontract 0.3.0）。
+单元测试 69 条全绿：`python -m unittest discover -s tests`。
 
 ## 案例矩阵
 
@@ -15,6 +15,7 @@
 | C4 | 修复闭环 | dry-run→apply→复查 | 见下文三步 | 0 |
 | C5 | STM32 HAL 生成 | 脚名→PORT/GPIO_PIN 宏，保留脚注释 | `python -m pincontract gen fixtures/case5-stm32f103.json --family stm32 --hal out/case5_hal.h -o out/case5.h` | 0 |
 | C6 | 改版变更清单 | 两次快照逐脚 diff | `python -m pincontract diff fixtures/case1-esp32s3-clean.json fixtures/case2-esp32s3-repin.json` | 2 |
+| C7 | **真实 EDA 工程三层校验** | 非构造快照：直读打开的 EDA 工程（3 页 + 已布线 PCB） | `python capture.py --project esp32s3-ai-module-board --all-pages --out out/real-allpages.json --with-pcb --pcb-doc df51864caabc7fae` | 0 |
 
 ## C1 干净工程正向生成
 
@@ -165,3 +166,64 @@ $ python -m pincontract diff fixtures/no-such.json fixtures/case1-esp32s3-clean.
 ```
 
 两个相同快照时输出「两个快照完全一致，没有变更。」退出 0。
+
+## C7 真实 EDA 工程三层校验（非构造快照）
+
+上面 C1–C6 用 fixtures 里的快照跑；这一条是**真机链路**：直接读嘉立创EDA里打开的工程，
+不经过任何手写 JSON。验证对象是本机 `esp32s3-ai-module-board`（3 页原理图 + 已布线 PCB，
+46 器件 / 32 网络，ESP32-S3 DevKit 排针载板，板上无 MCU）。
+
+### 复现命令
+
+```
+# 1. 抓快照（逐页合并 + 顺带抓 PCB 实测网络）
+python capture.py --project esp32s3-ai-module-board --all-pages 
+    --out out/real-allpages.json --with-pcb --pcb-doc df51864caabc7fae
+
+# 2. 三层对账
+python -m pincontract check out/real-allpages.json --firmware fixtures/firmware/esp32s3-good
+```
+
+### 实际输出（2026-12-07 17:25 实测）
+
+```
+$ python capture.py --project esp32s3-ai-module-board --all-pages --out out/real-allpages.json --with-pcb --pcb-doc df51864caabc7fae
+链路检查通过
+多页合并：3/3 页成功，46 个器件，32 个网络
+器件名回填 14 个（来自 sch list 的库型号）
+PCB 实测网络已并入快照（32 条）
+已写出 out\real-allpages.json（46 个器件，32 个网络）
+
+$ python -m pincontract check out/real-allpages.json --firmware fixtures/firmware/esp32s3-good
+扫了 5 个引脚宏，发现 5 条差异
+  [WARN ] PIN_NOT_IN_SCHEMATIC  app_pins.h:7  BOARD_U1_LED_CTRL=4，原理图里没有这个固件引脚号
+  ...（共 5 条，全是 WARN，无 ERROR）
+```
+
+验收点：
+
+- **原理图侧 46 器件 / 32 网络，PCB 侧 46 器件 / 32 网络**，两侧数量对齐，`PCB_NET_*` 冲突 **0 条**。
+- 5 条 `PIN_NOT_IN_SCHEMATIC` 是正确结论不是误报：这块板是 DevKit **排针载板**，
+  U1/U2 是 22P 排针（`HDR-TH_22P-P2.54-V-F`）不是 MCU，所以 `gen` 找不到主控、
+  固件宏里的 `BOARD_U1_LED_CTRL` 自然对不上图。工具在这里报「图里没有这个脚号」而非编造，
+  正是「不猜、不兜底」的体现。
+
+### 这条案例真正验到的东西
+
+真机上踩到三个只有跑真工程才暴露的问题，都已修掉并补了单测：
+
+1. **跨页连接靠网络名合并，`sch read --page` 只回报本页成员。**
+   P1 的 `LED_DIN` 只有 `U1.11`，P3 的 `LED_DIN` 只有 `D1.4`，板上却是两者之和；
+   `--all-pages` 也不合并（`LED_DIN` 仍 `degree=1`）。单页读会让三层校验
+   必然误报「板上多 X」——修复前实测 12 条假 `PCB_NET_MEMBER_MISMATCH`。
+   现在 `--all-pages` 逐页读后按网名求并集、按位号合并器件。
+2. **`doc ls` 的 `★`（当前激活文档标记）位置不固定。**
+   前台正好是 P1 时 `★` 挤在行首，解析漏掉 P1，静默只合并 2 页——
+   表面「跑通了」，实际少一页，三层校验多出 12 条假冲突。
+3. **`pcb dump` 的路由参数必须两个都给。**
+   只给 `--doc` 报「2 windows connected」，只给 `--project` 会落到前景原理图页
+   报「needs a pcb document」。另外 `pcb dump` 会把前台文档切到 PCB，
+   之后 `sch list` 报「needs a schematic document」导致器件名回填全失效——需带 `--doc` 钉住图页。
+
+第 2 条尤其值得记：它不报错，只是悄悄少做事。真机验证的价值就在这里。
+

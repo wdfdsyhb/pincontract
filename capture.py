@@ -195,7 +195,9 @@ def list_schematic_pages(cli: str, project: str | None) -> list[str]:
         return []
     pages = []
     for line in out.splitlines():
-        parts = line.split()
+        # doc ls 用 ★ 标当前激活文档，位置不固定（可能挤在行首字段）。
+        # 不去掉它，前台正好是 P1 时这行会被整条跳过，静默少合并一页。
+        parts = line.replace("★", " ").split()
         if len(parts) >= 3 and parts[0].lower() == "schematic":
             pages.append(parts[-1])
     return pages

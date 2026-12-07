@@ -96,6 +96,26 @@ class ListPagesTest(unittest.TestCase):
             capture.run_cli = original
         self.assertEqual(pages, ["d9fd695d14e55e82", "98aa0402a4db6770"])
 
+    def test_star_marker_on_any_field(self):
+        """★ 标当前激活文档，位置不固定；带 ★ 的行不能被跳过。
+
+        真机踩过：前台正好是 P1 时 ★ 挤在行首，解析漏掉 P1，
+        结果只合并 2 页，三层校验多出 12 条假冲突。
+        """
+        output = (
+            "    TYPE       NAME                      UUID\n"
+            "\u2605   schematic  P1                        d9fd695d14e55e82\n"
+            "    schematic  P2                        98aa0402a4db6770\n"
+            "\u2605 schematic P3 3a1098d85b8c5260\n"
+        )
+        original = capture.run_cli
+        capture.run_cli = lambda cli, *a: (0, output)
+        try:
+            pages = capture.list_schematic_pages("easyeda", "demo")
+        finally:
+            capture.run_cli = original
+        self.assertEqual(pages, ["d9fd695d14e55e82", "98aa0402a4db6770", "3a1098d85b8c5260"])
+
     def test_doc_ls_failure_returns_empty(self):
         original = capture.run_cli
         capture.run_cli = lambda cli, *a: (1, "boom")
