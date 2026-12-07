@@ -225,6 +225,11 @@ class Scene:
                 snaps.append((t, lines, False))
             elif k in ("file", "file_abs"):
                 src = Path(e[1]) if k == "file_abs" else (ROOT / e[1])
+                if not src.exists():
+                    # 上游命令没跑出这个文件（比如 EDA 链路没通），跳过这一帧，
+                    # 不要整片崩掉——后续场景还能照常出画面。
+                    print(f"  跳过缺失文件：{src}")
+                    continue
                 body = src.read_text(encoding="utf-8").splitlines()[: e[2]]
                 lines = lines + [""]
                 snaps.append((t, lines, False))
@@ -310,7 +315,7 @@ END_ROWS = [
     ("反向 check   扫固件 #define，抓编号漂移、网络改名、多主控抢线", FG),
     ("修复 fix     答案唯一的冲突直接改，保留原写法风格", FG),
     ("", FG),
-    ("仓库自带六份构造快照 + 两份真机导出快照，评委不装 EDA 也能验完整链路。", DIM),
+    ("仓库自带七份构造快照 + 两份真机导出快照，评委不装 EDA 也能验完整链路。", DIM),
     ("", FG),
     ("github.com/wdfdsyhb/pincontract", (120, 160, 200)),
 ]
@@ -391,7 +396,7 @@ def build_scenes() -> list[Scene]:
         s.out(ln)
     s.exit(rc)
     s.hold(0.4)
-    globals()["_HDR"] = hdr
+    globals()["_HDR"] = hdr if hdr.exists() else (ROOT / "demo" / "board_pins.h")
     scenes.append(s)
 
     s = mk("header", "三、生成的头文件", "顶部能一路追回原理图，往下按角色分段")
@@ -423,7 +428,24 @@ def build_scenes() -> list[Scene]:
     s.hold(1.0)
     scenes.append(s)
 
-    s = mk("clean", "六、现有固件对得上原理图", "先证明它不乱叫，否则后面报的错没人信")
+    s = mk("realnames", "六、真实器件库的脚名带功能后缀", "PA5_SPI1_SCK 这种写法，规则表按裸端口名匹配一条也命中不了")
+    hdr6 = tmp / "case6.h"
+    rc, out = run([PY, "-m", "pincontract", "gen",
+                   str(ROOT / "fixtures/case6-suffix-pins.json"), "-o", str(hdr6)])
+    s.cmd("python -m pincontract gen fixtures/case6-suffix-pins.json -o case6.h")
+    for ln in out.splitlines()[:4]:
+        s.out(ln)
+    s.exit(rc)
+    if hdr6.exists():
+        keep = [ln for ln in hdr6.read_text(encoding="utf-8").splitlines()
+                if "PA5" in ln or "PB0" in ln or "PA14" in ln or "UNRESOLVED" in ln]
+        s.out("")
+        for ln in keep[:8]:
+            s.out(ln)
+    s.hold(1.0)
+    scenes.append(s)
+
+    s = mk("clean", "七、现有固件对得上原理图", "先证明它不乱叫，否则后面报的错没人信")
     rc, out = run([PY, "-m", "pincontract", "check",
                    str(ROOT / "fixtures/case1-esp32s3-clean.json"),
                    "--firmware", str(ROOT / "fixtures/firmware/esp32s3-good")])
@@ -434,7 +456,7 @@ def build_scenes() -> list[Scene]:
     s.hold(0.5)
     scenes.append(s)
 
-    s = mk("drift", "七、改版漂移被拦住", "哪一行、哪个宏、应该是几、为什么，全给出来")
+    s = mk("drift", "八、改版漂移被拦住", "哪一行、哪个宏、应该是几、为什么，全给出来")
     rc, out = run([PY, "-m", "pincontract", "check",
                    str(ROOT / "fixtures/case2-esp32s3-repin.json"),
                    "--firmware", str(ROOT / "fixtures/firmware/esp32s3-drift")])
@@ -445,7 +467,7 @@ def build_scenes() -> list[Scene]:
     s.hold(1.4)
     scenes.append(s)
 
-    s = mk("fix", "八、改对再校验", "编号漂移答案唯一就改；网络名怎么改由人定")
+    s = mk("fix", "九、改对再校验", "编号漂移答案唯一就改；网络名怎么改由人定")
     fw = tmp / "firmware"
     if not fw.exists():
         shutil.copytree(ROOT / "fixtures/firmware/esp32s3-drift", fw)
@@ -465,7 +487,7 @@ def build_scenes() -> list[Scene]:
     s.hold(0.6)
     scenes.append(s)
 
-    s = mk("muted", "九、异常一：网表静音不硬猜", "没拿到数据 ≠ 设计结论，直接报错退出")
+    s = mk("muted", "十、异常一：网表静音不硬猜", "没拿到数据 ≠ 设计结论，直接报错退出")
     rc, out = run([PY, "-m", "pincontract", "check",
                    str(ROOT / "fixtures/case3-netlist-muted.json"),
                    "--firmware", str(ROOT / "fixtures/firmware/esp32s3-good")])
@@ -476,7 +498,7 @@ def build_scenes() -> list[Scene]:
     s.hold(0.6)
     scenes.append(s)
 
-    s = mk("shared", "十、异常二：两只主控抢一根线", "板上短接比脚号写错严重，先报这个并列出两个 owner")
+    s = mk("shared", "十一、异常二：两只主控抢一根线", "板上短接比脚号写错严重，先报这个并列出两个 owner")
     rc, out = run([PY, "-m", "pincontract", "check",
                    str(ROOT / "fixtures/case3-multi-controller.json"),
                    "--firmware", str(ROOT / "fixtures/firmware/mcu-b")])
@@ -487,7 +509,7 @@ def build_scenes() -> list[Scene]:
     s.hold(0.8)
     scenes.append(s)
 
-    s = mk("end", "十一、测试", "84 条用例，10 条直接跑两份真机快照")
+    s = mk("end", "十二、测试", "95 条用例，11 条直接跑两份真机快照")
     rc, out = run([PY, "-m", "unittest", "discover", "-s", "tests"])
     s.cmd("python -m unittest discover -s tests")
     for ln in out.splitlines()[-4:]:
