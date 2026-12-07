@@ -39,6 +39,10 @@ _SKIP_PREFIX = re.compile(
 # 别名判定：宏名里带这些后缀说明同一只脚的第二种写法
 _ALIAS_SUFFIX = re.compile(r"(_GPIO|_PIN|_NUM|_IO|_ID|_NO)$")
 
+# 网络名声明：`#define BOARD_U1_LED_CTRL_NET "LED_CTRL"`。值是字符串，
+# 但它是"这只脚接哪个网络"的说明，不是引脚号。gen 自己就会生成这类宏。
+_NET_DECL_SUFFIX = re.compile(r"_NET$")
+
 
 @dataclass
 class FirmwarePin:
@@ -122,6 +126,12 @@ def parse_firmware(paths: list[str | Path]) -> list[FirmwarePin]:
                     continue
                 macro, value = m.group(1), m.group(2)
                 if _SKIP_PREFIX.match(macro):
+                    continue
+                # *_NET 是网络名声明。它的值形如 "IO0"/"PC13"，会被下面的
+                # string 模式当成引脚号——于是拿网络名去查引脚表，查不到就报
+                # "原理图上没有这个网络"。gen 生成的每个接线宏都带一条 _NET，
+                # 一跑 check 就是满屏假 ERROR。
+                if _NET_DECL_SUFFIX.search(macro):
                     continue
                 got = _extract_pin(value)
                 if not got:

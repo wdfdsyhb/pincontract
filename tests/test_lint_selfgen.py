@@ -60,6 +60,30 @@ class SelfConsistencyTest(unittest.TestCase):
         bad = [c for c in conflicts if c.code == "FIRMWARE_PIN_ON_RESERVED"]
         self.assertEqual(bad, [])
 
+    def test_net_decl_macro_not_treated_as_pin(self):
+        """_NET 宏的值是网络名（如 "IO0"），不能被当成引脚号。
+
+        真机踩到的：ESP32-S3 工程里 IO0 既是引脚名又是网络名，
+        gen 生成的 BOARD_U1_IO0_NET "IO0" 被 string 模式解析成引脚 IO0，
+        拿它去查引脚表查不到，就报「原理图里没有这个网络」——
+        网络明明就在图里，而且就接在这只脚上。
+        """
+        from pincontract.lint import parse_firmware as pf
+
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as td:
+            f = Path(td) / "net_decl.h"
+            f.write_text(
+                '#define BOARD_U1_IO0 0\n'
+                '#define BOARD_U1_IO0_NET "IO0"\n'
+                '#define BOARD_U1_LED_CTRL_NET "LED_CTRL"\n',
+                encoding="utf-8",
+            )
+            pins = pf([f])
+        macros = {p.macro for p in pins}
+        self.assertEqual(macros, {"BOARD_U1_IO0"}, "只有引脚宏该被收进来，实际：" + str(macros))
+
     def test_stale_spare_after_repin_is_reported(self):
         """改版后旧头文件里的 SPARE 宏要被抓出来——这才是它该报的时候。"""
         # 用 case2（LED 挪到焊盘 7）的头文件，去对 case1（LED 在焊盘 4）的图
