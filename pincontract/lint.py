@@ -231,6 +231,33 @@ def check(contract: Contract, firmware_pins: list[FirmwarePin]) -> list[Conflict
         sch_entries = sch_by_fw.get(_norm(fp.pin), [])
         entry = next((e for e in sch_entries if not _is_alias(fp)), sch_entries[0] if sch_entries else None)
 
+        # gen 生成的 _SPARE_ / _LOCKED_ 宏是"文档性"定义，不是接线声明：
+        # _LOCKED_ 一律跳过（它只说明这脚别驱动）；
+        # _SPARE_ 反过来查一次——脚要是已经接了信号，说明头文件过期了，这才是要报的。
+        gen_kind = _generated_macro_kind(fp.macro, doc)
+        if gen_kind in ("locked", "meta"):
+            continue
+        if gen_kind == "spare":
+            if entry is None:
+                conflicts.append(Conflict(
+                    code="PIN_NOT_IN_SCHEMATIC", severity="warn", macro=fp.macro,
+                    firmware_pin=fp.pin, schematic_pin=None, net=None,
+                    message="{}={}，原理图里没有这个固件引脚号".format(fp.macro, fp.pin),
+                    fix="确认这不是遗留定义；若属于未识别主控，检查 pin-rules 规则表",
+                    file=fp.file, line=fp.line,
+                ))
+            elif entry[4] != "spare":
+                conflicts.append(Conflict(
+                    code="PIN_SPARE_STALE", severity="warn", macro=fp.macro,
+                    firmware_pin=fp.pin,
+                    schematic_pin="{}.{}".format(entry[0], entry[1]), net=entry[2],
+                    message="{0}={1} 被当成空闲脚，但原理图上 {2}.{3} 现在接的是网络 {4}（角色 {5}）——头文件是旧的".format(
+                        fp.macro, fp.pin, entry[0], entry[1], entry[2] or "未接", entry[4]),
+                    fix="重新跑 pincontract gen 生成头文件；改板后手改头文件会漏掉新接的线",
+                    file=fp.file, line=fp.line,
+                ))
+            continue
+
         if guess_net:
             rec = sch_by_net.get(_norm(guess_net))
             if rec:
@@ -409,6 +436,36 @@ def check(contract: Contract, firmware_pins: list[FirmwarePin]) -> list[Conflict
 def _pin_name(pin_lookup: dict[tuple[str, str], dict], designator: str, number: str) -> str:
     pin = pin_lookup.get((designator, number))
     return pin["name"] if pin else "?"
+
+
+def _generated_macro_kind(macro: str, doc: dict[str, Any]) -> str | None:
+    """认出 gen 自己生成的"非接线"宏，返回 'spare' / 'locked' / 'meta'。
+
+    gen 会输出三类不是接线声明的宏：
+    - SPARE_<脚名>：空闲脚，值恰好是个数字，最容易被误当接线；
+    - LOCKED_<脚名>：锁定脚，只是说明"别驱动"；
+    - <位号>_PART / <位号>_PIN_COUNT：元信息，值也是数字（如 PIN_COUNT 31u）。
+    不识别它们，check 会把自家产物判成"指向不存在的网络"或"占用保留脚"——
+    工具自己打自己，用户第一次跑 check 就满屏假 ERROR。
+    """
+    body = macro[len("BOARD_"):] if macro.startswith("BOARD_") else macro
+    desigs = sorted(
+        (re.sub(r"[^0-9A-Za-z]+", "_", c["designator"]).strip("_").upper() for c in doc["controllers"]),
+        key=len,
+        reverse=True,
+    )
+    for d in desigs:
+        head = d + "_"
+        if not body.startswith(head):
+            continue
+        rest = body[len(head):]
+        if rest.startswith("SPARE_"):
+            return "spare"
+        if rest.startswith("LOCKED_"):
+            return "locked"
+        if rest in ("PART", "PIN_COUNT"):
+            return "meta"
+    return None
 
 
 def _strip_prefix(macro: str, doc: dict[str, Any]) -> str | None:
