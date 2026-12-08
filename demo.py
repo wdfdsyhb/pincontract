@@ -75,6 +75,9 @@ def main() -> int:
         "--firmware", str(FIXTURES / "firmware" / "esp32s3-good"),
     )
     print(f"   -> 退出码 {code}（0 = 无 error）")
+    # 原来结论表里这一幕直接写 True，等于"假装成功"：真跑出 error 也会报全绿。
+    # 用刚跑出来的退出码与实际冲突码判定，和另外三幕同一口径。
+    clean = code == 0 and "PIN_NUMBER_MISMATCH" not in out
 
     act(3, "硬件改版：LED 从 IO4 挪到 IO7，固件没跟上", "这是真实事故的形态——板子回来灯不亮，代码看着没问题")
     fw = WORK / "firmware"
@@ -106,7 +109,7 @@ def main() -> int:
     print("=" * 74)
     rows = [
         ("生成头文件", (WORK / "board_pins.h").exists()),
-        ("现有固件不误报", True),
+        ("现有固件不误报", clean),
         ("改版后漂移被拦住", blocked),
         ("修复后回到干净", fixed),
     ]

@@ -123,6 +123,11 @@ class RuleSet:
         不是「哪条规则写错了」。这里提前验，错就报规则 id 和字段。
         """
         doc = json.loads(Path(path).read_text(encoding="utf-8"))
+        # 规则表顶层写成一个数组（[1,2,3]）时 doc.get 会 AttributeError 甩栈。
+        # 这里先认形状，给出人能读懂的报错（评审实测到的那条）。
+        if not isinstance(doc, dict):
+            raise ValueError("规则表顶层必须是对象（含 familyRules / reservedPins / directionHints），"
+                             "拿到的是 {}".format(type(doc).__name__))
         families = list(doc.get("familyRules") or [])
         reserved = list(doc.get("reservedPins") or [])
         directions = list(doc.get("directionHints") or [])

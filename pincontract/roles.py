@@ -49,6 +49,19 @@ _RESERVED_NET_RE = re.compile(
     re.IGNORECASE,
 )
 
+# 固定外设网络：和 EN/BOOT 那类不一样。UART0_TX / USB_D- / SWDIO 是芯片
+# 自己挪不动的脚，就算符号脚名写成通用 IO（PA9、IO4），固件也不能把它当普通
+# GPIO 推挽；而 EN/BOOT 往往是板上另一颗芯片的使能脚接到了普通 GPIO 上，
+# 那种在 io_like 时要放行。评审同时要求这两件事，拆两个表才都满足。
+_RESERVED_NET_PERIPHERAL_RE = re.compile(
+    r"^(?:"
+    r"UART0?_(?:TX|RX)|TXD0|RXD0|U0TXD|U0RXD|"
+    r"USB_(?:D\+|D-|DP|DM)|USBDP|USBDM|"
+    r"SWD(?:IO|CLK)|TCK|TMS"
+    r")$",
+    re.IGNORECASE,
+)
+
 _PASSIVE_PREFIXES = {"R", "C", "L", "FB", "D", "LED", "TVS", "F", "Y", "X", "Q", "DZ"}
 
 _MCU_HINTS = (
@@ -123,9 +136,19 @@ def classify_pin(pin_name: str, pin_number: str, net: str | None, net_is_global:
         if m:
             return PinRole(_ROLE_RESERVED, f"脚名 {name} 属芯片固定功能（{m.group(0)}）")
 
-    m = _RESERVED_NET_RE.match(net_s)
-    if m:
-        return PinRole(_ROLE_RESERVED, f"网络 {net_s} 属固定外设/下载口（{m.group(0)}）")
+    # 网络名只在"脚名本身不像通用 IO"时才作保留依据。
+    # 反例（评审实测）：IO4 接了一颗稳压器的 EN 脚，网络名是 EN，
+    # 但 IO4 是彻头彻尾的普通 GPIO，把它判成 LOCKED 会让固件永远不敢用这只脚。
+    # 判断"脚名像不像通用 IO"用整名与首段两种口径，PA5_SPI1_SCK 也算通用 IO。
+    # 固定外设网络无视脚名，先判。
+    periph = _RESERVED_NET_PERIPHERAL_RE.match(net_s)
+    if periph:
+        return PinRole(_ROLE_RESERVED, f"网络 {net_s} 属芯片固定外设（{periph.group(0)}）")
+    io_like = bool(_GPIO_NAME_RE.match(name) or _GPIO_NAME_RE.match(pin_stem(name)))
+    if not io_like:
+        m = _RESERVED_NET_RE.match(net_s)
+        if m:
+            return PinRole(_ROLE_RESERVED, f"网络 {net_s} 属固定外设/下载口（{m.group(0)}）")
 
     if not net_s:
         # 空脚判定同理：PA5_SPI1_SCK 没接东西时仍是可派活的通用 IO，

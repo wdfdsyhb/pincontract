@@ -72,11 +72,17 @@ def run_cli(cli: str, *args: str, timeout: float | None = None) -> tuple[int, st
 
 
 def extract_json(text: str):
-    """从混着日志行的输出里抠出第一个完整 JSON 对象。
+    """从混着日志行的输出里抠出 JSON 对象。
 
     easyeda 会把进度/警告打在 stdout，`json.loads(整段)` 必然失败。
     逐字符找配平的花括号，跳过字符串里的括号与转义。
+
+    关键：日志里可能先出现一个别的对象（例如 {"level":"info",...}）。
+    「第一个能解析的对象」会抢先返回错的。所以先把所有配平对象收齐，
+    再优先挑含 sch read 结果特征的那个（result / components / nets），
+    找不到特征才退回第一个——评审实测到的那条。
     """
+    candidates: list = []
     start = text.find("{")
     while start >= 0:
         depth = 0
@@ -100,17 +106,30 @@ def extract_json(text: str):
                 depth -= 1
                 if depth == 0:
                     try:
-                        return json.loads(text[start:i + 1])
+                        candidates.append(json.loads(text[start:i + 1]))
                     except json.JSONDecodeError:
-                        break
+                        pass
+                    break
         start = text.find("{", start + 1)
-    return None
+
+    for obj in candidates:
+        if not isinstance(obj, dict):
+            continue
+        body = obj.get("result") if isinstance(obj.get("result"), dict) else obj
+        if any(k in body for k in ("components", "nets", "netlistAvailable", "pages", "mergedPages")):
+            return obj
+    return candidates[0] if candidates else None
 
 
 def gate(cli: str) -> None:
     """抓快照前先过一遍链路检查，把问题定位在"没连上"而不是"解析失败"。"""
     code, out = run_cli(cli, "health")
-    if code != 0 or '"windows": []' in out.replace(" ", "") or '"status": "fail"' in out:
+    # 先把两边的空白都去掉再比对：原来只 replace 掉输出里的空格，
+    # needle 自己还留着空格，永不命中——窗口没连上也能过闸（评审实测）。
+    compact = re.sub(r"\s+", "", out)
+    if (code != 0 or '"windows":[]' in compact
+            or '"status":"fail"' in compact
+            or '"checks"' not in compact):
         print(out.rstrip())
         raise SystemExit(
             "\n链路没通：上面的 checks 里哪一条是 fail，就按它的 fix 处理。\n"

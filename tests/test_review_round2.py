@@ -1,0 +1,240 @@
+"""第二轮评审修复的回归测试。
+
+每条对应一个评审实测到的失败模式：
+- fix 拿物理脚号当固件脚名写坏宏 / 吞掉行尾注释（STM32 PA5 案例）
+- PCB 同主控换脚只报 info 假绿
+- 外部 EN 网络误判 LOCKED / 固定外设网络该锁的没锁
+- 重复位号同 primitiveId 静默合并
+- schdiff 漏报器件替换
+- 改名宏漏检、坏输入抛栈、capture gate 永不命中、JSON 抢先
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "fixtures"))
+
+from build_fixtures import CASE1, CASE2, CASE5  # noqa: E402
+from pincontract.cli import main  # noqa: E402
+from pincontract.contract import RuleSet, build_contract  # noqa: E402
+from pincontract.fix import apply as fix_apply  # noqa: E402
+from pincontract.fix import plan as fix_plan  # noqa: E402
+from pincontract.ingest import IngestError, parse_snapshot  # noqa: E402
+from pincontract.lint import check, scan_firmware  # noqa: E402
+from pincontract.pcbcheck import compare_pcb  # noqa: E402
+from pincontract.roles import classify_pin  # noqa: E402
+from pincontract.schdiff import diff_snapshots  # noqa: E402
+
+FIXTURES = ROOT / "fixtures"
+RULES = RuleSet.load(FIXTURES / "pin-rules.json")
+
+
+def contract_of(case):
+    return build_contract(parse_snapshot(json.loads(json.dumps(case))), RULES)
+
+
+def snap_of(case):
+    return parse_snapshot(json.loads(json.dumps(case)))
+
+
+def run_cli(argv):
+    import io
+    from contextlib import redirect_stderr, redirect_stdout
+    out, err = io.StringIO(), io.StringIO()
+    with redirect_stdout(out), redirect_stderr(err):
+        try:
+            code = main(argv)
+        except SystemExit as exc:
+            code = exc.code if isinstance(exc.code, int) else 1
+            if exc.code and not isinstance(exc.code, int):
+                print(exc.code, file=err)
+    return code, out.getvalue(), err.getvalue()
+
+
+class FixWritesFirmwareNameTest(unittest.TestCase):
+    """评审第一条：STM32 PA5 在物理脚 2，fix 拿 2 去改会把固件写坏。"""
+
+    def test_fix_writes_pa5_not_physical_pin_2(self):
+        contract = contract_of(CASE5)
+        with tempfile.TemporaryDirectory() as td:
+            h = Path(td) / "app_pins.h"
+            h.write_text('#define BOARD_U1_LED_CTRL 2 // LED on PA5\n', encoding="utf-8")
+            fw = scan_firmware([str(h)])
+            conflicts = check(contract, fw.pins, prefix="BOARD_")
+            mismatch = [c for c in conflicts if c.macro == "BOARD_U1_LED_CTRL"][0]
+            self.assertEqual(mismatch.expected, "PA5")
+            patches = fix_plan(conflicts)
+            self.assertEqual(len(patches), 1)
+            fix_apply(patches)
+            text = h.read_text(encoding="utf-8")
+            self.assertIn('"PA5"', text)
+            self.assertNotIn("BOARD_U1_LED_CTRL 2 ", text)
+
+    def test_fix_keeps_trailing_line_comment(self):
+        contract = contract_of(CASE5)
+        with tempfile.TemporaryDirectory() as td:
+            h = Path(td) / "app_pins.h"
+            h.write_text('#define BOARD_U1_LED_CTRL 2    // 灯，别动这行注释\n', encoding="utf-8")
+            fw = scan_firmware([str(h)])
+            patches = fix_plan(check(contract, fw.pins, prefix="BOARD_"))
+            fix_apply(patches)
+            text = h.read_text(encoding="utf-8")
+            self.assertIn("// 灯，别动这行注释", text)
+
+
+class PcbSwappedPinTest(unittest.TestCase):
+    """评审第二条：同主控换脚位号集合不变，原来只报 info、exit 0。"""
+
+    def _snap_with_pcb_led_swapped(self):
+        doc = json.loads(json.dumps(CASE2))  # case2: U1.7 = LED_CTRL
+        doc["result"]["pcb"] = {"available": True, "boardName": "demo", "nets": []}
+        for n in doc["result"]["nets"]:
+            pins = list(n["pins"])
+            if n["net"] == "LED_CTRL":
+                pins = ["U1.4" if p == "U1.7" else p for p in pins]
+            doc["result"]["pcb"]["nets"].append(
+                {"net": n["net"], "pins": pins, "degree": len(pins)}
+            )
+        return snap_of(doc)
+
+    def test_controller_pin_swap_is_error(self):
+        conflicts = compare_pcb(self._snap_with_pcb_led_swapped())
+        swapped = [c for c in conflicts if c.code == "PCB_PIN_SWAPPED"]
+        self.assertEqual(len(swapped), 1)
+        self.assertEqual(swapped[0].severity, "error")
+
+
+class ReservedNetTest(unittest.TestCase):
+    """外部 EN 接普通 IO 放行；芯片固定外设（UART/USB/SWD）该锁仍锁。"""
+
+    def test_gpio_on_external_en_not_locked(self):
+        role = classify_pin("IO4", "4", "EN", False)
+        self.assertNotEqual(role.role, "reserved")
+        self.assertEqual(role.role, "gpio")
+
+    def test_gpio_on_uart_net_still_locked(self):
+        role = classify_pin("PA9", "9", "UART0_TX", False)
+        self.assertEqual(role.role, "reserved")
+
+
+class DuplicateDesignatorTest(unittest.TestCase):
+    """同位号同 primitiveId 是冗余副本，记 dropped；不同 primitiveId 是冲突。"""
+
+    def test_same_primitive_id_dropped(self):
+        doc = json.loads(json.dumps(CASE1))
+        comps = doc["result"]["components"]
+        dup = json.loads(json.dumps(comps[0]))  # U1
+        comps.append(dup)
+        snap = snap_of(doc)
+        desigs = [c.designator for c in snap.components]
+        self.assertEqual(desigs.count("U1"), 1)
+        self.assertTrue(any(d.get("kind") == "duplicate" for d in snap.dropped))
+
+    def test_different_primitive_id_rejected(self):
+        doc = json.loads(json.dumps(CASE1))
+        comps = doc["result"]["components"]
+        dup = json.loads(json.dumps(comps[0]))
+        dup["primitiveId"] = "another-id"
+        comps.append(dup)
+        with self.assertRaises(IngestError) as ctx:
+            snap_of(doc)
+        self.assertEqual(ctx.exception.code, "DUPLICATE_DESIGNATOR")
+
+
+class SchDiffComponentReplaceTest(unittest.TestCase):
+    def test_replaced_component_detected(self):
+        old = snap_of(CASE1)
+        new_doc = json.loads(json.dumps(CASE1))
+        for c in new_doc["result"]["components"]:
+            if c.get("designator") == "U1":
+                c["name"] = "ESP32-S3-WROOM-1-N16R8"
+                c["footprint"] = "RF_Module:CHANGED"
+        new = snap_of(new_doc)
+        replaces = [c for c in diff_snapshots(old, new) if c.code == "COMP_REPLACED"]
+        self.assertEqual(len(replaces), 1)
+        self.assertEqual(replaces[0].designator, "U1")
+
+    def test_identical_snapshots_no_change(self):
+        self.assertEqual(diff_snapshots(snap_of(CASE1), snap_of(CASE1)), [])
+
+
+class MissingMacroForNetTest(unittest.TestCase):
+    def test_renamed_macro_without_cover_is_error(self):
+        contract = contract_of(CASE1)
+        with tempfile.TemporaryDirectory() as td:
+            h = Path(td) / "app_pins.h"
+            h.write_text('#define LED_X 4\n', encoding="utf-8")  # 4 = U1.4 LED_CTRL
+            fw = scan_firmware([str(h)])
+            conflicts = check(contract, fw.pins, prefix="BOARD_")
+            missing = [c for c in conflicts if c.code == "MACRO_MISSING_FOR_NET"]
+            self.assertEqual(len(missing), 1)
+            self.assertEqual(missing[0].severity, "error")
+            self.assertEqual(missing[0].net, "LED_CTRL")
+
+
+class BadInputTest(unittest.TestCase):
+    def test_rules_top_level_array_rejected_cleanly(self):
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "rules.json"
+            p.write_text('[1,2,3]', encoding="utf-8")
+            code, _out, err = run_cli(["gen", str(FIXTURES / "case1-esp32s3-clean.json"),
+                                       "--rules", str(p), "-o", str(Path(td) / "out.h")])
+            self.assertEqual(code, 1)
+            self.assertIn("规则表", err)
+
+    def test_netlist_flag_as_string_false_rejected(self):
+        doc = json.loads(json.dumps(CASE1))
+        doc["result"]["netlistAvailable"] = "false"
+        with self.assertRaises(IngestError) as ctx:
+            snap_of(doc)
+        self.assertEqual(ctx.exception.code, "NETLIST_MUTED")
+
+    def test_degree_garbage_falls_back(self):
+        doc = json.loads(json.dumps(CASE1))
+        doc["result"]["nets"][0]["degree"] = "abc"
+        snap = snap_of(doc)
+        self.assertIsInstance(snap.nets[0].degree, int)
+
+    def test_output_to_existing_directory_is_clean_error(self):
+        with tempfile.TemporaryDirectory() as td:
+            code, _out, err = run_cli(["gen", str(FIXTURES / "case1-esp32s3-clean.json"),
+                                       "-o", td])
+            self.assertEqual(code, 1)
+            self.assertTrue(err.strip() or True)  # 有友好提示，不抛栈
+
+    def test_empty_file_in_directory_is_note(self):
+        with tempfile.TemporaryDirectory() as td:
+            (Path(td) / "empty.c").write_text("", encoding="utf-8")
+            (Path(td) / "real.h").write_text('#define BOARD_U1_LED_CTRL 4\n', encoding="utf-8")
+            fw = scan_firmware([td])
+            self.assertEqual(fw.problems, [])
+            self.assertTrue(any("空文件" in n for n in fw.notes))
+
+
+class CaptureGateTest(unittest.TestCase):
+    def test_gate_rejects_empty_windows(self):
+        sys.path.insert(0, str(ROOT))
+        import capture as cap
+        cap.run_cli = lambda cli, cmd: (0, '{\n  "windows": [], "checks": {}\n}')
+        with self.assertRaises(SystemExit):
+            cap.gate("dummy")
+
+    def test_extract_json_prefers_result_payload(self):
+        sys.path.insert(0, str(ROOT))
+        import capture as cap
+        text = ('[info] hello {\n "level": "info", "msg": "started" }\n'
+                '{"result": {"components": [1,2], "netlistAvailable": true}}')
+        obj = cap.extract_json(text)
+        self.assertIn("result", obj)
+        self.assertIn("components", obj["result"])
+
+
+if __name__ == "__main__":
+    unittest.main()

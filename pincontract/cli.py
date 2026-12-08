@@ -76,14 +76,32 @@ def _default_project(path: str) -> str:
     return Path(path).stem
 
 
-def _dump_json(obj, out: str | None) -> None:
+def _write_text(out: str | Path, text: str) -> bool:
+    """写产物统一走这里：路径是目录/没权限/磁盘满都给一句人话，不甩 traceback。
+
+    评审实测过 `pincontract gen case1.json -o <目录>` 直接 PermissionError 抛栈——
+    这是 CLI 最不该出现的失败方式。
+    """
+    p = Path(out)
+    try:
+        if p.is_dir():
+            print(f"输出路径是目录，不是文件：{p}", file=sys.stderr)
+            return False
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text, encoding="utf-8")
+    except OSError as exc:
+        print(f"写不进 {p}：{exc}", file=sys.stderr)
+        return False
+    print(f"已写出 {p}")
+    return True
+
+
+def _dump_json(obj, out: str | None) -> bool:
     text = json.dumps(obj, ensure_ascii=False, indent=2)
     if out:
-        Path(out).parent.mkdir(parents=True, exist_ok=True)
-        Path(out).write_text(text + "\n", encoding="utf-8")
-        print(f"已写出 {out}")
-    else:
-        print(text)
+        return _write_text(out, text + "\n")
+    print(text)
+    return True
 
 
 def _print_controllers(snap) -> int:
@@ -151,31 +169,27 @@ def cmd_gen(args: argparse.Namespace) -> int:
         rules_path=_display_path(_resolve_rules(rules_path)),
     )
     if args.out:
-        Path(args.out).parent.mkdir(parents=True, exist_ok=True)
-        Path(args.out).write_text(header, encoding="utf-8")
-        print(f"已写出 {args.out}（{len(header.splitlines())} 行）")
+        if not _write_text(args.out, header):
+            return 1
+        print(f"  头文件 {len(header.splitlines())} 行")
     else:
         sys.stdout.write(header)
 
-    if args.json:
-        _dump_json(doc, args.json)
-    if args.markdown:
-        Path(args.markdown).parent.mkdir(parents=True, exist_ok=True)
-        Path(args.markdown).write_text(render_markdown(contract), encoding="utf-8")
-        print(f"已写出 {args.markdown}")
-    if args.pio:
-        Path(args.pio).parent.mkdir(parents=True, exist_ok=True)
-        Path(args.pio).write_text(
-            render_platformio(contract, board=args.pio_board, env=args.pio_env, prefix=args.prefix),
-            encoding="utf-8",
-        )
-        print(f"已写出 {args.pio}")
+    if args.json and not _dump_json(doc, args.json):
+        return 1
+    if args.markdown and not _write_text(args.markdown, render_markdown(contract)):
+        return 1
+    if args.pio and not _write_text(
+        args.pio,
+        render_platformio(contract, board=args.pio_board, env=args.pio_env, prefix=args.prefix),
+    ):
+        return 1
 
     if args.family == "stm32" and args.hal:
-        Path(args.hal).parent.mkdir(parents=True, exist_ok=True)
         hal = render_stm32_hal(contract, prefix=args.prefix)
-        Path(args.hal).write_text(hal, encoding="utf-8")
-        print(f"已写出 STM32 HAL 片段 {args.hal}（{len(hal.splitlines())} 行）")
+        if not _write_text(args.hal, hal):
+            return 1
+        print(f"  STM32 HAL 片段 {len(hal.splitlines())} 行）")
 
     s = doc["summary"]
     print(
@@ -240,7 +254,8 @@ def cmd_check(args: argparse.Namespace) -> int:
             "summary": {"macros": 0, "errors": 0, "warnings": 0, "info": 0},
         }
         if args.json:
-            _dump_json(payload, args.json)
+            if not _dump_json(payload, args.json):
+                return 1
         print(f"固件没扫成功，未做校验（{len(scan.problems)} 个问题）：", file=sys.stderr)
         for p in scan.problems:
             print(f"  [{p.code}] {p.path}：{p.reason}", file=sys.stderr)
@@ -269,7 +284,8 @@ def cmd_check(args: argparse.Namespace) -> int:
     }
 
     if args.json:
-        _dump_json(payload, args.json)
+        if not _dump_json(payload, args.json):
+            return 1
     else:
         print(f"扫了 {len(scan.pins)} 个引脚宏，发现 {len(conflicts)} 条差异")
         for c in conflicts:
@@ -280,8 +296,8 @@ def cmd_check(args: argparse.Namespace) -> int:
     for note in scan.notes:
         print(f"  注意 {note}", file=sys.stderr)
     if args.markdown:
-        _write_conflict_markdown(payload, args.markdown)
-        print(f"已写出 {args.markdown}")
+        if not _write_text(args.markdown, _conflict_markdown(payload)):
+            return 1
 
     # 一个宏都没扫到 → 失败。空文件/二进制文件已经在上面的 problems 里挡掉，
     # 这里兜住"路径有效但里面没有 #define"这种半残状态。
@@ -325,6 +341,15 @@ def cmd_fix(args: argparse.Namespace) -> int:
     patches = fix_plan(conflicts)
 
     if not patches:
+        # 没有可自动修的行，不等于"没问题"：error 级差异还在那儿，
+        # 返回 0 会让 CI 把"没人能修"当成"修好了"（评审实测到的假绿）。
+        errors = [c for c in conflicts if c.severity == "error"]
+        if errors:
+            print(f"没有可自动修的引脚号，但还有 {len(errors)} 条 error 级差异需要人判断：",
+                  file=sys.stderr)
+            for c in errors:
+                print(f"  [{c.code}] {c.message}", file=sys.stderr)
+            return 2
         print("没有可自动修的引脚号；剩下的差异需要人判断（网络名/角色问题）")
         return 0
 
@@ -346,10 +371,14 @@ def cmd_fix(args: argparse.Namespace) -> int:
                        strict=bool(getattr(args, "strict", False)))
     remaining = sum(1 for c in after if c.severity == "error")
     print(f"复验：剩余 {remaining} 条 error")
+    # 计划了 N 处但一处都没落地（行号漂了/写不进去）不能报成功
+    if result.applied == 0:
+        print("一处也没写成功，别当已修复", file=sys.stderr)
+        return 2
     return 0 if remaining == 0 else 2
 
 
-def _write_conflict_markdown(payload: dict, path: str) -> None:
+def _conflict_markdown(payload: dict) -> str:
     lines = ["# 固件-原理图 差异报告", ""]
     s = payload["summary"]
     lines.append(f"- 扫描宏 {s['macros']} 个；错误 {s['errors']}，警告 {s['warnings']}，提示 {s['info']}")
@@ -365,12 +394,12 @@ def _write_conflict_markdown(payload: dict, path: str) -> None:
                 f"| {c['severity']} | {c['code']} | {loc} | {c['macro'] or '-'} | {c['message']} | {c['fix']} |"
             )
     lines.append("")
-    Path(path).parent.mkdir(parents=True, exist_ok=True)
-    Path(path).write_text("\n".join(lines), encoding="utf-8")
+    return "\n".join(lines)
 
 
 def cmd_render(args: argparse.Namespace) -> int:
     from .contract import Contract
+    from .emit.stm32 import render_stm32_hal
 
     try:
         doc = json.loads(Path(args.contract).read_text(encoding="utf-8"))
@@ -382,7 +411,7 @@ def cmd_render(args: argparse.Namespace) -> int:
         return 1
     try:
         contract = Contract.from_dict(doc)
-    except (KeyError, TypeError, ValueError) as exc:
+    except (KeyError, TypeError, ValueError, AttributeError, IndexError) as exc:
         print(f"契约文件结构不对（{args.contract}）：缺字段或类型不符 —— {exc}", file=sys.stderr)
         return 1
 
@@ -390,12 +419,13 @@ def cmd_render(args: argparse.Namespace) -> int:
         text = render_markdown(contract)
     elif args.format == "c":
         text = render_header(contract, prefix=args.prefix, rules_sha="-", filename="board_pins.h")
+    elif args.format == "hal":
+        text = render_stm32_hal(contract, prefix=args.prefix)
     else:
         text = render_platformio(contract, board=args.pio_board, env=args.pio_env, prefix=args.prefix)
     if args.out:
-        Path(args.out).parent.mkdir(parents=True, exist_ok=True)
-        Path(args.out).write_text(text, encoding="utf-8")
-        print(f"已写出 {args.out}")
+        if not _write_text(args.out, text):
+            return 1
     else:
         sys.stdout.write(text)
     return 0
@@ -425,7 +455,8 @@ def cmd_diff(args: argparse.Namespace) -> int:
     }
 
     if args.json:
-        _dump_json(payload, args.json)
+        if not _dump_json(payload, args.json):
+            return 1
     if not changes:
         print("两个快照完全一致，没有变更。")
         return 0
@@ -436,15 +467,21 @@ def cmd_diff(args: argparse.Namespace) -> int:
         lines = ["# 原理图改版变更清单", "", "| 变更 | 说明 |", "|---|---|"]
         for c in changes:
             lines.append(f"| {c.code} | {c.message} |")
-        Path(args.markdown).parent.mkdir(parents=True, exist_ok=True)
-        Path(args.markdown).write_text("\n".join(lines) + "\n", encoding="utf-8")
-        print(f"已写出 {args.markdown}")
+        if not _write_text(args.markdown, "\n".join(lines) + "\n"):
+            return 1
     return 2
 
 
 def cmd_explain(args: argparse.Namespace) -> int:
     """把 check 报告交给指定厂商的模型逐条解释，输出存档供兼容性实测核对。"""
-    report = json.loads(Path(args.report).read_text(encoding="utf-8"))
+    try:
+        report = json.loads(Path(args.report).read_text(encoding="utf-8"))
+    except OSError as exc:
+        print(f"读不到报告 {args.report}：{exc}", file=sys.stderr)
+        return 1
+    except json.JSONDecodeError as exc:
+        print(f"报告不是合法 JSON（{args.report}）：{exc}", file=sys.stderr)
+        return 1
     if getattr(args, "offline", False):
         record = run_offline(report)  # 不联网、不需要 key 的兜底通道
     else:
@@ -468,10 +505,8 @@ def cmd_explain(args: argparse.Namespace) -> int:
         f"## 模型输出\n\n{record['answer']}\n"
     )
     if args.out:
-        out = Path(args.out)
-        out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(body, encoding="utf-8")
-        print(f"已写出 {out}")
+        if not _write_text(args.out, body):
+            return 1
     else:
         sys.stdout.write(body)
     print(f"{record['vendor']}/{record['model']} 解释了 {record['conflicts']} 条冲突")
@@ -528,7 +563,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     r = sub.add_parser("render", help="把已有契约 JSON 渲染成文档")
     r.add_argument("contract", help="契约 JSON 文件")
-    r.add_argument("--format", choices=["md", "c", "pio"], default="md")
+    r.add_argument("--format", choices=["md", "c", "pio", "hal"], default="md")
     r.add_argument("-o", "--out", help="输出路径；省略则打到 stdout")
     r.add_argument("--prefix", default="BOARD_")
     r.add_argument("--pio-board", default="BOARD_ID")

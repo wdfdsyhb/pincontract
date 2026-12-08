@@ -1,8 +1,32 @@
 # 当前状态（2026-12-08 更新）
 
+## 第二轮评审加固（本轮，待提交）
+
+评审又核对出一批更隐蔽的「假装成功」路径，本轮全部修完，共 17 条新回归用例，测试总数 174：
+
+- fix 写坏宏 / 吞注释：STM32 的 PA5 在物理脚 2，旧 fix 拿 2 改固件会写坏。
+  给 Conflict 加 expected 字段，fix 只认 lint 给出的应写固件脚名，不再拿物理脚号兜底；
+  非数字脚名退成字符串字面量。行尾 // 注释整段原样保留。
+- PCB 假绿：同主控换脚但位号集合不变时只报 info、exit 0。新增 desig_aligned 预扫描，
+  焊盘号口径本就对齐的位号再出现脚集合变化，报 PCB_PIN_SWAPPED / error。
+- PII 泄漏：signup-form.png 里真实姓名、手机号、群二维码全部涂黑，引用路径不变。
+- 外部 EN 误判：IO4 接稳压器 EN 被判 LOCKED。保留网络拆两类：UART/USB/SWD 这类芯片
+  固定外设无视脚名照锁；EN/BOOT 这类外部使能，脚名是通用 IO 时放行。
+- 重复位号：同 primitiveId 副本记入 dropped 并去重，不同 primitiveId 仍报错。
+- schdiff 漏报器件替换：位号没变但名字/封装/供应商号变了，原来报完全一致，新增 COMP_REPLACED。
+- 改名宏漏检：宏名对不上任何网络却又指向一条有信号的脚，原来只降 warn，
+  新增 MACRO_MISSING_FOR_NET / error。
+- 坏输入抛栈：规则表顶层数组、-o 指向目录、degree 非数字、netlistAvailable 为字符串 false、
+  目录里一个空 c 文件、render/explain 坏 JSON，全部改成友好提示 + 退出码 1，不再甩 traceback。
+- demo 硬编码成功：第二幕结论写死 True，改成用真跑的退出码与冲突码判定。
+- render 支持 hal：CAPABILITY 说 render 能出 hal 但 choices 没有，补上。
+- capture 两个 bug：gate 的 needle 带空格永不命中（窗口没连上也过闸），改成去空白后比；
+  extract_json 会被日志里先出现的对象抢先，改成优先挑含 result/components/nets 的对象。
+
+全套 174 passed，覆盖率 88%，ruff E9,F 全过，demo.py 四幕真绿。新增用例在 tests/test_review_round2.py。
 ## 按评审清单加固（main = e215f41）
 
-外部评审提了 14 条问题，逐条修完，测试 157 条全绿，CI 从「看起来绿」改成「错了就红」。
+外部评审提了 14 条问题，逐条修完，测试 174 条全绿，CI 从「看起来绿」改成「错了就红」。
 主线一句话：这个工具的价值全在报告可信，所以先修会假装成功的路径。
 
 - check 不再假装成功：固件路径不存在 / 空文件 / 二进制 / 一个宏都没扫到，一律 exit 1；
@@ -21,7 +45,7 @@
   新增 ruff lint job；矩阵扩到 ubuntu/windows × 3.10–3.13；覆盖率门禁 85%（当前 88.75%）。
 
 新增回归用例在 `tests/test_robustness.py`（33 条）与 `tests/test_ingest_edges.py`（29 条），
-每条对应评审里的一项。文档口径（版本 0.3.0 / 测试数 157 / 成片 15 幕 192 秒）已统一。
+每条对应评审里的一项。文档口径（版本 0.3.0 / 测试数 174 / 成片 15 幕 192 秒）已统一。
 
 ## 视频已重录并上线（当时 main = 2373b39，CI 两条 success）
 

@@ -28,6 +28,25 @@ def compare_pcb(snapshot: Snapshot) -> list[Conflict]:
     def _owners(keys) -> set[str]:
         return {k.split(".", 1)[0] for k in keys if "." in k}
 
+    def _pins_of(keys, desig: str) -> set[str]:
+        head = desig + "."
+        return {k[len(head):] for k in keys if k.startswith(head)}
+
+    # 每个位号的「焊盘编号体系是否与原理图脚号一致」。
+    # 只要它在任一网络上脚集合与图侧完全相同，就说明封装焊盘号就是脚号；
+    # 此后同一位号上再出现不同，就不是编号口径问题，而是真的换了脚
+    # （评审实测：LED_CTRL 从 U1.4 挪到 U1.7、板上还是旧网表，原来只报 info）。
+    desig_aligned: dict[str, bool] = {}
+    for name, members in sch.items():
+        board = pcb.get(name)
+        if board is None:
+            continue
+        for d in _owners(members) & _owners(board):
+            if _pins_of(members, d) == _pins_of(board, d):
+                desig_aligned[d] = True
+            elif d not in desig_aligned:
+                desig_aligned[d] = False
+
     for name, members in sch.items():
         board = pcb.get(name)
         if board is None:
@@ -54,6 +73,33 @@ def compare_pcb(snapshot: Snapshot) -> list[Conflict]:
         # 都可能用 A1/K2/MP 这类编号。此时按 designator.pin 严格比会报一堆假差异。
         # 先退一步按位号集合比：位号对得上就只提示「编号口径不同」，不算错误。
         if _owners(members) == _owners(board):
+            swapped = [
+                d for d in sorted(_owners(members))
+                if desig_aligned.get(d) and _pins_of(members, d) != _pins_of(board, d)
+            ]
+            if swapped:
+                detail = "；".join(
+                    "{} 图上 {} / 板上 {}".format(
+                        d,
+                        ", ".join(sorted(_pins_of(members, d))) or "无",
+                        ", ".join(sorted(_pins_of(board, d))) or "无",
+                    )
+                    for d in swapped
+                )
+                conflicts.append(Conflict(
+                    code="PCB_PIN_SWAPPED",
+                    severity="error",
+                    macro=name,
+                    firmware_pin=None,
+                    schematic_pin=", ".join(sorted(members)),
+                    net=name,
+                    message="网络 {} 的脚位图板不一致（{}）——同一位号的焊盘编号体系本来对得上，"
+                            "说明是脚换了而板上还是旧网表".format(name, detail),
+                    fix="在嘉立创EDA里跑 pcb import-changes 把新网表导进板；若板侧才是对的，回原理图改",
+                    file="",
+                    line=0,
+                ))
+                continue
             conflicts.append(Conflict(
                 code="PCB_PAD_NUMBER_DIFFERS",
                 severity="info",

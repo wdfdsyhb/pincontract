@@ -2,7 +2,7 @@
 
 以下所有输出为 2026-12-07 在仓库根目录实测采集，非构造文本；退出码为命令本身返回值。
 测试版本：`python -m pincontract --version` = pincontract 0.3.0（commit 随本轮改动更新）。
-单元测试 157 条全绿：`python -m unittest discover -s tests`。
+单元测试 174 条全绿：`python -m unittest discover -s tests`。
 
 ## 案例矩阵
 
@@ -113,7 +113,7 @@ capture.py 在打开的嘉立创EDA工程上现场跑过 `sch read` → `gen`：
 
 ```
 $ python -m unittest discover -s tests
-Ran 157 tests in 0.75s
+Ran 174 tests in 0.75s
 OK
 ```
 

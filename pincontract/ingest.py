@@ -18,6 +18,40 @@ from typing import Any
 from .model import Component, IngestError, Net, Pin, Snapshot
 
 
+_FLAG_BAD = object()
+
+
+def _as_flag(v: Any) -> bool | None | object:
+    """netlistAvailable 归一成 True/False/None。
+
+    真机与手写快照里这个字段既可能是 true，也可能是字符串 "false"。
+    以前只判 `is False`，字符串 "false" 直接漏过守卫 → 生成一份空契约还 exit 0
+    （评审实测到的那条）。认不出的值返回哨兵，由调用方报 NETLIST_FLAG_INVALID。
+    """
+    if isinstance(v, bool):
+        return v
+    if v is None:
+        return None
+    if isinstance(v, str):
+        s = v.strip().lower()
+        if s in ("true", "1", "yes"):
+            return True
+        if s in ("false", "0", "no"):
+            return False
+        return _FLAG_BAD
+    if isinstance(v, int) and v in (0, 1):
+        return bool(v)
+    return _FLAG_BAD
+
+
+def _as_int(v: Any, default: int) -> int:
+    """degree 这类计数：拿到 "abc" 不能抛栈，退回默认值。"""
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return default
+
+
 def _as_float(v: Any) -> float | None:
     if isinstance(v, (int, float)):
         return float(v)
@@ -65,7 +99,13 @@ def parse_snapshot(
     # sch read 把结果放在 result 下；也接受直接给 result 的裁剪文件。
     body = doc.get("result") if isinstance(doc.get("result"), dict) else doc
 
-    netlist_available = body.get("netlistAvailable")
+    netlist_available = _as_flag(body.get("netlistAvailable"))
+    if netlist_available is _FLAG_BAD:
+        raise IngestError(
+            "NETLIST_FLAG_INVALID",
+            "netlistAvailable 字段既不是布尔也不是 \"true\"/\"false\" 字符串（拿到的是 {!r}）；"
+            "无法证明网表可信，请用 easyeda 1.24.0 的 sch read 重取".format(body.get("netlistAvailable")),
+        )
     if netlist_available is False:
         err = body.get("netlistError") or "未给出原因"
         raise IngestError(
@@ -96,7 +136,19 @@ def parse_snapshot(
             })
             continue
         primitive_id = str(item.get("primitiveId") or "")
-        if designator in seen and seen[designator] != primitive_id:
+        if designator in seen:
+            # 同一位号出现两次一律不放过。以前只在 primitiveId 不同时才报，
+            # 于是「整份器件复制粘贴、连 primitiveId 都相同」的情况静默进了两个
+            # Component，最后表现为一堆莫名其妙的 DUPLICATE_FIRMWARE_PIN
+            # （评审实测到的那条）。同一 primitiveId 的重复按冗余记录丢弃。
+            if seen[designator] == primitive_id:
+                dropped.append({
+                    "kind": "duplicate",
+                    "reason": "同一位号与同一 primitiveId 重复出现，按冗余副本丢弃",
+                    "designator": designator,
+                    "primitiveId": primitive_id,
+                })
+                continue
             raise IngestError(
                 "DUPLICATE_DESIGNATOR",
                 f"位号 {designator} 出现在多个 primitiveId 上（{seen[designator]} / {primitive_id}），"
@@ -159,7 +211,7 @@ def parse_snapshot(
             Net(
                 net=name,
                 pins=keys,
-                degree=int(n.get("degree") or len(keys)),
+                degree=_as_int(n.get("degree"), len(keys)),
                 is_global=bool(n.get("isGlobal")),
             )
         )
@@ -182,7 +234,7 @@ def parse_snapshot(
                 continue
             keys = tuple(str(k) for k in (n.get("pins") or []))
             pcb_nets.append(
-                Net(net=name, pins=keys, degree=int(n.get("degree") or len(keys)), is_global=False)
+                Net(net=name, pins=keys, degree=_as_int(n.get("degree"), len(keys)), is_global=False)
             )
         pcb_nets.sort(key=lambda n: n.net)
 

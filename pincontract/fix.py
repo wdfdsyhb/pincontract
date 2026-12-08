@@ -29,7 +29,14 @@ from .lint import Conflict
 
 _AUTO_CODES = {"PIN_NUMBER_MISMATCH", "PIN_IS_MODULE_PAD"}
 
-_DEFINE_LINE = re.compile(r"^(\s*#\s*define\s+([A-Za-z_]\w*)\s+)(.+?)(\s*(?:/\*.*)?)$")
+# 行尾注释必须原样留住：只认块注释会把 `#define LED 3 // 灯` 的注释吃进
+# value，替换时整段丢掉——评审实测到的那条「改完注释没了」。
+# 分组：1=头（含 define 与宏名后空白） 2=宏名 3=值 4=尾（空白 + 行注释/块注释）
+_DEFINE_LINE = re.compile(
+    r"""^(\s*#\s*define\s+([A-Za-z_]\w*)[ \t]+)"""
+    r'''((?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^/\s]|/(?![/*]))+)'''
+    r"(.*)$"
+)
 
 
 @dataclass
@@ -92,8 +99,15 @@ def _read_source(path: Path) -> _Source:
 
 
 def _style_value(old_value: str, new_pin: str) -> str:
-    """按原来的写法套新编号，别把人的风格改掉。"""
+    """按原来的写法套新编号，别把人的风格改掉。
+
+    new_pin 不是纯数字（PA5 / P1.02 这种脚名）时，数字类的写法全都套不上：
+    GPIO_NUM_PA5 编译不过。这种情况退回字符串字面量 "PA5"，
+    与 gen 生成头文件时的写法一致。
+    """
     v = old_value.strip()
+    if not re.fullmatch(r"\d+", new_pin):
+        return '"' + new_pin.replace("\\", "\\\\").replace('"', '\\"') + '"'
     m = re.match(r"^GPIO_NUM_(\d{1,3})$", v)
     if m:
         return f"GPIO_NUM_{new_pin}"
@@ -118,9 +132,13 @@ def plan(conflicts: list[Conflict]) -> list[Patch]:
     for c in conflicts:
         if c.code not in _AUTO_CODES:
             continue
-        if not c.schematic_pin or "." not in c.schematic_pin or not c.macro:
+        if not c.macro:
             continue
-        new_pin = c.schematic_pin.rsplit(".", 1)[1]
+        # 只认 lint 明确给出的"应写值"。拿 schematic_pin 的脚号兜底会把
+        # STM32 的 PA5 改成 2（那是 LQFP-48 的第 2 脚，不是固件里的脚名）。
+        new_pin = c.expected
+        if not new_pin:
+            continue
         path = Path(c.file)
         key = str(path)
         if key not in cache:
@@ -139,6 +157,9 @@ def plan(conflicts: list[Conflict]) -> list[Patch]:
         new_value = _style_value(value, new_pin)
         if new_value == value.strip():
             continue
+        # tail 是"值后面的一切"（空白 + 行注释 + 块注释），原样拼回去
+        if tail and not tail[0].isspace():
+            tail = " " + tail
         patches.append(
             Patch(
                 file=key,
@@ -146,7 +167,7 @@ def plan(conflicts: list[Conflict]) -> list[Patch]:
                 macro=c.macro,
                 old_text=line_text,
                 new_text=f"{head}{new_value}{tail}",
-                reason=f"{c.code}：{value.strip()} -> {new_value}（原理图 {c.schematic_pin}）",
+                reason=f"{c.code}：{value.strip()} -> {new_value}（原理图 {c.schematic_pin or '-'}）",
             )
         )
     return patches

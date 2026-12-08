@@ -36,6 +36,19 @@ class Change:
         }
 
 
+def _attr_index(snap: Snapshot) -> dict[str, dict[str, str]]:
+    """位号 → 器件身份属性。位号没变但器件换了，靠它抓。"""
+    out: dict[str, dict[str, str]] = {}
+    for c in snap.components:
+        out[c.designator] = {
+            "name": c.name or "",
+            "footprint": c.footprint or "",
+            "supplierId": c.supplier_id or "",
+            "componentType": c.component_type or "",
+        }
+    return out
+
+
 def _pin_index(snap: Snapshot) -> dict[tuple[str, str], str | None]:
     out: dict[tuple[str, str], str | None] = {}
     for c in snap.components:
@@ -53,6 +66,21 @@ def diff_snapshots(old: Snapshot, new: Snapshot) -> list[Change]:
         changes.append(Change("COMP_ADDED", d, "-", "-", "-", "新增器件 " + d))
     for d in sorted(old_d - new_d):
         changes.append(Change("COMP_REMOVED", d, "-", "-", "-", "删除器件 " + d))
+
+    # 位号没变、器件换了：只比引脚网络会得出"完全一致"，
+    # 而实际上一颗 2N7002 被换成了 AO3400、或 LQFP-48 换成 LQFP-64，
+    # 固件按旧器件写的驱动参数全作废。评审实测到这条漏报。
+    oa, na = _attr_index(old), _attr_index(new)
+    replaced: set[str] = set()
+    for d in sorted(old_d & new_d):
+        o, n = oa.get(d, {}), na.get(d, {})
+        diffs = [k for k in ("name", "footprint", "supplierId", "componentType") if o.get(k) != n.get(k)]
+        if not diffs:
+            continue
+        detail = "；".join("{} {} -> {}".format(k, o.get(k) or "-", n.get(k) or "-") for k in diffs)
+        changes.append(Change("COMP_REPLACED", d, "-", o.get("name", "-"), n.get("name", "-"),
+                              "器件 {} 被替换（{}）".format(d, detail)))
+        replaced.add(d)
 
     a = _pin_index(old)
     b = _pin_index(new)

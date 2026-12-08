@@ -124,6 +124,9 @@ class Conflict:
     fix: str
     file: str
     line: int
+    # 应写进固件的那个值（脚名 PA5 / 编号 7）。None 表示"没有确定的正确值"，
+    # 自动修复只认这个字段——拿原理图物理脚号去改会把 STM32 的 PA5 写成 2。
+    expected: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -137,6 +140,7 @@ class Conflict:
             "fix": self.fix,
             "file": self.file,
             "line": self.line,
+            "expected": self.expected,
         }
 
 
@@ -267,7 +271,8 @@ def _decode(data: bytes) -> tuple[str | None, str]:
     return None, "无法按 utf-8 / gb18030 解码"
 
 
-def _iter_files(paths: Iterable[str | Path], scan: FirmwareScan) -> list[Path]:
+def _iter_files(paths: Iterable[str | Path], scan: FirmwareScan,
+                dir_members: set[str] | None = None) -> list[Path]:
     out: list[Path] = []
     for p in paths:
         fp = Path(p)
@@ -282,23 +287,34 @@ def _iter_files(paths: Iterable[str | Path], scan: FirmwareScan) -> list[Path]:
                 scan.problems.append(
                     ScanProblem(str(fp), "FIRMWARE_NO_SOURCE", "目录里没有 .h/.hpp/.c/.cpp 文件")
                 )
+            if dir_members is not None:
+                dir_members.update(str(p) for p in found)
             out.extend(found)
         else:
             out.append(fp)
     return out
 
 
-def scan_firmware(paths: Iterable[str | Path]) -> FirmwareScan:
-    """扫固件源码，返回引脚宏与全部诊断信息。"""
+def scan_firmware(paths: Iterable[str | Path], *, from_directory: set[str] | None = None) -> FirmwareScan:
+    """扫固件源码，返回引脚宏与全部诊断信息。
+
+    from_directory：由 _iter_files 填的每个文件是否来自目录扫描。
+    目录里有一个空 .c 很常见（未完成的草稿），不能让整目录校验失败；
+    显式指定的单文件是空的才是真错（用户就是在指它）。
+    """
     scan = FirmwareScan()
-    for f in _iter_files(paths, scan):
+    from_dir = from_directory if from_directory is not None else set()
+    for f in _iter_files(paths, scan, dir_members=from_dir):
         try:
             data = f.read_bytes()
         except OSError as exc:
             scan.problems.append(ScanProblem(str(f), "FIRMWARE_UNREADABLE", f"读不到：{exc}"))
             continue
         if not data.strip():
-            scan.problems.append(ScanProblem(str(f), "FIRMWARE_EMPTY", "文件是空的"))
+            if str(f) in from_dir:
+                scan.notes.append(f"{f}：空文件，目录扫描时跳过（不影响其它文件）")
+            else:
+                scan.problems.append(ScanProblem(str(f), "FIRMWARE_EMPTY", "文件是空的"))
             continue
         if b"\x00" in data:
             scan.problems.append(
@@ -493,6 +509,14 @@ def check(
                 )
             )
 
+    # 被某个宏"认领"的网络集合。宏名对不上网络时的降级判定要用它：
+    # 固件这只脚明明挂在某个网络上，却没有任何宏指向那个网络，就是漏了。
+    covered_nets: set[str] = set()
+    for fp in firmware_pins:
+        _net, _d = _macro_target(fp.macro, doc, prefix)
+        if _net:
+            covered_nets.add(_norm(_net))
+
     # ---- 2) 逐宏核对 ----
     for fp in firmware_pins:
         guess_net, hint_desig = _macro_target(fp.macro, doc, prefix)
@@ -589,9 +613,10 @@ def check(
                                     "{0}={1}，而 {1} 是模块焊盘号不是 IO 号："
                                     "焊盘 {1} 的脚名是 {2}，固件里该写 {3}"
                                 ).format(fp.macro, fp.pin, pad[1], pad[2]),
-                                fix="把 {} 改成 {}".format(fp.macro, num),
+                                fix="把 {} 改成 {}".format(fp.macro, pad[2]),
                                 file=fp.file,
                                 line=fp.line,
+                                expected=pad[2],
                             )
                         )
                     else:
@@ -604,10 +629,13 @@ def check(
                                 schematic_pin="{}.{}".format(d, num),
                                 net=net,
                                 message="{0} 指向网络 {1}，原理图上该网络挂在 {2}.{3}（脚名 {4}，应写 {5}），固件写的是 {6}".format(
-                                    fp.macro, net, d, num, _pin_name(pin_lookup, d, num), num, fp.pin),
-                                fix="把 {} 改成原理图上的编号 {}".format(fp.macro, num),
+                                    fp.macro, net, d, num, _pin_name(pin_lookup, d, num),
+                                    _expected_value(pin_lookup, d, num), fp.pin),
+                                fix="把 {} 改成原理图上的编号 {}".format(
+                                    fp.macro, _expected_value(pin_lookup, d, num)),
                                 file=fp.file,
                                 line=fp.line,
+                                expected=_expected_value(pin_lookup, d, num),
                             )
                         )
                 continue
@@ -641,6 +669,29 @@ def check(
                     net=stripped,
                     message="{} 的宏名指向网络 {}，原理图里没有这个网络".format(fp.macro, stripped),
                     fix="核对网络名拼写；或在原理图上补这根线",
+                    file=fp.file,
+                    line=fp.line,
+                )
+            )
+            continue
+
+        # 宏名对不上网络：先看这只脚挂的网络有没有别的宏认领。
+        # 一个宏都没有 = 固件漏了这条信号，而它又确实接在主控上，
+        # 这是真错，不能像下面那样降成 warn 混过去（评审实测漏报过）。
+        if entry and entry[3] and entry[2] and _norm(entry[2]) not in covered_nets:
+            d, num, net = entry[0], entry[1], entry[2]
+            conflicts.append(
+                Conflict(
+                    code="MACRO_MISSING_FOR_NET",
+                    severity="error",
+                    macro=fp.macro,
+                    firmware_pin=fp.pin,
+                    schematic_pin="{}.{}".format(d, num),
+                    net=net,
+                    message="{0}={1} 指向原理图的 {2}.{3}，该脚接的是网络 {4}，但固件里没有任何宏指向这个网络".format(
+                        fp.macro, fp.pin, d, num, net),
+                    fix="把宏名改成对应网络的写法（如 {}），或用 pincontract gen 重新生成".format(
+                        "BOARD_{}_{}".format(d, net)),
                     file=fp.file,
                     line=fp.line,
                 )
@@ -682,10 +733,9 @@ def check(
             )
 
     # ---- 3) 原理图有信号但固件没接 ----
-    covered = {_norm(_macro_target(fp.macro, doc, prefix)[0] or "") for fp in firmware_pins}
     for net, _direction, pins in signal_nets:
         key = _norm(net)
-        if key in covered or key in locked_nets:
+        if key in covered_nets or key in locked_nets:
             continue
         conflicts.append(
             Conflict(
@@ -707,6 +757,18 @@ def check(
 def _pin_name(pin_lookup: dict[tuple[str, str], dict], designator: str, number: str) -> str:
     pin = pin_lookup.get((designator, number))
     return pin["name"] if pin else "?"
+
+
+def _expected_value(pin_lookup: dict[tuple[str, str], dict], designator: str, number: str) -> str:
+    """固件里"应该写成什么"：规则给出的固件引脚名优先，没有才退回物理脚号。
+
+    ESP32 上两者恰好都是 4，所以以前拿脚号当答案没暴露；STM32 的 PA5 在
+    物理脚号 2 上，拿 2 去改固件就把人代码改坏了（评审实测到的那条）。
+    """
+    pin = pin_lookup.get((designator, number))
+    if pin and pin.get("firmwarePin"):
+        return str(pin["firmwarePin"])
+    return str(number)
 
 
 def _desig_tokens(doc: dict[str, Any]) -> list[str]:
