@@ -531,7 +531,8 @@ def check(
         # PIN_NUMBER_MISMATCH。宏名完全对不上网络（LED_X）hits 为空，保持
         # None 走降级判定，不当成漂移误报。
         if not guess_net:
-            hits = _prefix_hits(fp.macro, [s["net"] for s in doc["signals"]])
+            bare = _bare_macro_name(fp.macro, doc, prefix)
+            hits = _prefix_hits(bare, [s["net"] for s in doc["signals"]])
             if hits:
                 guess_net = next(
                     (n for n in hits
@@ -877,6 +878,21 @@ def _macro_target(
 
 def _macro_to_net(macro: str, doc: dict[str, Any], prefix: str = DEFAULT_PREFIX) -> str | None:
     return _macro_target(macro, doc, prefix)[0]
+
+
+def _bare_macro_name(macro: str, doc: dict[str, Any], prefix: str = DEFAULT_PREFIX) -> str:
+    """剥掉 --prefix 与可选的位号前缀，返回宏名里"网络名"那一段。
+
+    第五轮评审：BOARD_LED / BOARD_U1_LED 这种带前缀的简写宏，前缀消歧时
+    必须先把 BOARD_ 和 U1_ 剥掉再拿去匹配 LED_CTRL / LED_STATUS。
+    原来直接把完整宏名传给 _prefix_hits，BOARD_LED 一个都命中不了。
+    """
+    body = macro[len(prefix):] if prefix and macro.startswith(prefix) else macro
+    for d in sorted(_desig_tokens(doc), key=len, reverse=True):
+        head = re.sub(r"[^0-9A-Za-z]+", "_", d).strip("_").upper() + "_"
+        if body.upper().startswith(head):
+            return body[len(head):]
+    return body
 
 
 def _prefix_hits(candidate: str, nets: list[str]) -> list[str]:

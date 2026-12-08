@@ -51,6 +51,16 @@ def compare_pcb(snapshot: Snapshot) -> list[Conflict]:
         head = desig + "."
         return {k[len(head):] for k in keys if k.startswith(head)}
 
+    def _controller_like(desig: str) -> bool:
+        """位号是否主控/IC：焊盘号就是原理图引脚号，脚集合变化=真换脚。
+
+        判据与 roles.is_mcu 一致（脚数 ≥ 20）。连接器、传感器、无源器件
+        脚少，焊盘号是封装自定义编号，纯数字差异（如 J1 图 2 / 板 3）
+        只是封装口径不同，不是换脚。评审第五轮实测的就是这个误判。
+        """
+        c = snapshot.component(desig)
+        return c is not None and len(c.pins) >= 20
+
     def _same_pad_scheme(a: set[str], b: set[str]) -> bool:
         """两侧焊盘号是否同一套编号体系。
 
@@ -76,10 +86,14 @@ def compare_pcb(snapshot: Snapshot) -> list[Conflict]:
         if board is None:
             continue
         for d in _owners(members) & _owners(board):
-            if _pins_of(members, d) == _pins_of(board, d):
-                desig_aligned[d] = True
-            elif d not in desig_aligned:
+            same = _pins_of(members, d) == _pins_of(board, d)
+            # 一旦某个网络对不上就永久锁 False；后面的网络对上不能把它翻回
+            # True。评审实测：J1 数值焊盘 2↔3 时，若后面还有一条网络恰好
+            # 对上，旧写法会把 False 覆盖成 True，误判成换脚。
+            if not same:
                 desig_aligned[d] = False
+            elif d not in desig_aligned:
+                desig_aligned[d] = True
 
     for name, members in sch.items():
         board = pcb.get(name)
@@ -113,7 +127,7 @@ def compare_pcb(snapshot: Snapshot) -> list[Conflict]:
             # 否则每块带散热片的板都会被误判成改版事故。
             swapped = [
                 d for d in sorted(_owners(members))
-                if desig_aligned.get(d)
+                if (desig_aligned.get(d) or _controller_like(d))
                 and len(_pins_of(members, d)) == len(_pins_of(board, d))
                 and _pins_of(members, d) != _pins_of(board, d)
                 and _same_pad_scheme(_pins_of(members, d), _pins_of(board, d))
