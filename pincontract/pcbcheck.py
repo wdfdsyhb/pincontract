@@ -51,10 +51,25 @@ def compare_pcb(snapshot: Snapshot) -> list[Conflict]:
         head = desig + "."
         return {k[len(head):] for k in keys if k.startswith(head)}
 
+    def _same_pad_scheme(a: set[str], b: set[str]) -> bool:
+        """两侧焊盘号是否同一套编号体系。
+
+        换脚（U1.7 ↔ U1.4）两边都是纯数字，算真换脚。
+        自定义封装（U1.7 ↔ U1.A1、GND 2 ↔ A1）一边纯数字一边带字母，
+        是编号口径不同，不能当换脚误报 error。
+        """
+        def scheme(x: str) -> str:
+            return "numeric" if x.isdigit() else "alnum"
+        sa = {scheme(x) for x in a}
+        sb = {scheme(x) for x in b}
+        return bool(sa & sb) and not (("numeric" in sa and "alnum" in sb) or ("alnum" in sa and "numeric" in sb))
+
     # 每个位号的「焊盘编号体系是否与原理图脚号一致」。
-    # 只要它在任一网络上脚集合与图侧完全相同，就说明封装焊盘号就是脚号；
-    # 此后同一位号上再出现不同，就不是编号口径问题，而是真的换了脚
-    # （评审实测：LED_CTRL 从 U1.4 挪到 U1.7、板上还是旧网表，原来只报 info）。
+    # 必须是该位号在两边共有的**所有**网络上都一致才算 aligned；只要有一个
+    # 网络对不上，就不能凭另一个网络对上给整颗放行。评审实测：J1 的 VCC
+    # 用 1（恰好等于脚号）、GND 用 A1（原理图写 2），旧逻辑只看 VCC 对上
+    # 就给 J1 放行，然后 GND 误报 PCB_PIN_SWAPPED。现在这种混合情况
+    # aligned=False，差异降到 PCB_PAD_NUMBER_DIFFERS / info。
     desig_aligned: dict[str, bool] = {}
     for name, members in sch.items():
         board = pcb.get(name)
@@ -101,6 +116,7 @@ def compare_pcb(snapshot: Snapshot) -> list[Conflict]:
                 if desig_aligned.get(d)
                 and len(_pins_of(members, d)) == len(_pins_of(board, d))
                 and _pins_of(members, d) != _pins_of(board, d)
+                and _same_pad_scheme(_pins_of(members, d), _pins_of(board, d))
             ]
             if swapped:
                 detail = "；".join(

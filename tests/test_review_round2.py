@@ -322,5 +322,71 @@ class ThermalPadNotSwappedTest(unittest.TestCase):
         self.assertTrue(all(c.severity == "info" for c in gnd))  # 散热盘不升级
         self.assertTrue(any(c.code == "PCB_PIN_SWAPPED" and c.severity == "error" for c in led))  # 真换脚仍报
 
+
+class PrefixAmbiguityTest(unittest.TestCase):
+    """第四轮：LED_CTRL + LED_STATUS 同在时，按脚号消歧，不按宏名瞎猜。"""
+
+    def _doc_with_two_led_nets(self):
+        doc = json.loads(json.dumps(CASE2))  # LED_CTRL 在 U1.7
+        u1 = doc["result"]["components"][0]
+        u1["pins"].append({"number": "6", "name": "IO6", "net": "LED_STATUS"})
+        by = {}
+        for c in doc["result"]["components"]:
+            for p in c["pins"]:
+                if p["net"]:
+                    by.setdefault(p["net"], []).append(c["designator"] + "." + p["number"])
+        doc["result"]["nets"] = [
+            {"net": n, "pins": v, "degree": len(v), "isGlobal": False}
+            for n, v in sorted(by.items())
+        ]
+        return doc
+
+    def _conflicts(self, doc, value):
+        con = build_contract(parse_snapshot(doc), RULES)
+        with tempfile.TemporaryDirectory() as td:
+            h = Path(td) / "a.h"
+            h.write_text("#define LED " + value + "\n", encoding="utf-8")
+            fw = scan_firmware([str(h)])
+            return check(con, fw.pins, prefix="BOARD_")
+
+    def test_correct_pin_not_reported_under_ambiguity(self):
+        cs = self._conflicts(self._doc_with_two_led_nets(), "7")
+        self.assertEqual(exit_code_for(cs), 0)
+        self.assertFalse(any(c.severity == "error" for c in cs))
+
+    def test_stale_pin_reported_under_ambiguity(self):
+        cs = self._conflicts(self._doc_with_two_led_nets(), "4")
+        self.assertEqual(exit_code_for(cs), 2)
+        self.assertTrue(any(c.code == "PIN_NUMBER_MISMATCH" and c.severity == "error" for c in cs))
+
+
+class CustomPadNumberTest(unittest.TestCase):
+    """第四轮：J1 VCC=1 对上、GND=A1 对不上，不能误判成换脚。"""
+
+    def test_mixed_pad_numbering_is_info(self):
+        doc = json.loads(json.dumps(CASE2))
+        pcb = []
+        for n in doc["result"]["nets"]:
+            pins = ["U2.A1" if p == "U2.2" else p for p in n["pins"]]
+            pcb.append({"net": n["net"], "pins": pins, "degree": len(pins)})
+        doc["result"]["pcb"] = {"available": True, "boardName": "j", "nets": pcb}
+        conflicts = compare_pcb(snap_of(doc))
+        self.assertFalse(any(c.code == "PCB_PIN_SWAPPED" for c in conflicts))
+        gnd = [c for c in conflicts if c.net == "GND"]
+        self.assertTrue(any(c.code == "PCB_PAD_NUMBER_DIFFERS" and c.severity == "info" for c in gnd))
+
+
+class PcbFlagStringTest(unittest.TestCase):
+    """第四轮：pcb.available='false' 字符串按抓失败处理，不当真值。"""
+
+    def test_string_false_is_capture_failed(self):
+        doc = json.loads(json.dumps(CASE1))
+        doc["result"]["pcb"] = {"available": "false", "note": "dump 失败"}
+        snap = parse_snapshot(doc)
+        conflicts = compare_pcb(snap)
+        self.assertFalse(snap.pcb_available)
+        self.assertTrue(any(c.code == "PCB_CAPTURE_FAILED" and c.severity == "error" for c in conflicts))
+        self.assertFalse(any(c.code == "PCB_NET_MISSING_IN_BOARD" for c in conflicts))
+
 if __name__ == "__main__":
     unittest.main()

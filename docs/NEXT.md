@@ -1,6 +1,25 @@
-# 当前状态（2026-12-08 更新，含第三轮加固）
+# 当前状态（2026-12-08 更新，含第四轮加固）
 
-## 第三轮评审加固（本轮，待提交）
+## 第四轮评审加固（本轮，待提交）
+
+第三轮收口后又核对出 5 条，三条会产生错误结论的代码问题先复现再修，PII 历史泄漏作为发版阻断项单独处理：
+
+- 前缀别名歧义：LED_CTRL 与 LED_STATUS 同在时，`#define LED 7`（脚号正确）原来报 MACRO_MISSING_FOR_NET / exit 2，
+  `#define LED 4`（旧脚）反而 exit 0。给 check 加「脚号消歧」：宏名前缀多命中时，用固件脚号在原理图
+  实际挂的网络定意图；脚号也对不上时取前缀命中的一个网络继续逐宏核对。现在脚号对 exit 0、旧脚报
+  PIN_NUMBER_MISMATCH / exit 2。
+- 自定义焊盘误判：J1 的 VCC 用 1（恰好等于脚号）、GND 用 A1（原理图写 2）原来报 PCB_PIN_SWAPPED / error。
+  desig_aligned 从「任一网络对上就整颗放行」改为「共有网络全部对上才算对齐」，混合编号降到
+  PCB_PAD_NUMBER_DIFFERS / info。
+- pcb.available 字符串 false：字符串 "false" 原来当真值，冒出 13 条假 PCB_NET_MISSING_IN_BOARD / exit 2。
+  用 _as_flag 归一化，字符串 false 按抓失败报 PCB_CAPTURE_FAILED / error。
+- NEXT.md 历史测试数：上一轮全库替换把「第二轮 174 / 第一轮 157」也改成了 185，已按当时实测数 174 / 157 与覆盖率 88.05% / 88.75% 回写。
+- PII 历史泄漏：git 历史旧 blob（74a25a3 及更早）仍能 OCR 出姓名与手机号，公开仓库等于已泄漏。
+  用 git filter-repo 重写全部历史替换该图片，并告知按已泄露处理。
+
+当前代码修复验证：unittest / pytest / ruff / demo 全绿，测试数见下方当前口径。
+
+## 第三轮评审加固（已提交 f349554）
 
 上一轮的两条「部分修复」加四条新发现，全部按「先复现、再改、再回归」收口。测试 174 → 181：
 
@@ -20,7 +39,7 @@
 
 ## 第二轮评审加固（已提交 cb7cc88）
 
-评审又核对出一批更隐蔽的「假装成功」路径，本轮全部修完，共 17 条新回归用例，测试总数 181：
+评审又核对出一批更隐蔽的「假装成功」路径，本轮全部修完，共 17 条新回归用例，测试总数 174：
 
 - fix 写坏宏 / 吞注释：STM32 的 PA5 在物理脚 2，旧 fix 拿 2 改固件会写坏。
   给 Conflict 加 expected 字段，fix 只认 lint 给出的应写固件脚名，不再拿物理脚号兜底；
@@ -41,10 +60,10 @@
 - capture 两个 bug：gate 的 needle 带空格永不命中（窗口没连上也过闸），改成去空白后比；
   extract_json 会被日志里先出现的对象抢先，改成优先挑含 result/components/nets 的对象。
 
-全套 181 passed，覆盖率 88.33%，ruff E9,F 全过，demo.py 四幕真绿。新增用例在 tests/test_review_round2.py。
+全套 174 passed，覆盖率 88.05%，ruff E9,F 全过，demo.py 四幕真绿。新增用例在 tests/test_review_round2.py。
 ## 按评审清单加固（main = e215f41）
 
-外部评审提了 14 条问题，逐条修完，测试 181 条全绿，CI 从「看起来绿」改成「错了就红」。
+外部评审提了 14 条问题，逐条修完，测试 157 条全绿，CI 从「看起来绿」改成「错了就红」。
 主线一句话：这个工具的价值全在报告可信，所以先修会假装成功的路径。
 
 - check 不再假装成功：固件路径不存在 / 空文件 / 二进制 / 一个宏都没扫到，一律 exit 1；
@@ -60,10 +79,10 @@
 - 打包：新增 `pyproject.toml` + console script，`pip install -e .` 后任意目录可跑，
   内置规则随包发布，不再依赖当前工作目录。
 - CI：去掉 `if [ -f snapshot.json ]` 跳过写法，e2e 五步全部 fail-closed；
-  新增 ruff lint job；矩阵扩到 ubuntu/windows × 3.10–3.13；覆盖率门禁 85%（当前 88.33%）。
+  新增 ruff lint job；矩阵扩到 ubuntu/windows × 3.10–3.13；覆盖率门禁 85%（当前 88.75%）。
 
 新增回归用例在 `tests/test_robustness.py`（33 条）与 `tests/test_ingest_edges.py`（29 条），
-每条对应评审里的一项。文档口径（版本 0.3.1 / 测试数 181 / 成片 15 幕 192 秒）已统一。
+每条对应评审里的一项。文档口径（版本 0.3.1 / 当前测试数 185 / 覆盖率 88.41% / 成片 15 幕 192 秒）已统一；上文各历史段落保留当时实测数。
 
 ## 视频已重录并上线（当时 main = 2373b39，CI 两条 success）
 

@@ -525,6 +525,20 @@ def check(
     # ---- 2) 逐宏核对 ----
     for fp in firmware_pins:
         guess_net, hint_desig = _macro_target(fp.macro, doc, prefix)
+        # 宏名前缀歧义：宏名没认领到网络，但前缀命中一组网络（LED 同时命中
+        # LED_CTRL + LED_STATUS）。此时用固件脚号在原理图里实际挂的网络消歧；
+        # 脚号不在这组里就取第一条继续核对，让逐宏比较按真实脚号报
+        # PIN_NUMBER_MISMATCH。宏名完全对不上网络（LED_X）hits 为空，保持
+        # None 走降级判定，不当成漂移误报。
+        if not guess_net:
+            hits = _prefix_hits(fp.macro, [s["net"] for s in doc["signals"]])
+            if hits:
+                guess_net = next(
+                    (n for n in hits
+                     if any(_norm(rec[1]) == _norm(fp.pin)
+                            for rec in sch_by_net.get(_norm(n), []))),
+                    hits[0],
+                )
         sch_entries = sch_by_fw.get(_norm(fp.pin), [])
         entry = next((e for e in sch_entries if not _is_alias(fp)), sch_entries[0] if sch_entries else None)
 
@@ -863,6 +877,25 @@ def _macro_target(
 
 def _macro_to_net(macro: str, doc: dict[str, Any], prefix: str = DEFAULT_PREFIX) -> str | None:
     return _macro_target(macro, doc, prefix)[0]
+
+
+def _prefix_hits(candidate: str, nets: list[str]) -> list[str]:
+    """宏名作为网络名前缀时的全部命中（LED -> LED_CTRL + LED_STATUS）。
+
+    和 _match_net 末尾的前缀简写判定同一口径，但返回全部而不是只在唯一时返回，
+    供 check 在多命中时按脚号消歧；脚号也对不上时用第一个继续逐宏核对。
+    """
+    norm = re.sub(r"[^0-9A-Za-z]+", "_", candidate).strip("_").upper()
+    cparts = [p for p in norm.split("_") if p]
+    if not cparts or len(cparts[0]) < 3:
+        return []
+    hits: list[str] = []
+    for n in nets:
+        nn = re.sub(r"[^0-9A-Za-z]+", "_", n).strip("_").upper()
+        nparts = [p for p in nn.split("_") if p]
+        if len(nparts) > len(cparts) and nparts[:len(cparts)] == cparts:
+            hits.append(n)
+    return hits
 
 
 def _match_net(candidate: str, nets: list[str]) -> str | None:
