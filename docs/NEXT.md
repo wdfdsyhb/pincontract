@@ -42,7 +42,7 @@
 - 打包：新增 `pyproject.toml` + console script，`pip install -e .` 后任意目录可跑，
   内置规则随包发布，不再依赖当前工作目录。
 - CI：去掉 `if [ -f snapshot.json ]` 跳过写法，e2e 五步全部 fail-closed；
-  新增 ruff lint job；矩阵扩到 ubuntu/windows × 3.10–3.13；覆盖率门禁 85%（当前 88.75%）。
+  新增 ruff lint job；矩阵扩到 ubuntu/windows × 3.10–3.13；覆盖率门禁 85%（当前 88%）。
 
 新增回归用例在 `tests/test_robustness.py`（33 条）与 `tests/test_ingest_edges.py`（29 条），
 每条对应评审里的一项。文档口径（版本 0.3.0 / 测试数 174 / 成片 15 幕 192 秒）已统一。
