@@ -1,6 +1,21 @@
-# 当前状态（2026-12-08 更新，含第六轮加固）
+# 当前状态（2026-12-08 更新，含第七轮加固）
 
-## 第六轮评审加固（本轮，待提交）
+## 第七轮评审加固（本轮，待发版）
+
+上一轮给 is_mcu 加的 "avr" 裸词按子串匹配太宽，把 6 脚烧录排针 AVR-ISP-6（J3）
+当成主控，GND 2→3 报 PCB_PIN_SWAPPED / error、exit 2——上一版还是 False，属小回归。
+同时词表漏了小脚数 / 非通用命名的 MCU，真交换只报 info，单颗还会 NO_CONTROLLER。
+
+- avr 裸词收窄：去掉 "avr"，只留 attiny/atmega；补精确家族号 msp430 与
+  pic10/pic12/pic16/pic18/pic24/pic32，不用裸 "pic"，避免同类误伤。
+- GPIO 脚名线索：_GPIO_NAME_RE 与 is_mcu 的 io_like 补上 GPn（Microchip PIC）
+  和 Pn.m（TI MSP430，原来只认 Pn.mm 两位）。不加的话 PIC10F200 / MSP430G2231
+  这类小脚数 MCU 真换脚只报 info，单颗还会 NO_CONTROLLER / gen exit 2。
+- 实测：AVR-ISP-6 排针降 PCB_PAD_NUMBER_DIFFERS / info、is_mcu=False；
+  PIC10F200 与 MSP430G2231 真交换报 PCB_PIN_SWAPPED / error、is_mcu=True。
+- 回归测试 191 → 194（ControllerRolePrecisionTest 3）；当前 194 tests / 89% / ruff / demo 全绿。
+
+## 第六轮评审加固（已提交 04d4cc6，发版 v0.3.4）
 
 中高优先级：主控判定不能按脚数阈值猜。根因是 pcbcheck 的 _controller_like 只看
 「脚数 ≥ 20」，与契约用的 roles.is_mcu（名称/封装线索 + IO 脚名）不等价：
@@ -14,9 +29,10 @@ pcbcheck 直接 import 并复用 is_mcu，主控清单与契约、--list-control
 
 - pcb.available: null：pcb 块在手但可用标志拿不到，原来静默跳过对账。现在和布尔
   false / 字符串 "false" 一样按抓失败，报 PCB_CAPTURE_FAILED/error，CI 不再分不清「没启用」和「抓失败」。
-- 回归测试 188 → 191（ControllerRoleTest 2 / PcbNullFlagTest 1）；当前 191 tests / 89% / ruff / demo 全绿。
+- 回归测试 188 → 191（ControllerRoleTest 2 / PcbNullFlagTest 1）；
+  当时口径 191 tests / 89% / ruff / demo 全绿（第七轮起 194）。
 
-## 第五轮评审加固（本轮 commit 700eaff，待发版）
+## 第五轮评审加固（已提交 700eaff，发版 v0.3.3）
 
 第四轮收口后核对出三条，前两条会产生错误结论，第三条是公开仓库仍泄漏：
 
@@ -120,7 +136,7 @@ pcbcheck 直接 import 并复用 is_mcu，主控清单与契约、--list-control
   新增 ruff lint job；矩阵扩到 ubuntu/windows × 3.10–3.13；覆盖率门禁 85%（当前 88.75%）。
 
 新增回归用例在 `tests/test_robustness.py`（33 条）与 `tests/test_ingest_edges.py`（29 条），
-每条对应评审里的一项。文档口径（版本 0.3.4 / 当前测试数 191 / 覆盖率 89% / 成片 15 幕 192 秒）已统一；上文各历史段落保留当时实测数。
+每条对应评审里的一项。文档口径（版本 0.3.5 / 当前测试数 194 / 覆盖率 89% / 成片 15 幕 192 秒）已统一；上文各历史段落保留当时实测数。
 
 ## 视频已重录并上线（当时 main = 2373b39，CI 两条 success）
 

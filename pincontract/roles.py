@@ -66,7 +66,10 @@ _PASSIVE_PREFIXES = {"R", "C", "L", "FB", "D", "LED", "TVS", "F", "Y", "X", "Q",
 
 _MCU_HINTS = (
     "esp32", "esp8266", "stm32", "at32", "ch32", "gd32", "apm32", "n32",
-    "rp2040", "rp2350", "nrf52", "nrf53", "attiny", "atmega", "avr",
+    "rp2040", "rp2350", "nrf52", "nrf53", "attiny", "atmega",
+    # PIC/MSP430 用精确家族号，不用裸 "avr"/"pic"：
+    # 裸词会按子串命中 AVR-ISP-6 这类烧录排针，把它误当主控（第六轮小回归）。
+    "msp430", "pic10", "pic12", "pic16", "pic18", "pic24", "pic32",
     "mcu", "soc", "cpu", "单片机",
 )
 
@@ -79,7 +82,9 @@ _ROLE_UNKNOWN = "unknown"
 
 # 脚名长得像 MCU 的通用 IO：没接信号时它就是"空着的可用脚"，
 # 不是"禁止改动"，两者对固件工程师的意义完全相反。
-_GPIO_NAME_RE = re.compile(r"^(?:IO\d{1,2}|GPIO\d{1,2}|P[A-K]\d{1,2}|P\d\.\d{2})$", re.IGNORECASE)
+_GPIO_NAME_RE = re.compile(
+    r"^(?:IO\d{1,2}|GPIO\d{1,2}|GP\d{1,2}|P[A-K]\d{1,2}|P\d\.\d{1,2})$", re.IGNORECASE
+)
 
 
 @dataclass(frozen=True)
@@ -166,9 +171,14 @@ def is_mcu(component) -> bool:
     if any(h in blob for h in _MCU_HINTS):
         return True
     # 多引脚 + 名字里带 IO/GPIO 命名的脚，也是 MCU 的强线索
-    io_like = sum(1 for p in component.pins if re.match(r"^(?:IO|GPIO|P[A-K]\d{1,2}\b|PA\d)", p.name, re.IGNORECASE))
-    # 小脚数 MCU（ATtiny85 这类 8 脚 AVR）：家族词表未必收录，但脚名是
-    # P<B-K>n 这种端口命名且占多数，就能和排针（纯数字脚名）、传感器
+    # GPn 是 Microchip PIC 的 GPIO 命名，Pn.m 是 TI MSP430 的端口命名，
+    # 两种都不是 P[A-K]n 那一套，得单列，否则小脚数 MCU 会被当排针漏掉。
+    io_like = sum(
+        1 for p in component.pins
+        if re.match(r"^(?:IO|GPIO|GP\d|P[A-K]\d{1,2}\b|P\d\.\d|PA\d)", p.name, re.IGNORECASE)
+    )
+    # 小脚数 MCU（ATtiny85 / PIC10F200 / MSP430G2231 这类）：家族词表未必收录，但脚名是
+    # P<B-K>n / GPn / Pn.m 这种端口命名且占多数，就能和排针（纯数字脚名）、传感器
     # （+3V3/GND/I2C_SDA）区分开。评审实测：只按脚数 >=20 会把真换脚漏成 info。
     if io_like >= 4 and io_like * 2 >= len(component.pins):
         return True

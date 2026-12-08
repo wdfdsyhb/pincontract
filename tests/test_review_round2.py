@@ -29,7 +29,7 @@ from pincontract.fix import plan as fix_plan  # noqa: E402
 from pincontract.ingest import IngestError, parse_snapshot  # noqa: E402
 from pincontract.lint import check, scan_firmware  # noqa: E402
 from pincontract.pcbcheck import compare_pcb  # noqa: E402
-from pincontract.roles import classify_pin  # noqa: E402
+from pincontract.roles import classify_pin, is_mcu  # noqa: E402
 from pincontract.schdiff import diff_snapshots  # noqa: E402
 
 FIXTURES = ROOT / "fixtures"
@@ -517,3 +517,92 @@ class PcbNullFlagTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class ControllerRolePrecisionTest(unittest.TestCase):
+    """第七轮：主控词表按精确家族匹配，烧录排针不能因裸词被当主控；
+    小脚数非通用命名 MCU（PIC/MSP430）真换脚要报 error。"""
+
+    def _doc(self, comp, nets, pcb_nets):
+        return {
+            "result": {
+                "netlistAvailable": True,
+                "components": [comp],
+                "nets": [
+                    {"net": n, "pins": p, "degree": len(p), "isGlobal": False}
+                    for n, p in nets
+                ],
+                "pcb": {
+                    "available": True,
+                    "nets": [
+                        {"net": n, "pins": p, "degree": len(p)}
+                        for n, p in pcb_nets
+                    ],
+                },
+            }
+        }
+
+    def test_avr_isp_header_not_mcu(self):
+        pins = [
+            {"number": str(i), "name": str(i), "net": ("GND" if i == 2 else None)}
+            for i in range(1, 7)
+        ]
+        isp = {
+            "designator": "J3", "primitiveId": "p3", "componentType": "Connector",
+            "name": "AVR-ISP-6", "footprint": "PinHeader_2x03", "pins": pins,
+        }
+        snap = parse_snapshot(self._doc(isp, [("GND", ["J3.2"])], [("GND", ["J3.3"])]))
+        self.assertFalse(is_mcu(snap.component("J3")))
+        cs = compare_pcb(snap)
+        self.assertFalse(any(c.code == "PCB_PIN_SWAPPED" for c in cs))
+        self.assertTrue(any(c.code == "PCB_PAD_NUMBER_DIFFERS" and c.severity == "info" for c in cs))
+
+    def test_pic10f200_real_swap_is_error(self):
+        pic = {
+            "designator": "U1", "primitiveId": "p1", "componentType": "IC",
+            "name": "PIC10F200", "footprint": "SOT-23-6",
+            "pins": [
+                {"number": "1", "name": "GP0", "net": "LED_A"},
+                {"number": "2", "name": "GP1", "net": "LED_B"},
+                {"number": "3", "name": "GP2", "net": None},
+                {"number": "4", "name": "GP3", "net": None},
+                {"number": "5", "name": "VDD", "net": "+3V3"},
+                {"number": "6", "name": "GND", "net": "GND"},
+            ],
+        }
+        nets = [("LED_A", ["U1.1"]), ("LED_B", ["U1.2"]),
+                ("+3V3", ["U1.5"]), ("GND", ["U1.6"])]
+        pcb = [("LED_A", ["U1.2"]), ("LED_B", ["U1.1"]),
+               ("+3V3", ["U1.5"]), ("GND", ["U1.6"])]
+        snap = parse_snapshot(self._doc(pic, nets, pcb))
+        self.assertTrue(is_mcu(snap.component("U1")))
+        cs = compare_pcb(snap)
+        self.assertTrue(any(c.code == "PCB_PIN_SWAPPED" and c.severity == "error" for c in cs))
+
+    def test_msp430_real_swap_is_error(self):
+        pins = [
+            {"number": str(i), "name": ("P1." + str(i - 1)), "net": None}
+            for i in range(1, 9)
+        ]
+        pins[0]["net"] = "LED_A"
+        pins[1]["net"] = "LED_B"
+        pins += [
+            {"number": "9", "name": "VCC", "net": "+3V3"},
+            {"number": "10", "name": "GND", "net": "GND"},
+            {"number": "11", "name": "RST", "net": None},
+            {"number": "12", "name": "P2.0", "net": None},
+            {"number": "13", "name": "P2.1", "net": None},
+            {"number": "14", "name": "P2.2", "net": None},
+        ]
+        msp = {
+            "designator": "U2", "primitiveId": "p2", "componentType": "IC",
+            "name": "MSP430G2231", "footprint": "DIP-14", "pins": pins,
+        }
+        nets = [("LED_A", ["U2.1"]), ("LED_B", ["U2.2"]),
+                ("+3V3", ["U2.9"]), ("GND", ["U2.10"])]
+        pcb = [("LED_A", ["U2.2"]), ("LED_B", ["U2.1"]),
+               ("+3V3", ["U2.9"]), ("GND", ["U2.10"])]
+        snap = parse_snapshot(self._doc(msp, nets, pcb))
+        self.assertTrue(is_mcu(snap.component("U2")))
+        cs = compare_pcb(snap)
+        self.assertTrue(any(c.code == "PCB_PIN_SWAPPED" and c.severity == "error" for c in cs))
+
