@@ -44,12 +44,12 @@ pincontract —— 固件-硬件引脚契约生成器
 AI 生成引脚定义这件事本身不可靠——模型不知道你的板子怎么接的。可靠的做法是先有一份从工程数据导出的契约，让 AI 和人都对着契约写代码，写错了立刻被 check 拦住。这是 AI 辅助硬件开发里最底层的一块基础设施。
 
 五、交付物
-GitHub 公开仓库 https://github.com/wdfdsyhb/pincontract（中文 README + 13 条目标验收表 + 3 个可运行测试案例 + 31 个单元测试 + 12 幕演示视频 + 离线四幕 demo.py + CI 配置）。
+GitHub 公开仓库 https://github.com/wdfdsyhb/pincontract（中文 README + 13 条目标验收表 + 3 个可运行测试案例 + 95 个单元测试 + 15 幕演示视频 + 离线四幕 demo.py + CI 配置）。
 ```
 
 ## 二、演示视频（已生成）
 
-成片在 `demo/video/pincontract-demo.mp4`，2 分 12 秒，1920×1080，中文旁白。
+成片在 `demo/video/pincontract-demo.mp4`，3 分 12 秒，1920×1080，中文旁白。
 
 做法跟原计划的录屏不同：`tools/make_demo_video.py` 真跑每一幕的命令，把真实 stdout 与退出码回放成终端动画，按旁白语音时长铺画面。好处是不用手速节奏、换机器重跑画面跟着真实结果变。
 
@@ -61,7 +61,7 @@ python tools/make_demo_video.py demo/video/pincontract-demo.mp4
 
 改词改 `tools/narration.py`，删 `demo/video/voice/` 重新合成语音。
 
-### 十二幕分镜
+### 十五幕分镜
 
 | # | 幕 | 画面内容 | 在证明什么 |
 |---|---|---|---|
@@ -69,20 +69,23 @@ python tools/make_demo_video.py demo/video/pincontract-demo.mp4
 | 2 | problem | 三行对照：原理图 / 选型表 / 固件 | 三处靠人同步 |
 | 3 | accident | 改版把 LED 从 IO4 挪到 IO7，固件那个 4 没人改 | 编译能过，只是不对 |
 | 4 | link | `capture.py --health` 亮链路 | 网表来自官方接口，不是几何猜 |
-| 5 | capture | `capture.py --project pincontract-demo --header demo/board_pins.h` | 22 器件 8 网络一条命令 |
+| 5 | capture | `capture.py --project pincontract-demo --header board_pins.h` | 22 器件 8 网络一条命令 |
 | 6 | header | 打开 `demo/board_pins.h` banner 与三段分段 | 产物自带溯源，按角色分段 |
-| 7 | clean | 同一只脚的两种写法不误报 | 不乱叫 |
-| 8 | drift | 改版后 `check` 报 PIN_NUMBER_MISMATCH，退出码 2 | 抓得住漂移，CI 能拦 |
-| 9 | fix | `fix --apply` 就地改，保留原写法，再查零差异 | 答案唯一才动手 |
-| 10 | muted | 网表静音 → 报错退出，不出假报告 | 拿不到数据不等于没连接 |
-| 11 | shared | 两主控抢同一根线 → 先报短接 | 严重度排序 |
-| 12 | end | 31 个测试、零依赖、三份快照 | 评委机器能验完整链路 |
+| 7 | real | 五页原理图 + 已布线板，36 器件 36 网络 | 换一份真机导出的工程照样跑 |
+| 8 | pcb | 图与板对账，4 条差异带修复动作 | 打样前该拦的都在这里 |
+| 9 | realnames | `PA5_SPI1_SCK` 这类带功能后缀的脚名 | 切段匹配，报告仍用原始脚名 |
+| 10 | clean | 同一只脚的两种写法不误报 | 不乱叫 |
+| 11 | drift | 改版后 `check` 报 PIN_NUMBER_MISMATCH，退出码 2 | 抓得住漂移，CI 能拦 |
+| 12 | fix | `fix --apply` 就地改，保留原写法，再查零差异 | 答案唯一才动手 |
+| 13 | muted | 网表静音 → 报错退出，不出假报告 | 拿不到数据不等于没连接 |
+| 14 | shared | 两主控抢同一根线 → 先报短接 | 严重度排序 |
+| 15 | end | 95 个测试、零依赖、三份快照 | 评委机器能验完整链路 |
 
 ## 三、发布前检查表
 
-- [ ] 成片 `demo/video/pincontract-demo.mp4` 已随仓库提交（3.7 MB，GitHub 直接放得下）
+- [ ] 成片 `demo/video/pincontract-demo.mp4` 已随仓库提交（5.1 MB，GitHub 直接放得下）
 - [ ] 字幕/旁白里提到的器件数与网络数与 `demo/snapshot.json` 一致（22 / 8）
-- [ ] README 第九节的验收表编号与成片一致（31 个测试）
+- [ ] README 第九节的验收表编号与成片一致（95 个测试）
 - [ ] 视频简介里带 `#嘉立创EDA AI生态热身赛`
 - [ ] 视频简介里写清楚复现命令，方便评审自己跑
 
@@ -98,7 +101,7 @@ pincontract —— 从嘉立创EDA原理图反向生成固件引脚契约。
 复现（不需要 EDA 环境，仓库内自带三份快照）：
   git clone https://github.com/wdfdsyhb/pincontract && cd pincontract
   python demo.py                      # 四幕演示
-  python -m unittest discover -s tests  # 31 个单元测试
+  python -m unittest discover -s tests  # 95 个单元测试
 
 接真实 EDA 工程：
   python capture.py --health

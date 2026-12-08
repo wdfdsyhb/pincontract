@@ -1,36 +1,70 @@
-# 下次接着做（2026-12-07 收尾时留）
+# 当前状态（2026-12-08 更新）
 
-## 已完成并推送（main = 8688007，CI 全绿）
+## 视频已重录并上线（main = 2373b39，CI 两条 success）
 
-- `74489f1` 脚名按功能后缀切段后再匹配 / `--list-controllers` 落地 / 多页快照记图页
-- `120a544` C10 案例 + 测试数同步 95
-- `8688007` 视频脚本补 realnames 一幕，缺文件时降级不崩
+`demo/video/pincontract-demo.mp4` = 5,366,130 字节，时长 192.25s，4614 帧，15 幕。
+上一版是 4,822,423 字节 / 12 幕，本版的两幕接了真实 EDA 工程：
 
-本地 `python -X utf8 -m pytest -q` = 95 passed。
+- 第一幕「链路检查」：真实 `capture.py --health` 输出，health JSON 里有
+  windowId `eed65074-e4e4-4337-9e22-2534e712cc49`、connectorVersion 1.24.0、
+  projectUuid `30762746531dadbc8934fb79869538efbc418594d5eab9a4f266f6d045c1448e`，退出码 0。
+- 第二幕「抓快照」：走官方 `sch read`，拿到 22 个器件 / 8 个网络，
+  写出 `out/snapshot.json` 与 `out/board_pins.h`（104 行），退出码 0。
 
-## 唯一没做完的一步：重生成演示视频
+线上已同步：Pages 直链 HEAD 返回 200 / video/mp4 / Content-Length 5366130，
+Release v0.1.0 的 `pincontract-demo.mp4` 附件也是 5,366,130 字节。
 
-`demo/video/pincontract-demo.mp4` 还是旧版（4,822,423 字节，12 幕）。
-新脚本已经写好（13 幕，多了 realnames），但生成脚本里第二幕要跑真实的
-`python capture.py --project pincontract-demo`，那一步依赖 EDA 窗口在线。
+## 这次踩到的两个坑（下次别重犯）
 
-当时的阻塞：EDA 打开了工程、窗口标题正常，但连接器没连上 daemon
-（`capture.py --health` 报 `✗ connector 没有 EasyEDA 窗口连上 daemon`）。
-点 Reconnect 那一步被打断，没跑完。
+### 1. 点 EDA 顶栏菜单必须 DPI 感知
 
-### 恢复步骤
+窗口 device-scale-factor 是 1.75。PowerShell 没做 DPI 感知时 `SetCursorPos`
+的坐标会被系统再缩放一次，落点全偏，表现是「点了没反应、截图像素字节数一直等于基线」。
 
-1. 开 EDA（`D:\tmp\ee\open-demo.ps1`，已经指向 pincontract-demo 工程）
-2. 等窗口标题变成 `pincontract-demo | 嘉立创EDA(专业版)`
-3. `D:\tmp\ee\shot.ps1` 截图确认画面，再 `D:\tmp\ee\recon2.ps1` 点 EDA Agent → Reconnect
-4. `python capture.py --health` 确认 connector 打勾
-5. `rm -rf demo/video/voice && python -X utf8 tools/make_demo_video.py demo/video/pincontract-demo.mp4`
-6. 校验：`ls -l` 应该比 4,822,423 大；抽帧看第六幕（带后缀脚名）
-7. 更新线上：GitHub Pages 与 Release v0.1.0 附件都要换新 mp4
-   （Pages 走 git push 自动构建；Release 要 `gh release delete-asset` + `gh release upload --clobber`）
+解法：脚本开头先 DPI 感知，再点。
 
-## 备注
+```powershell
+Add-Type -TypeDefinition 'using System;using System.Runtime.InteropServices;public class D{[DllImport("user32.dll")]public static extern bool SetProcessDpiAwarenessContext(IntPtr v);}'
+[D]::SetProcessDpiAwarenessContext([IntPtr]::new(-4)) | Out-Null
+```
 
-- 视频脚本这次改了：`file` 事件目标不存在时跳过而不是整片崩掉，
-  `_HDR` 也加了回退。所以即使 EDA 没连上，也能先跑出一版（第二幕会少一段真输出）。
-- EDA 进程可能还开着（PID 44352）。
+有效坐标（窗口 rect -8,-8）：EDA Agent = (873,16)，弹出的 Reconnect = (897,80)。
+现成脚本 `D:\tmp\ee\clickdpi.ps1`，读环境变量 `CLICK_X` / `CLICK_Y`。
+
+### 2. `sch read` 前必须先激活原理图页
+
+不激活直接读会报：
+
+```
+EDA_CALL_FAILED: Failed to read schematic components.
+detail: 获取所有器件失败。请先调用 dmt_EditorControl.openDocument(<原理图图页 uuid>) 激活目标图页
+```
+
+```powershell
+easyeda doc ls --project pincontract-demo          # pcb PCB1 / schematic P1 aa947935cee9d394
+easyeda doc switch "P1" --project pincontract-demo # ✓ switched to schematic "P1"
+python capture.py --project pincontract-demo --header board_pins.h
+```
+
+## 完整重录流程（要再录一遍时照这个走）
+
+1. 开 EDA：`D:\tmp\ee\open-demo.ps1`（已指向 pincontract-demo 工程），等标题出现工程名
+2. `D:\tmp\ee\shot.ps1` 截图确认窗口在
+3. `$env:CLICK_X=873; $env:CLICK_Y=16; D:\tmp\ee\clickdpi.ps1` 开 EDA Agent 菜单
+4. `$env:CLICK_X=897; $env:CLICK_Y=80; D:\tmp\ee\clickdpi.ps1` 点 Reconnect
+5. `easyeda health` 确认 `windows` 数组非空
+6. `python capture.py --health` 五项全 ok
+7. `easyeda doc switch "P1" --project pincontract-demo`
+8. `Remove-Item -Recurse -Force demo/video/voice`（清了才会重念）
+9. `python -X utf8 tools\make_demo_video.py demo/video/pincontract-demo.mp4`（约 2 分钟）
+10. 抽帧核验：`ffmpeg -ss 30/42/95/108/130/155 -i <mp4> -frames:v 1 <png>`
+11. `git add -f demo/video/pincontract-demo.mp4`（`.gitignore` 挡着，必须 -f）
+12. `gh release upload v0.1.0 demo\video\pincontract-demo.mp4 --clobber`
+13. Pages 自动重建，等 1 分钟 HEAD 核对 Content-Length
+
+## 环境备忘
+
+- daemon 昨夜会死。`easyeda daemon start` 是前台阻塞的，`ops_bash` 直接跑会 120s 超时，
+  必须走后台 job。daemon 没有 `status` 子命令，只能打 `/health`。
+- daemon 端口 60832，日志 `C:\Users\ASUS\.easyeda-agent\daemon.log`。
+- 生成物 `board_pins.h` / `snapshot.json` / `contract.json` 会落在仓库根，录完记得清掉。
