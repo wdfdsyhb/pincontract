@@ -75,7 +75,7 @@ cd pincontract
 # 一键演示四幕：生成 → 校验 → 改版报错 → 修复回归
 python demo.py
 
-# 单元测试（185 条，纯标准库，不需要装 pytest）
+# 单元测试（188 条，纯标准库，不需要装 pytest）
 python -m unittest discover -s tests -v
 
 # 也可以装成命令用（可选）
@@ -230,7 +230,7 @@ DeepSeek `deepseek-flash`、通义 `qwen-plus`、豆包 `doubao-seed-2-1-pro-260
 | 8 | 能就地修复且不改风格 | `pincontract fix --apply` 保留 `GPIO_NUM_n` / `"PA5"` 原写法 | ✅ `pincontract/fix.py` |
 | 9 | 网表静音时拒绝出结论 | `case3-netlist-muted.json` 抛 `NETLIST_MUTED` | ✅ `test_muted_netlist_is_an_error` |
 | 10 | 至少 3 个可运行测试案例 | 见第五节，全部实跑 | ✅ |
-| 11 | 自动化测试 | `python -m unittest discover -s tests` | ✅ 185 tests OK（含 explain/PCB 对账/diff/STM32 HAL/多页合并/脚名归一化/生成物自洽/坏输入与写回安全/真实 3 页与 5 页工程用例） |
+| 11 | 自动化测试 | `python -m unittest discover -s tests` | ✅ 188 tests OK（含 explain/PCB 对账/diff/STM32 HAL/多页合并/脚名归一化/生成物自洽/坏输入与写回安全/真实 3 页与 5 页工程用例） |
 | 12 | 零依赖、评委机器直接跑 | 只用标准库 | ✅ |
 | 13 | 能进 CI | 退出码 0/1/2 语义 + 自带 workflow | ✅ |
 
@@ -256,7 +256,7 @@ DeepSeek `deepseek-flash`、通义 `qwen-plus`、豆包 `doubao-seed-2-1-pro-260
 
 `tests/test_pincontract.py::TestRealEdaSnapshot` 里 5 条用例直接读这份真实快照，快照不存在时整组 skip —— CI 无 EDA 环境照样绿，有快照就自动升级成真数据校验。
 
-**已验证**：真实 EDA 采集、解析、契约生成、头文件/表格/PlatformIO 输出、反向校验、自动修复、185 个单元测试（含 5 条单页 + 5 条真实 3 页 + 6 条真实 5 页工程用例，以及一组专门盯「工具假装成功」的坏输入用例）、一键演示、CI workflow（Windows + Linux × Python 3.10–3.13，覆盖率门禁 85%）。全部实跑，跑法与输出见上。`out/` 是自行生成的目录，不入库。
+**已验证**：真实 EDA 采集、解析、契约生成、头文件/表格/PlatformIO 输出、反向校验、自动修复、188 个单元测试（含 5 条单页 + 5 条真实 3 页 + 6 条真实 5 页工程用例，以及一组专门盯「工具假装成功」的坏输入用例）、一键演示、CI workflow（Windows + Linux × Python 3.10–3.13，覆盖率门禁 85%）。全部实跑，跑法与输出见上。`out/` 是自行生成的目录，不入库。
 
 **真机三层校验**：在 3 页原理图 + 已布线 PCB 的 `esp32s3-ai-module-board` 上跑通「图 → 固件 → 板」三层对账，原理图侧与 PCB 侧都是 46 器件 / 32 网络，`PCB_NET_*` 冲突 0 条。命令与完整输出见 [docs/CASES.md](docs/CASES.md) 的 C7。
 

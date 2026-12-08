@@ -1,4 +1,25 @@
-# 当前状态（2026-12-08 更新，含第四轮加固）
+# 当前状态（2026-12-08 更新，含第五轮加固）
+
+## 第五轮评审加固（本轮 commit 700eaff，待发版）
+
+第四轮收口后核对出三条，前两条会产生错误结论，第三条是公开仓库仍泄漏：
+
+- 带前缀的简写宏消歧方向反了：LED_CTRL/LED_STATUS 并存时，`BOARD_LED 7`（脚号正确）
+  反报 MACRO_MISSING_FOR_NET / exit 2，`BOARD_LED 4`（旧脚）却 exit 0。根因是拿完整宏名
+  `BOARD_LED` 去匹配网络 `LED_CTRL`，没剥 --prefix 与位号前缀。加 `_bare_macro_name`
+  先剥前缀再做前缀消歧：脚号对 exit 0、旧脚报 PIN_NUMBER_MISMATCH / exit 2。
+- 数值自定义焊盘误判换脚：desig_aligned 的「共有网络全部对齐」里，后一个网络匹配会把
+  前一个的 False 覆盖回 True；J1 数值焊盘 2↔3 仍报 PCB_PIN_SWAPPED / error。改成遇不一致
+  立即锁 False；再按 roles.is_mcu 同一判据（脚数 ≥ 20）区分主控与传感器/连接器：
+  主控脚集合变化是真换脚仍报 error，传感器数值焊盘差异降到 PCB_PAD_NUMBER_DIFFERS / info。
+- PII 文字泄漏（阻断项）：图片虽已涂黑，但 git 历史里 28 个提交的 docs/SIGNUP.md 仍含
+  真实姓名与手机号，`git show d968336:docs/SIGNUP.md` 可读。当前文件改成「已填（不落盘）」
+  不够，公开仓库按已泄漏处理。用 git filter-repo 的 blob callback 按字节重写全部 60 个
+  commit：手机号、姓名都替换成「已填（不落盘）」/「[已脱敏]」。全历史 `git log -S` 与
+  `git grep` 已为空。坑：姓名末字是「洪」U+6D2A，不是「海」U+6D77；callback 用 chr()
+  构造汉字避开 PowerShell 多行中文吞码。
+- 回归测试 185 → 188：新增 PrefixedMacroAmbiguityTest（2）/ NumericCustomPadTest（1）；
+  当前口径 188 tests / 89% / ruff / demo 全绿。
 
 ## 第四轮评审加固（已提交 13705d2，发版 v0.3.2）
 
@@ -83,7 +104,7 @@
   新增 ruff lint job；矩阵扩到 ubuntu/windows × 3.10–3.13；覆盖率门禁 85%（当前 88.75%）。
 
 新增回归用例在 `tests/test_robustness.py`（33 条）与 `tests/test_ingest_edges.py`（29 条），
-每条对应评审里的一项。文档口径（版本 0.3.2 / 当前测试数 185 / 覆盖率 88.41% / 成片 15 幕 192 秒）已统一；上文各历史段落保留当时实测数。
+每条对应评审里的一项。文档口径（版本 0.3.3 / 当前测试数 188 / 覆盖率 89% / 成片 15 幕 192 秒）已统一；上文各历史段落保留当时实测数。
 
 ## 视频已重录并上线（当时 main = 2373b39，CI 两条 success）
 
