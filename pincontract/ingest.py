@@ -80,12 +80,20 @@ def parse_snapshot(
         )
 
     components: list[Component] = []
+    dropped: list[dict] = []
     seen: dict[str, str] = {}
     for item in body.get("components") or []:
         if not isinstance(item, dict):
             continue
         designator = str(item.get("designator") or "").strip()
         if not designator:
+            # 没位号的器件不能悄悄扔掉：它可能是主控，也可能是唯一的外设。
+            dropped.append({
+                "kind": "component",
+                "reason": "器件没有位号（designator 为空），无法定位也无法进契约",
+                "name": str(item.get("name") or ""),
+                "primitiveId": str(item.get("primitiveId") or ""),
+            })
             continue
         primitive_id = str(item.get("primitiveId") or "")
         if designator in seen and seen[designator] != primitive_id:
@@ -101,6 +109,15 @@ def parse_snapshot(
                 continue
             number = str(p.get("number") or "").strip()
             if not number:
+                # 没脚号的脚在 PCB 上没法对位，但它在图上确实连着网络——
+                # 静默丢会让"网络成员"少一个，三层对账误报"板上多"。
+                dropped.append({
+                    "kind": "pin",
+                    "designator": designator,
+                    "reason": "脚没有编号（number 为空），无法与 PCB 焊盘对位",
+                    "name": str(p.get("name") or ""),
+                    "net": str(p.get("net") or ""),
+                })
                 continue
             net = p.get("net")
             pins.append(
@@ -207,6 +224,7 @@ def parse_snapshot(
         pcb_available=pcb_available,
         pcb_nets=pcb_nets,
         raw={"source": source, "sha256": digest, "body": body},
+        dropped=dropped,
     )
 
 

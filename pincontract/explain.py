@@ -14,7 +14,6 @@ import json
 import os
 import urllib.error
 import urllib.request
-from pathlib import Path
 from typing import Any
 
 # 厂商预设。豆包/通义的模型名随官方版本更新，跑之前可用 --model 覆盖。

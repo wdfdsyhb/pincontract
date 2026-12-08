@@ -45,9 +45,66 @@ def find_cli() -> str:
     raise SystemExit("找不到 easyeda CLI。装好后再跑，或用 --cli 指定路径。")
 
 
-def run_cli(cli: str, *args: str) -> tuple[int, str]:
-    proc = subprocess.run([cli, *args], capture_output=True, text=True, encoding="utf-8", errors="replace")
+CLI_TIMEOUT = 120.0
+
+
+def run_cli(cli: str, *args: str, timeout: float | None = None) -> tuple[int, str]:
+    """跑一条 easyeda 命令，返回 (退出码, stdout+stderr)。
+
+    超时必须设：daemon 在但窗口没响应时，subprocess.run 会一直挂着，
+    CI 里表现成 job 卡死到超时上限，看不出是 EDA 那边没动。
+    """
+    limit = CLI_TIMEOUT if timeout is None else timeout
+    try:
+        proc = subprocess.run(
+            [cli, *args],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=limit,
+        )
+    except subprocess.TimeoutExpired:
+        return 124, f"easyeda {args[0] if args else ''} 超过 {limit:.0f}s 没有返回（EDA 可能没响应）"
+    except OSError as exc:
+        return 127, f"无法执行 {cli}：{exc}"
     return proc.returncode, (proc.stdout or "") + (proc.stderr or "")
+
+
+def extract_json(text: str):
+    """从混着日志行的输出里抠出第一个完整 JSON 对象。
+
+    easyeda 会把进度/警告打在 stdout，`json.loads(整段)` 必然失败。
+    逐字符找配平的花括号，跳过字符串里的括号与转义。
+    """
+    start = text.find("{")
+    while start >= 0:
+        depth = 0
+        in_str = False
+        esc = False
+        for i in range(start, len(text)):
+            ch = text[i]
+            if in_str:
+                if esc:
+                    esc = False
+                elif ch == "\\":
+                    esc = True
+                elif ch == '"':
+                    in_str = False
+                continue
+            if ch == '"':
+                in_str = True
+            elif ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+                if depth == 0:
+                    try:
+                        return json.loads(text[start:i + 1])
+                    except json.JSONDecodeError:
+                        break
+        start = text.find("{", start + 1)
+    return None
 
 
 def gate(cli: str) -> None:
@@ -84,9 +141,8 @@ def enrich_names(cli: str, project: str | None, body: dict, page: str | None = N
     if code != 0:
         print("警告：sch list 失败，器件名保持原样", file=sys.stderr)
         return 0
-    try:
-        doc = json.loads(out)
-    except json.JSONDecodeError:
+    doc = extract_json(out)
+    if doc is None:
         return 0
     listed = (doc.get("result") or {}).get("components") or []
     by_desig = {}
@@ -135,14 +191,9 @@ def fetch_pcb_nets(cli: str, project: str | None, pcb_doc: str | None = None) ->
     if code != 0:
         tail = out.strip().splitlines()[-1] if out.strip() else "(无输出)"
         return {"available": False, "note": f"pcb dump 失败（退出码 {code}）：{tail[:200]}"}
-    # dump 的 JSON 混在日志行里，从第一个 { 开始截
-    start = out.find("{")
-    if start < 0:
+    doc = extract_json(out)
+    if doc is None:
         return {"available": False, "note": "pcb dump 输出里找不到 JSON：" + out[:200]}
-    try:
-        doc = json.loads(out[start:])
-    except json.JSONDecodeError as exc:
-        return {"available": False, "note": f"pcb dump 输出不是 JSON（{exc}）：" + out[start:start + 200]}
 
     comps = doc.get("components")
     if not isinstance(comps, list) or not comps:
@@ -213,10 +264,9 @@ def read_page(cli: str, project: str | None, page: str) -> dict | None:
     if code != 0:
         print(f"警告：读图页 {page} 失败（退出码 {code}）：{out.strip().splitlines()[-1][:160]}", file=sys.stderr)
         return None
-    try:
-        doc = json.loads(out)
-    except json.JSONDecodeError:
-        print(f"警告：图页 {page} 的输出不是 JSON", file=sys.stderr)
+    doc = extract_json(out)
+    if doc is None:
+        print(f"警告：图页 {page} 的输出里找不到 JSON", file=sys.stderr)
         return None
     body = doc.get("result") if isinstance(doc, dict) and "result" in doc else doc
     return body if isinstance(body, dict) else None
@@ -334,13 +384,24 @@ def main() -> int:
             raise SystemExit("--all-pages 拿不到图页列表；用 --pages 显式给 uuid（easyeda doc ls 可查）")
         bodies = []
         read_ids = []
+        failed = []
         for pid in page_ids:
             got = read_page(cli, args.project, pid)
             if got:
                 bodies.append(got)
                 read_ids.append(pid)
+            else:
+                failed.append(pid)
         if not bodies:
             raise SystemExit("所有图页都读失败，没有可合并的快照")
+        # 缺页必须当失败：少一页也照样能写出「22 个器件 8 个网络」的快照，
+        # 看着像完整数据，实际少了一整张图的连接，下游全在错的前提上跑。
+        if failed:
+            raise SystemExit(
+                "有 {} 页没读出来（{}），拒绝写出不完整的快照。\n"
+                "先修这些页（未解析符号/未激活），或用 --pages 显式只读成功的页。".format(
+                    len(failed), ", ".join(failed))
+            )
         body = merge_pages(bodies, read_ids)
         doc = {"result": body}
         print(f"多页合并：{len(bodies)}/{len(page_ids)} 页成功，{body['componentCount']} 个器件，{body['netCount']} 个网络")
@@ -361,10 +422,9 @@ def main() -> int:
             print(out.rstrip())
             raise SystemExit(f"sch read 失败（退出码 {code}）")
 
-        try:
-            doc = json.loads(out)
-        except json.JSONDecodeError as exc:
-            raise SystemExit(f"sch read 的输出不是 JSON（{exc}）；前 300 字符：\n{out[:300]}")
+        doc = extract_json(out)
+        if doc is None:
+            raise SystemExit(f"sch read 的输出里找不到 JSON；前 300 字符：\n{out[:300]}")
 
         # 官方返回可能是 {result: ...} 包裹，也可能直接是正文；两种都存原样，交给 ingest 判。
         body = doc.get("result") if isinstance(doc, dict) and "result" in doc else doc

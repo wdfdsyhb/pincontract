@@ -8,9 +8,9 @@ c_header 的 prefix+net 规则，固件拿到的是能直接抄进 main.c 的两
 from __future__ import annotations
 
 import re
-from typing import Any
 
 from ..contract import Contract
+from ..pinnames import variants as pin_variants
 from .c_header import _san
 
 _STM32_NAME_RE = re.compile(r"^P([A-K])(\d{1,2})$")
@@ -34,9 +34,13 @@ def render_stm32_hal(contract: Contract, prefix: str = "BOARD_") -> str:
                 continue
             if not p.net or not p.assignable:
                 continue
-                lines.append(f"/* {prefix}{_san(p.net)}: {p.name} 保留 —— {p.reserved_reason} */")
-                continue
-            m = _STM32_NAME_RE.match(p.name or "")
+            # 符号里的脚名可能带功能后缀（PA5_SPI1_SCK、PB7/I2C1_SDA），
+            # 先归一化出主名再匹配，否则带后缀的脚会被整体跳过。
+            m = None
+            for variant in pin_variants(p.name or ""):
+                m = _STM32_NAME_RE.match(variant)
+                if m:
+                    break
             if not m:
                 lines.append(f"/* {prefix}{_san(p.net)}: 脚名 {p.name} 不是 STM32 记法，未生成 */")
                 continue

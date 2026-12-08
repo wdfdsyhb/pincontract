@@ -7,7 +7,14 @@
 网络名拼错（NET_NOT_IN_SCHEMATIC）不自动改：改哪个名字是人的决定，
 工具猜一个反而会把错藏起来。
 
-取舍：默认 dry-run 只打印 diff，要落盘必须显式 --apply；
+写回的安全底线（这几条都是踩过的坑）：
+- 只按行替换，绝不整文件重写。整文件 write_text 会把 CRLF 变 LF，
+  把 GBK 注释变成乱码——工程里几百行注释一起毁掉，人不敢再用。
+- 编码与 BOM 从原文件探测，写完原样写回。GBK 工程改完还是 GBK。
+- 换行符逐行保留：原来这行是 \r\n 就还是 \r\n。
+- 目标行必须还能匹配到同一个宏名，行号漂了就跳过并报出来，
+  不硬改——改错行的代价比不改大。
+
 改写保留原有写法风格（GPIO_NUM_5 / (gpio_num_t)5 / 5 / "PA5"），
 不把人的风格统一成工具的风格。
 """
@@ -15,7 +22,7 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from .lint import Conflict
@@ -45,26 +52,69 @@ class Patch:
         }
 
 
+@dataclass
+class ApplyResult:
+    """写回结果。files/applied 分开数，是因为一个文件里可能有多处改动。"""
+
+    files: int = 0
+    applied: int = 0
+    skipped: list[str] = field(default_factory=list)
+
+
+@dataclass
+class _Source:
+    """一个源文件的原始字节形态，写回时要一模一样地还回去。"""
+
+    path: Path
+    text: str
+    encoding: str
+    bom: bytes
+
+
+def _read_source(path: Path) -> _Source:
+    """按 BOM / UTF-8 / GB18030 顺序解码，记住编码与 BOM 以便原样写回。
+
+    顺序不能反：GBK 文件用 utf-8 解会抛错（好），但有些 GBK 字节序列
+    恰好也是合法 UTF-8（坏），所以先试 utf-8 再试 gb18030 是正确方向。
+    """
+    data = path.read_bytes()
+    bom = b""
+    if data.startswith(b"\xef\xbb\xbf"):
+        bom = b"\xef\xbb\xbf"
+        data = data[len(bom):]
+    for enc in ("utf-8", "gb18030"):
+        try:
+            return _Source(path=path, text=data.decode(enc), encoding=enc, bom=bom)
+        except UnicodeDecodeError:
+            continue
+    # 两种都解不开：按 latin-1 逐字节往返，至少不会破坏原有字节
+    return _Source(path=path, text=data.decode("latin-1"), encoding="latin-1", bom=bom)
+
+
 def _style_value(old_value: str, new_pin: str) -> str:
     """按原来的写法套新编号，别把人的风格改掉。"""
     v = old_value.strip()
-    m = re.match(r"^GPIO_NUM_(\d{1,2})$", v)
+    m = re.match(r"^GPIO_NUM_(\d{1,3})$", v)
     if m:
         return f"GPIO_NUM_{new_pin}"
-    m = re.match(r"^\(\s*gpio_num_t\s*\)\s*(\d{1,2})$", v)
+    m = re.match(r"^GPIO(\d{1,3})$", v)
+    if m:
+        return f"GPIO{new_pin}"
+    m = re.match(r"^\(\s*gpio_num_t\s*\)\s*(\d{1,3})$", v)
     if m:
         return f"(gpio_num_t){new_pin}"
     if re.match(r'^"[^"]*"$', v):
         return f'"{new_pin}"'
-    if re.match(r"^\d{1,2}[uUlL]*$", v):
-        suffix = v[len(re.match(r"^(\d{1,2})", v).group(1)):]
-        return f"{new_pin}{suffix}"
+    m = re.match(r"^(\d{1,3})([uUlL]*)$", v)
+    if m:
+        return f"{new_pin}{m.group(2)}"
     return new_pin
 
 
 def plan(conflicts: list[Conflict]) -> list[Patch]:
-    """不会读写磁盘，只算出要改哪几行。"""
+    """不会写磁盘，只算出要改哪几行。"""
     patches: list[Patch] = []
+    cache: dict[str, list[str]] = {}
     for c in conflicts:
         if c.code not in _AUTO_CODES:
             continue
@@ -72,10 +122,13 @@ def plan(conflicts: list[Conflict]) -> list[Patch]:
             continue
         new_pin = c.schematic_pin.rsplit(".", 1)[1]
         path = Path(c.file)
-        try:
-            lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-        except OSError:
-            continue
+        key = str(path)
+        if key not in cache:
+            try:
+                cache[key] = _read_source(path).text.splitlines()
+            except OSError:
+                cache[key] = []
+        lines = cache[key]
         if not (1 <= c.line <= len(lines)):
             continue
         line_text = lines[c.line - 1]
@@ -88,7 +141,7 @@ def plan(conflicts: list[Conflict]) -> list[Patch]:
             continue
         patches.append(
             Patch(
-                file=str(path),
+                file=key,
                 line=c.line,
                 macro=c.macro,
                 old_text=line_text,
@@ -99,19 +152,49 @@ def plan(conflicts: list[Conflict]) -> list[Patch]:
     return patches
 
 
-def apply(patches: list[Patch]) -> int:
-    """按文件分组、按行号倒序改，改完的文件数作为返回值。"""
+def apply(patches: list[Patch]) -> ApplyResult:
+    """按文件分组、按行号倒序改。只替换目标行，其余字节原样保留。"""
+    result = ApplyResult()
     by_file: dict[str, list[Patch]] = {}
     for p in patches:
         by_file.setdefault(p.file, []).append(p)
+
     for path, items in by_file.items():
         f = Path(path)
-        lines = f.read_text(encoding="utf-8", errors="replace").splitlines(keepends=True)
+        try:
+            src = _read_source(f)
+        except OSError as exc:
+            result.skipped.append(f"{path}：读不到（{exc}）")
+            continue
+
+        lines = src.text.splitlines(keepends=True)
+        touched = 0
         for p in sorted(items, key=lambda x: x.line, reverse=True):
-            ending = "\n" if lines[p.line - 1].endswith("\n") else ""
-            lines[p.line - 1] = p.new_text.rstrip("\r\n") + ending
-        f.write_text("".join(lines), encoding="utf-8")
-    return len(by_file)
+            if not (1 <= p.line <= len(lines)):
+                result.skipped.append(f"{path}:{p.line} 行号超出文件范围")
+                continue
+            original = lines[p.line - 1]
+            body = original.rstrip("\r\n")
+            ending = original[len(body):]
+            # 行号漂了（前面插删过行）就跳过，不硬改
+            m = _DEFINE_LINE.match(body)
+            if not m or m.group(2) != p.macro:
+                result.skipped.append(f"{path}:{p.line} 已经不是 {p.macro} 的定义行")
+                continue
+            lines[p.line - 1] = p.new_text + ending
+            touched += 1
+
+        if not touched:
+            continue
+        new_text = "".join(lines)
+        try:
+            f.write_bytes(src.bom + new_text.encode(src.encoding))
+        except (OSError, UnicodeEncodeError) as exc:
+            result.skipped.append(f"{path}：写不进去（{exc}）")
+            continue
+        result.files += 1
+        result.applied += touched
+    return result
 
 
 def render_diff(patches: list[Patch]) -> str:

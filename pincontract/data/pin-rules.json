@@ -1,0 +1,110 @@
+{
+  "schemaVersion": 1,
+  "note": "引脚编号与方向规则。全部为显式规则，匹配不到就报 unresolved，不做猜测。family 用器件名归一化后匹配（ESP32-S3-WROOM-1-N8R8 同时命中 esp32s3 与 esp32s3-n8r8）；写宽家族 esp32 时遇到 ESP32-S3 等具体型号会让位，避免把初代 strap 规则套到 S3 上。",
+  "familyRules": [
+    {
+      "id": "espressif-io",
+      "match": {
+        "pinName": "^IO(\\d{1,2})$"
+      },
+      "gpio": "$1",
+      "evidence": "ESP32 系列器件库符号用 IO<n> 命名，n 即 GPIO 编号（乐鑫 ESP32-S3-WROOM-1 数据手册引脚表）"
+    },
+    {
+      "id": "espressif-gpio",
+      "match": {
+        "pinName": "^GPIO(\\d{1,2})$"
+      },
+      "gpio": "$1",
+      "evidence": "部分模组符号直接写 GPIO<n>"
+    },
+    {
+      "id": "stm32-pa-pk",
+      "match": {
+        "pinName": "^P([A-K])(\\d{1,2})$"
+      },
+      "gpio": "P$1$2",
+      "evidence": "ST/雅特力/国民技术等 Cortex-M 符号用 PA0..PK15 命名，端口字母+序号即固件端口号"
+    },
+    {
+      "id": "nrf-p",
+      "match": {
+        "pinName": "^P(\\d)\\.(\\d{2})$"
+      },
+      "gpio": "P$1.$2",
+      "evidence": "nRF 系列符号用 P<port>.<pin> 命名"
+    },
+    {
+      "id": "rp2040-gpio",
+      "match": {
+        "pinName": "^GPIO(\\d{1,2})$"
+      },
+      "gpio": "$1",
+      "evidence": "RP2040/RP2350 符号 GPIO<n>，n 即固件 GPIO 号"
+    }
+  ],
+  "reservedPins": [
+    {
+      "pattern": "^IO(0|2|5|12|15)$",
+      "family": "esp32",
+      "reason": "ESP32（初代）strap 脚，上电电平参与启动模式选择"
+    },
+    {
+      "pattern": "^IO(0|3|45|46)$",
+      "family": "esp32s3",
+      "reason": "ESP32-S3 strap 脚，上电电平参与启动模式选择"
+    },
+    {
+      "pattern": "^IO(19|20)$",
+      "family": "espressif",
+      "reason": "ESP32-S3 默认 USB D-/D+"
+    },
+    {
+      "pattern": "^IO(26|27|28|29|30|31|32)$",
+      "family": "esp32s3-n8r8",
+      "reason": "ESP32-S3 N8R8 模组内部接 SPI Flash/PSRAM，外部不可用"
+    },
+    {
+      "pattern": "^PA(13|14)$",
+      "family": "stm32",
+      "reason": "SWD 调试口默认复用"
+    },
+    {
+      "pattern": "^NRST$",
+      "family": "stm32",
+      "reason": "复位脚，不参与固件分配"
+    }
+  ],
+  "directionHints": [
+    {
+      "netPattern": "(?i)(^|_)(LED|LEDR|LEDG|LEDB|RGB|BACKLIGHT|BL)(_|$)",
+      "direction": "output",
+      "confidence": "hint",
+      "reason": "网络名指向指示/背光类负载"
+    },
+    {
+      "netPattern": "(?i)(^|_)(RELAY|MOTOR|BUZZER|BEEP|FAN|HEATER|SOLENOID)(_|$)",
+      "direction": "output",
+      "confidence": "hint",
+      "reason": "网络名指向执行器"
+    },
+    {
+      "netPattern": "(?i)(^|_)(KEY|BUTTON|BTN|SW|ENC_A|ENC_B|ENC_S|TACH|SENSE)(_|$)",
+      "direction": "input",
+      "confidence": "hint",
+      "reason": "网络名指向人机输入/反馈"
+    },
+    {
+      "netPattern": "(?i)(^|_)(SDA|SCL|MOSI|MISO|SCK|CS|SS|TX|RX|TXD|RXD)(_|$)",
+      "direction": "bidir",
+      "confidence": "hint",
+      "reason": "网络名指向双向/总线信号，方向由外设模式决定"
+    },
+    {
+      "netPattern": "(?i)(^|_)(ADC|AIN|VBAT_SENSE|CURRENT_SENSE)(_|$)",
+      "direction": "input",
+      "confidence": "hint",
+      "reason": "网络名指向模拟采样"
+    }
+  ]
+}

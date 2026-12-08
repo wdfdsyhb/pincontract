@@ -28,12 +28,24 @@ from .fix import apply as fix_apply
 from .fix import plan as fix_plan
 from .fix import render_diff as fix_render_diff
 from .lint import check as lint_check
+from .lint import scan_firmware
 from .pcbcheck import compare_pcb
-from .lint import parse_firmware
 from .schdiff import diff_snapshots
 from .model import IngestError
 
-DEFAULT_RULES = Path("fixtures/pin-rules.json")
+# 规则表默认位置：优先仓库里的 fixtures（开发时改了立刻生效），
+# 找不到就退回包内自带的副本——否则 pip 装完之后在任意目录运行都报"规则表不存在"。
+_PKG_ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_RULES = _PKG_ROOT / "fixtures" / "pin-rules.json"
+_BUILTIN_RULES = Path(__file__).resolve().parent / "data" / "pin-rules.json"
+
+
+def _resolve_rules(path: str | None) -> Path:
+    if path:
+        return Path(path)
+    if DEFAULT_RULES.exists():
+        return DEFAULT_RULES
+    return _BUILTIN_RULES
 
 
 def _display_path(p: Path) -> str:
@@ -45,14 +57,17 @@ def _display_path(p: Path) -> str:
 
 
 def _load_rules(path: str | None) -> RuleSet:
-    p = Path(path) if path else DEFAULT_RULES
+    p = _resolve_rules(path)
     if not p.exists():
-        raise SystemExit(f"规则表不存在：{p}（用 --rules 指定，或从仓库根目录运行）")
-    return RuleSet.load(p)
+        raise SystemExit(f"规则表不存在：{p}（用 --rules 指定一个 JSON 规则表）")
+    try:
+        return RuleSet.load(p)
+    except (ValueError, KeyError, TypeError) as exc:
+        raise SystemExit(f"规则表 {p} 解析失败：{exc}") from exc
 
 
 def _rules_sha(path: str | None) -> str:
-    p = Path(path) if path else DEFAULT_RULES
+    p = _resolve_rules(path)
     return rule_sha256(str(p)) if p.exists() else "-"
 
 
@@ -102,6 +117,12 @@ def _print_controllers(snap) -> int:
 
 
 def cmd_gen(args: argparse.Namespace) -> int:
+    # --hal 是 STM32 HAL 片段，--family 还是默认的 esp32 时静默忽略过（评审踩过），
+    # 用户以为写出了 HAL 文件，其实什么也没有。直接说清楚。
+    if args.hal and args.family != "stm32":
+        print("--hal 只在 --family stm32 时生效；当前 --family 是 {}".format(args.family),
+              file=sys.stderr)
+        return 1
     if getattr(args, "list_controllers", False):
         try:
             snap = load_snapshot(args.snapshot, project=args.project or _default_project(args.snapshot),
@@ -127,7 +148,7 @@ def cmd_gen(args: argparse.Namespace) -> int:
         prefix=args.prefix,
         rules_sha=_rules_sha(rules_path),
         filename=Path(args.out).name if args.out else "board_pins.h",
-        rules_path=_display_path(Path(rules_path) if rules_path else DEFAULT_RULES),
+        rules_path=_display_path(_resolve_rules(rules_path)),
     )
     if args.out:
         Path(args.out).parent.mkdir(parents=True, exist_ok=True)
@@ -145,7 +166,8 @@ def cmd_gen(args: argparse.Namespace) -> int:
     if args.pio:
         Path(args.pio).parent.mkdir(parents=True, exist_ok=True)
         Path(args.pio).write_text(
-            render_platformio(contract, board=args.pio_board, env=args.pio_env), encoding="utf-8"
+            render_platformio(contract, board=args.pio_board, env=args.pio_env, prefix=args.prefix),
+            encoding="utf-8",
         )
         print(f"已写出 {args.pio}")
 
@@ -167,9 +189,17 @@ def cmd_gen(args: argparse.Namespace) -> int:
     return 2 if s["errors"] else 0
 
 
-def exit_code_for(conflicts) -> int:
-    """0 = 无 error，2 = 有 error。warn/info 不影响退出码，避免把 CI 卡在提示上。"""
-    return 2 if any(c.severity == "error" for c in conflicts) else 0
+def exit_code_for(conflicts, *, strict: bool = False) -> int:
+    """0 = 无 error，2 = 有 error。
+
+    默认 warn/info 不影响退出码，避免把 CI 卡在提示上；--strict 时 warn 也当失败，
+    适合"新板必须零告警"的场合。
+    """
+    if any(c.severity == "error" for c in conflicts):
+        return 2
+    if strict and any(c.severity == "warn" for c in conflicts):
+        return 2
+    return 0
 
 
 def cmd_check(args: argparse.Namespace) -> int:
@@ -190,19 +220,48 @@ def cmd_check(args: argparse.Namespace) -> int:
 
     controllers = [d.strip() for d in (args.controller or "").split(",") if d.strip()] or None
     contract = build_contract(snap, rules, controller_designators=controllers)
-    firmware = parse_firmware([args.firmware])
-    conflicts = lint_check(contract, firmware)
+
+    # 先扫固件。扫不动就当场失败——路径写错、空文件、二进制文件都曾静默 exit 0，
+    # CI 里看着全绿其实一个宏都没校验，这是这套工具最危险的失败方式。
+    if not args.firmware:
+        print("check 需要 --firmware（固件源码目录或文件）", file=sys.stderr)
+        return 1
+    scan = scan_firmware([args.firmware])
+    strict = bool(getattr(args, "strict", False))
+    if not scan.ok and (scan.problems or strict):
+        payload = {
+            "schemaVersion": 1,
+            "firmwareFiles": args.firmware,
+            "macrosScanned": 0,
+            "pcbChecked": snap.pcb_available,
+            "problems": [p.to_dict() for p in scan.problems],
+            "notes": scan.notes,
+            "conflicts": [],
+            "summary": {"macros": 0, "errors": 0, "warnings": 0, "info": 0},
+        }
+        if args.json:
+            _dump_json(payload, args.json)
+        print(f"固件没扫成功，未做校验（{len(scan.problems)} 个问题）：", file=sys.stderr)
+        for p in scan.problems:
+            print(f"  [{p.code}] {p.path}：{p.reason}", file=sys.stderr)
+        for note in scan.notes:
+            print(f"  注意 {note}", file=sys.stderr)
+        return 1
+
+    conflicts = lint_check(contract, scan.pins, prefix=args.prefix, strict=strict)
     # 第三层：快照带 PCB 实测网络（capture --with-pcb 生成）时，加一跳图↔板对账。
     conflicts = conflicts + compare_pcb(snap)
 
     payload = {
         "schemaVersion": 1,
         "firmwareFiles": args.firmware,
-        "macrosScanned": len(firmware),
+        "macrosScanned": len(scan.pins),
         "pcbChecked": snap.pcb_available,
+        "problems": [p.to_dict() for p in scan.problems],
+        "notes": scan.notes,
         "conflicts": [c.to_dict() for c in conflicts],
         "summary": {
-            "macros": len(firmware),
+            "macros": len(scan.pins),
             "errors": sum(1 for c in conflicts if c.severity == "error"),
             "warnings": sum(1 for c in conflicts if c.severity == "warn"),
             "info": sum(1 for c in conflicts if c.severity == "info"),
@@ -212,17 +271,24 @@ def cmd_check(args: argparse.Namespace) -> int:
     if args.json:
         _dump_json(payload, args.json)
     else:
-        print(f"扫了 {len(firmware)} 个引脚宏，发现 {len(conflicts)} 条差异")
+        print(f"扫了 {len(scan.pins)} 个引脚宏，发现 {len(conflicts)} 条差异")
         for c in conflicts:
             loc = f"{Path(c.file).name}:{c.line}" if c.file else "-"
             print(f"  [{c.severity.upper():5}] {c.code:26} {loc:24} {c.message}")
             if c.fix:
                 print(f"          -> {c.fix}")
+    for note in scan.notes:
+        print(f"  注意 {note}", file=sys.stderr)
     if args.markdown:
         _write_conflict_markdown(payload, args.markdown)
         print(f"已写出 {args.markdown}")
 
-    return exit_code_for(conflicts)
+    # 一个宏都没扫到 → 失败。空文件/二进制文件已经在上面的 problems 里挡掉，
+    # 这里兜住"路径有效但里面没有 #define"这种半残状态。
+    if not scan.pins:
+        print("没扫到任何引脚宏，这次校验没有意义（检查路径是否指对了源码目录）", file=sys.stderr)
+        return 1
+    return exit_code_for(conflicts, strict=strict)
 
 
 def cmd_fix(args: argparse.Namespace) -> int:
@@ -243,8 +309,19 @@ def cmd_fix(args: argparse.Namespace) -> int:
 
     controllers = [d.strip() for d in (args.controller or "").split(",") if d.strip()] or None
     contract = build_contract(snap, rules, controller_designators=controllers)
-    firmware = parse_firmware([args.firmware])
-    conflicts = lint_check(contract, firmware)
+
+    if not args.firmware:
+        print("fix 需要 --firmware（固件源码目录或文件）", file=sys.stderr)
+        return 1
+    scan = scan_firmware([args.firmware])
+    if scan.problems:
+        print(f"固件没扫成功，未做修复（{len(scan.problems)} 个问题）：", file=sys.stderr)
+        for p in scan.problems:
+            print(f"  [{p.code}] {p.path}：{p.reason}", file=sys.stderr)
+        return 1
+
+    conflicts = lint_check(contract, scan.pins, prefix=args.prefix,
+                           strict=bool(getattr(args, "strict", False)))
     patches = fix_plan(conflicts)
 
     if not patches:
@@ -253,12 +330,23 @@ def cmd_fix(args: argparse.Namespace) -> int:
 
     print(fix_render_diff(patches))
     if not args.apply:
+        # dry-run 用 3 而不是 0：CI 里"有东西待改"和"干净"必须能分开，
+        # 原来两者都返回 0，等于把待办静默吞掉。
         print(f"\n共 {len(patches)} 处待改。加 --apply 才会写回文件。")
-        return 0
+        return 3
 
-    n = fix_apply(patches)
-    print(f"\n已改写 {n} 个文件（{len(patches)} 处）")
-    return 0
+    result = fix_apply(patches)
+    print(f"\n已改写 {result.files} 个文件（{result.applied} 处）")
+    for skipped in result.skipped:
+        print(f"  跳过 {skipped}", file=sys.stderr)
+
+    # 改完复验：写回成功不代表差异消失（比如同一只脚还有别的错）。
+    rescan = scan_firmware([args.firmware])
+    after = lint_check(contract, rescan.pins, prefix=args.prefix,
+                       strict=bool(getattr(args, "strict", False)))
+    remaining = sum(1 for c in after if c.severity == "error")
+    print(f"复验：剩余 {remaining} 条 error")
+    return 0 if remaining == 0 else 2
 
 
 def _write_conflict_markdown(payload: dict, path: str) -> None:
@@ -282,64 +370,28 @@ def _write_conflict_markdown(payload: dict, path: str) -> None:
 
 
 def cmd_render(args: argparse.Namespace) -> int:
-    doc = json.loads(Path(args.contract).read_text(encoding="utf-8"))
-    from .contract import (
-        Contract,
-        Controller,
-        ControllerPin,
-        Issue,
-        Signal,
-        SignalEndpoint,
-    )
+    from .contract import Contract
 
-    contract = Contract(
-        schema_version=doc.get("schemaVersion", 1),
-        generated_at=doc.get("generatedAt", "-"),
-        source=doc.get("source", {}),
-        controllers=[
-            Controller(
-                designator=c["designator"],
-                name=c.get("name", ""),
-                footprint=c.get("footprint", ""),
-                supplier_id=c.get("supplierId", ""),
-                pins=[
-                    ControllerPin(
-                        number=p["number"],
-                        name=p.get("name", ""),
-                        net=p.get("net"),
-                        role=p.get("role", "unknown"),
-                        role_reason=p.get("roleReason", ""),
-                        firmware_pin=p.get("firmwarePin"),
-                        firmware_rule=p.get("firmwareRule", ""),
-                        reserved_reason=p.get("reservedReason"),
-                        assignable=bool(p.get("assignable")),
-                    )
-                    for p in c.get("pins", [])
-                ],
-            )
-            for c in doc.get("controllers", [])
-        ],
-        signals=[
-            Signal(
-                net=s["net"],
-                endpoints=[SignalEndpoint(**e) for e in s.get("endpoints", [])],
-                controllers=[(c["designator"], c["pin"], c.get("firmwarePin")) for c in s.get("controllers", [])],
-                direction=s.get("direction", "unknown"),
-                direction_confidence=s.get("directionConfidence", "none"),
-                direction_reason=s.get("directionReason", ""),
-            )
-            for s in doc.get("signals", [])
-        ],
-        issues=[Issue(**i) for i in doc.get("issues", [])],
-        unresolved=list(doc.get("unresolved", [])),
-    )
+    try:
+        doc = json.loads(Path(args.contract).read_text(encoding="utf-8"))
+    except OSError as exc:
+        print(f"读不到契约文件 {args.contract}：{exc}", file=sys.stderr)
+        return 1
+    except json.JSONDecodeError as exc:
+        print(f"契约文件不是合法 JSON（{args.contract}）：{exc}", file=sys.stderr)
+        return 1
+    try:
+        contract = Contract.from_dict(doc)
+    except (KeyError, TypeError, ValueError) as exc:
+        print(f"契约文件结构不对（{args.contract}）：缺字段或类型不符 —— {exc}", file=sys.stderr)
+        return 1
 
     if args.format == "md":
         text = render_markdown(contract)
     elif args.format == "c":
         text = render_header(contract, prefix=args.prefix, rules_sha="-", filename="board_pins.h")
     else:
-        text = render_platformio(contract, board=args.pio_board, env=args.pio_env)
+        text = render_platformio(contract, board=args.pio_board, env=args.pio_env, prefix=args.prefix)
     if args.out:
         Path(args.out).parent.mkdir(parents=True, exist_ok=True)
         Path(args.out).write_text(text, encoding="utf-8")
@@ -458,14 +510,19 @@ def build_parser() -> argparse.ArgumentParser:
 
     c = sub.add_parser("check", help="用固件里的宏反查原理图，报漂移")
     common(c)
-    c.add_argument("--firmware", required=True, help="固件源码目录或单个 .h/.c 文件")
+    c.add_argument("--firmware", help="固件源码目录或单个 .h/.c 文件（--list-controllers 时可省）")
+    c.add_argument("--prefix", default="BOARD_", help="生成头文件时用的宏前缀，默认 BOARD_")
+    c.add_argument("--strict", action="store_true",
+                   help="warn 也算失败，且把契约里的 warn（如悬空网络）一并报出")
     c.add_argument("--json", help="差异报告 JSON 输出路径")
     c.add_argument("--markdown", help="差异报告 Markdown 输出路径")
     c.set_defaults(func=cmd_check)
 
     x = sub.add_parser("fix", help="把引脚号写错的宏就地改对（默认只打印 diff）")
     common(x)
-    x.add_argument("--firmware", required=True, help="固件源码目录或单个 .h/.c 文件")
+    x.add_argument("--firmware", help="固件源码目录或单个 .h/.c 文件（--list-controllers 时可省）")
+    x.add_argument("--prefix", default="BOARD_", help="生成头文件时用的宏前缀，默认 BOARD_")
+    x.add_argument("--strict", action="store_true", help="warn 也算失败")
     x.add_argument("--apply", action="store_true", help="真的写回文件；不加只打印 diff")
     x.set_defaults(func=cmd_fix)
 

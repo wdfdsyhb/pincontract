@@ -25,6 +25,9 @@ def compare_pcb(snapshot: Snapshot) -> list[Conflict]:
 
     conflicts: list[Conflict] = []
 
+    def _owners(keys) -> set[str]:
+        return {k.split(".", 1)[0] for k in keys if "." in k}
+
     for name, members in sch.items():
         board = pcb.get(name)
         if board is None:
@@ -44,24 +47,45 @@ def compare_pcb(snapshot: Snapshot) -> list[Conflict]:
             continue
         only_sch = sorted(members - board)
         only_pcb = sorted(board - members)
-        if only_sch or only_pcb:
-            parts = []
-            if only_sch:
-                parts.append("板上缺 {}".format(", ".join(only_sch)))
-            if only_pcb:
-                parts.append("板上多 {}".format(", ".join(only_pcb)))
+        if not (only_sch or only_pcb):
+            continue
+
+        # 焊盘号不等于原理图脚号是常事：连接器、多焊盘功率器件、自定义封装
+        # 都可能用 A1/K2/MP 这类编号。此时按 designator.pin 严格比会报一堆假差异。
+        # 先退一步按位号集合比：位号对得上就只提示「编号口径不同」，不算错误。
+        if _owners(members) == _owners(board):
             conflicts.append(Conflict(
-                code="PCB_NET_MEMBER_MISMATCH",
-                severity="error",
+                code="PCB_PAD_NUMBER_DIFFERS",
+                severity="info",
                 macro=name,
                 firmware_pin=None,
                 schematic_pin=", ".join(sorted(members)),
                 net=name,
-                message="网络 {} 的连接图板不一致：{}".format(name, "；".join(parts)),
-                fix="先在 EDA 里跑 pcb import-changes 同步网表；若板侧已对，核对这根线的走线/过孔",
+                message="网络 {} 两端位号一致，但焊盘号与原理图脚号不同（图：{}｜板：{}）".format(
+                    name, ", ".join(only_sch) or "无", ", ".join(only_pcb) or "无"),
+                fix="封装用自定义焊盘编号时属正常；若要逐脚对账，在封装里把焊盘号对齐原理图脚号",
                 file="",
                 line=0,
             ))
+            continue
+
+        parts = []
+        if only_sch:
+            parts.append("板上缺 {}".format(", ".join(only_sch)))
+        if only_pcb:
+            parts.append("板上多 {}".format(", ".join(only_pcb)))
+        conflicts.append(Conflict(
+            code="PCB_NET_MEMBER_MISMATCH",
+            severity="error",
+            macro=name,
+            firmware_pin=None,
+            schematic_pin=", ".join(sorted(members)),
+            net=name,
+            message="网络 {} 的连接图板不一致：{}".format(name, "；".join(parts)),
+            fix="先在 EDA 里跑 pcb import-changes 同步网表；若板侧已对，核对这根线的走线/过孔",
+            file="",
+            line=0,
+        ))
 
     for name, board in pcb.items():
         if name not in sch:

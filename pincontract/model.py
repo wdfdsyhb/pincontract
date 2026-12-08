@@ -86,6 +86,9 @@ class Snapshot:
     pcb_available: bool = False
     pcb_nets: list[Net] = field(default_factory=list)
     raw: dict[str, Any] = field(default_factory=dict)
+    # 采集时被丢掉的条目。不能静默丢：位号缺失/脚号缺失意味着这块数据没法进契约，
+    # 必须让上层能报出来，否则用户以为「全都对过了」。
+    dropped: list[dict[str, Any]] = field(default_factory=list)
 
     def component(self, designator: str) -> Component | None:
         for c in self.components:

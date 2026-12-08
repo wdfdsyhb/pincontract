@@ -9,39 +9,51 @@
 - 宏名对不上网络时不能一律放过：把 EN/chip_pu 当普通 IO 用是最常见的翻车点，
   只要宏指向的那只脚在原理图里是锁定角色，就报出来。
 - 固定功能脚（EN/BOOT/USB）本来就不会有固件宏，别报"信号缺失"当噪声。
+
+解析层要能吃下真实工程里的写法（评审实测漏报过这些）：
+- 行注释 // 与块注释 /* */（跨行）
+- GPIO4、GPIO_NUM_4、(gpio_num_t)4、4u
+- nRF 的 P1.02、STM32 的 PA5、三位数脚号（BGA 封装焊盘号能到三位）
+- 值写成字符串 "PA5" / "IO4"
+解析不出来的行不猜，只记一条 note，让用户知道"这行没算进去"。
 """
 
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable
 
 from .contract import Contract
 
-_DEFINE_RE = re.compile(r"^\s*#\s*define\s+([A-Za-z_]\w*)\s+(.+?)\s*(?:/\*.*)?$")
+DEFAULT_PREFIX = "BOARD_"
 
-# 能从中提取"引脚号"的写法，按典型程度排列。
-_PIN_VALUE_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
-    ("gpio_num", re.compile(r"^GPIO_NUM_(\d{1,2})$")),
-    ("gpio_num", re.compile(r"^\(?\s*gpio_num_t\s*\)?\s*(\d{1,2})$")),
-    ("plain_int", re.compile(r"^(\d{1,2})[uUlL]*$")),
-    ("string", re.compile(r'^"([A-Za-z]{1,2}\d{1,2})"$')),
-]
+_DEFINE_RE = re.compile(r"^\s*#\s*define\s+([A-Za-z_]\w*)\s+(.+?)\s*$")
 
 # 这些词开头的宏是配置而非引脚，跳过以免噪声
 _SKIP_PREFIX = re.compile(
     r"^(?:_|CONFIG_|ESP_|ARDUINO|LOG_|TAG|DEBUG|VERSION|BUILD|HAS_|ENABLE_|USE_"
-    r"|SIZE_|LEN_|MAX_|MIN_|TIMEOUT|DELAY|BAUD|FREQ|CLOCK|STACK|PRIORITY|QUEUE|BUF|APP_LOG)",
+    r"|SIZE_|LEN_|MAX_|MIN_|TIMEOUT|DELAY|BAUD|FREQ|CLOCK|STACK|PRIORITY|QUEUE|BUF|APP_LOG"
+    r"|PIN_COUNT|PART$)",
 )
 
 # 别名判定：宏名里带这些后缀说明同一只脚的第二种写法
 _ALIAS_SUFFIX = re.compile(r"(_GPIO|_PIN|_NUM|_IO|_ID|_NO)$")
 
-# 网络名声明：`#define BOARD_U1_LED_CTRL_NET "LED_CTRL"`。值是字符串，
-# 但它是"这只脚接哪个网络"的说明，不是引脚号。gen 自己就会生成这类宏。
+# 网络名声明：宏值是字符串，但它是"这只脚接哪个网络"的说明，不是引脚号。
 _NET_DECL_SUFFIX = re.compile(r"_NET$")
+
+# ---- 引脚值归一化：顺序即优先级 ----
+_GPIO_CAST = re.compile(r"^\(+\s*(?:gpio_num_t|uint(?:8|16|32)_t|int)\s*\)+\s*(.+)$")
+_GPIO_NUM_MACRO = re.compile(r"^GPIO_NUM_(\d{1,3})$")
+_GPIO_SHORT = re.compile(r"^GPIO(\d{1,3})$")
+_PORT_NAME = re.compile(r"^P([A-K])(\d{1,2})$")
+_NRF_NAME = re.compile(r"^P(\d)\.(\d{1,2})$")
+_IO_NAME = re.compile(r"^IO(\d{1,3})$")
+_STRING_LIT = re.compile(r'^"([^"]*)"$')
+_PLAIN_INT = re.compile(r"^(\d{1,3})(?:[uUlL]{0,3})$")
+_HEX_INT = re.compile(r"^0[xX]([0-9a-fA-F]{1,4})(?:[uUlL]{0,3})$")
 
 
 @dataclass
@@ -61,6 +73,42 @@ class FirmwarePin:
             "line": self.line,
             "file": self.file,
             "style": self.style,
+        }
+
+
+@dataclass
+class ScanProblem:
+    """扫固件时遇到的问题：路径不存在、空文件、二进制、编码可疑。
+
+    这些必须能被 CLI 看到并让退出码非 0——CI 里写错路径却报绿，
+    是这套工具最危险的失败方式（看着跑过了，其实什么都没校验）。
+    """
+
+    path: str
+    code: str
+    reason: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"path": self.path, "code": self.code, "reason": self.reason}
+
+
+@dataclass
+class FirmwareScan:
+    pins: list[FirmwarePin] = field(default_factory=list)
+    files: list[str] = field(default_factory=list)
+    problems: list[ScanProblem] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
+
+    @property
+    def ok(self) -> bool:
+        return not self.problems and bool(self.files)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "files": self.files,
+            "problems": [p.to_dict() for p in self.problems],
+            "notes": self.notes,
+            "macros": len(self.pins),
         }
 
 
@@ -92,75 +140,283 @@ class Conflict:
         }
 
 
-def _extract_pin(value: str) -> tuple[str, str] | None:
-    v = value.strip().rstrip(",;")
-    # 先剥掉 (gpio_num_t) 这类强转
-    cast = re.match(r"^\(?\s*gpio_num_t\s*\)?\s*(.+)$", v)
-    if cast and cast.group(1) != v:
-        v = cast.group(1).strip()
-    for style, pat in _PIN_VALUE_PATTERNS:
-        m = pat.match(v)
-        if m:
-            return m.group(1), style
+# ---------------------------------------------------------------- 解析
+
+
+def strip_comments(line: str, in_block: bool) -> tuple[str, bool]:
+    """剥掉 C 注释，保留字符串里的 // 与 /*（"http://x" 不能被截断）。
+
+    返回 (净文本, 行末是否仍在块注释里)。块注释跨行，所以状态要带出去。
+    """
+    out: list[str] = []
+    i = 0
+    n = len(line)
+    quote = ""
+    while i < n:
+        ch = line[i]
+        if in_block:
+            if ch == "*" and i + 1 < n and line[i + 1] == "/":
+                in_block = False
+                i += 2
+                continue
+            i += 1
+            continue
+        if quote:
+            out.append(ch)
+            if ch == "\\" and i + 1 < n:
+                out.append(line[i + 1])
+                i += 2
+                continue
+            if ch == quote:
+                quote = ""
+            i += 1
+            continue
+        if ch in ('"', "'"):
+            quote = ch
+            out.append(ch)
+            i += 1
+            continue
+        if ch == "/" and i + 1 < n:
+            nxt = line[i + 1]
+            if nxt == "/":
+                break
+            if nxt == "*":
+                in_block = True
+                i += 2
+                continue
+        out.append(ch)
+        i += 1
+    return "".join(out), in_block
+
+
+def _balanced(text: str) -> bool:
+    """括号是否首尾配对（用于安全地剥一层外层括号）。"""
+    depth = 0
+    for i, ch in enumerate(text):
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth == 0 and i != len(text) - 1:
+                return False
+    return depth == 0
+
+
+def normalize_pin_value(value: str) -> tuple[str, str] | None:
+    """把固件里的引脚写法归一成引脚号，返回 (引脚号, 写法名)。
+
+    认不出来就返回 None——不猜。三位数脚号与 nRF 的 P1.02 都要能过。
+    """
+    v = value.strip().rstrip(",;").strip()
+    if not v:
+        return None
+
+    # 值本身可能是字符串字面量，剥掉引号再当一次表达式看
+    lit = _STRING_LIT.match(v)
+    if lit:
+        inner = lit.group(1).strip()
+        got = normalize_pin_value(inner) if inner else None
+        return (got[0], "string") if got else None
+
+    # 反复剥强转与外层括号：((gpio_num_t)4)、((4)) 都要能过
+    for _ in range(6):
+        if v.startswith("(") and v.endswith(")") and _balanced(v):
+            v = v[1:-1].strip()
+            continue
+        m = _GPIO_CAST.match(v)
+        if not m:
+            break
+        v = m.group(1).strip()
+
+    m = _GPIO_NUM_MACRO.match(v)
+    if m:
+        return m.group(1), "gpio_num"
+    m = _GPIO_SHORT.match(v)
+    if m:
+        return m.group(1), "gpio_short"
+    m = _PLAIN_INT.match(v)
+    if m:
+        return m.group(1), "plain_int"
+    m = _HEX_INT.match(v)
+    if m:
+        return str(int(m.group(1), 16)), "hex_int"
+    m = _PORT_NAME.match(v)
+    if m:
+        return v.upper(), "port_name"
+    m = _NRF_NAME.match(v)
+    if m:
+        return v.upper(), "nrf_port"
+    m = _IO_NAME.match(v)
+    if m:
+        return m.group(1), "io_name"
     return None
 
 
-def parse_firmware(paths: list[str | Path]) -> list[FirmwarePin]:
-    out: list[FirmwarePin] = []
+def _decode(data: bytes) -> tuple[str | None, str]:
+    """按 BOM / UTF-8 / GBK 顺序解码；都失败返回 (None, 原因)。"""
+    if data.startswith(b"\xef\xbb\xbf"):
+        try:
+            return data.decode("utf-8-sig"), "utf-8-sig"
+        except UnicodeDecodeError:
+            pass
+    for enc in ("utf-8", "gb18030"):
+        try:
+            return data.decode(enc), enc
+        except UnicodeDecodeError:
+            continue
+    return None, "无法按 utf-8 / gb18030 解码"
+
+
+def _iter_files(paths: Iterable[str | Path], scan: FirmwareScan) -> list[Path]:
+    out: list[Path] = []
     for p in paths:
         fp = Path(p)
+        if not fp.exists():
+            scan.problems.append(ScanProblem(str(fp), "FIRMWARE_PATH_MISSING", "固件路径不存在"))
+            continue
         if fp.is_dir():
-            files = sorted(
-                list(fp.rglob("*.h")) + list(fp.rglob("*.hpp")) + list(fp.rglob("*.c"))
+            found = sorted(
+                list(fp.rglob("*.h")) + list(fp.rglob("*.hpp")) + list(fp.rglob("*.c")) + list(fp.rglob("*.cpp"))
             )
-        else:
-            files = [fp]
-        for f in files:
-            try:
-                text = f.read_text(encoding="utf-8", errors="replace")
-            except OSError:
-                continue
-            for lineno, line in enumerate(text.splitlines(), start=1):
-                m = _DEFINE_RE.match(line)
-                if not m:
-                    continue
-                macro, value = m.group(1), m.group(2)
-                if _SKIP_PREFIX.match(macro):
-                    continue
-                # *_NET 是网络名声明。它的值形如 "IO0"/"PC13"，会被下面的
-                # string 模式当成引脚号——于是拿网络名去查引脚表，查不到就报
-                # "原理图上没有这个网络"。gen 生成的每个接线宏都带一条 _NET，
-                # 一跑 check 就是满屏假 ERROR。
-                if _NET_DECL_SUFFIX.search(macro):
-                    continue
-                got = _extract_pin(value)
-                if not got:
-                    continue
-                pin, style = got
-                out.append(
-                    FirmwarePin(
-                        macro=macro,
-                        raw_value=value.strip(),
-                        pin=pin,
-                        line=lineno,
-                        file=str(f),
-                        style=style,
-                    )
+            if not found:
+                scan.problems.append(
+                    ScanProblem(str(fp), "FIRMWARE_NO_SOURCE", "目录里没有 .h/.hpp/.c/.cpp 文件")
                 )
+            out.extend(found)
+        else:
+            out.append(fp)
     return out
+
+
+def scan_firmware(paths: Iterable[str | Path]) -> FirmwareScan:
+    """扫固件源码，返回引脚宏与全部诊断信息。"""
+    scan = FirmwareScan()
+    for f in _iter_files(paths, scan):
+        try:
+            data = f.read_bytes()
+        except OSError as exc:
+            scan.problems.append(ScanProblem(str(f), "FIRMWARE_UNREADABLE", f"读不到：{exc}"))
+            continue
+        if not data.strip():
+            scan.problems.append(ScanProblem(str(f), "FIRMWARE_EMPTY", "文件是空的"))
+            continue
+        if b"\x00" in data:
+            scan.problems.append(
+                ScanProblem(str(f), "FIRMWARE_BINARY", "看起来是二进制文件（含 NUL 字节）")
+            )
+            continue
+        text, enc = _decode(data)
+        if text is None:
+            scan.problems.append(ScanProblem(str(f), "FIRMWARE_ENCODING", enc))
+            continue
+        scan.files.append(str(f))
+        _scan_text(text, str(f), scan)
+    return scan
+
+
+def _scan_text(text: str, filename: str, scan: FirmwareScan) -> None:
+    in_block = False
+    for lineno, raw_line in enumerate(text.splitlines(), start=1):
+        line, in_block = strip_comments(raw_line, in_block)
+        if not line.strip():
+            continue
+        m = _DEFINE_RE.match(line)
+        if not m:
+            continue
+        macro, value = m.group(1), m.group(2).strip()
+        if _SKIP_PREFIX.match(macro):
+            continue
+        # *_NET 是网络名声明。它的值形如 "IO0"/"PC13"，会被当成引脚号——
+        # 于是拿网络名去查引脚表，查不到就报"原理图上没有这个网络"。
+        if _NET_DECL_SUFFIX.search(macro):
+            continue
+        got = normalize_pin_value(value)
+        if not got:
+            if value.startswith(("\"", "'")) or value[:1].isdigit() or value.upper().startswith(("P", "GPIO", "IO")):
+                scan.notes.append(f"{filename}:{lineno} {macro} = {value} 认不出引脚号，已跳过")
+            continue
+        pin, style = got
+        scan.pins.append(
+            FirmwarePin(
+                macro=macro,
+                raw_value=value,
+                pin=pin,
+                line=lineno,
+                file=filename,
+                style=style,
+            )
+        )
+
+
+def parse_firmware(paths: Iterable[str | Path]) -> list[FirmwarePin]:
+    """兼容旧签名：只要引脚宏，诊断信息丢弃。需要诊断请用 scan_firmware。"""
+    return scan_firmware(paths).pins
+
+
+# ---------------------------------------------------------------- 校验
 
 
 def _norm(v: str) -> str:
     return v.strip().upper()
 
 
-def check(contract: Contract, firmware_pins: list[FirmwarePin]) -> list[Conflict]:
+def _desig_of(macro: str, desigs: list[str], prefix: str) -> str | None:
+    """宏名里显式带了位号（BOARD_U1_xxx）就返回它，用于多主控时定位归属。"""
+    body = macro[len(prefix):] if prefix and macro.startswith(prefix) else macro
+    for d in sorted(desigs, key=len, reverse=True):
+        if body.startswith(d + "_"):
+            return d
+    return None
+
+
+def contract_issue_conflicts(contract: Contract, *, include_warnings: bool = False) -> list[Conflict]:
+    """把契约生成阶段的 error 搬进 check 结果。
+
+    gen 报 NO_CONTROLLER 时 check 依然全绿，是评审实测到的最严重失真：
+    工具自己都说"没有主控"，check 却说"没问题"。
+
+    默认只搬 error。契约里的 warn（如 DANGLING_SIGNAL：网络只接了主控脚）
+    是原理图本身的隐患，不是"固件与原理图对不上"，默认搬进来会让一个
+    正常工程因为一根没接外设的线永远报黄。要全量看用 --strict。
+    """
+    out: list[Conflict] = []
+    wanted = ("error", "warn") if include_warnings else ("error",)
+    for issue in contract.issues:
+        if issue.severity not in wanted:
+            continue
+        out.append(
+            Conflict(
+                code="CONTRACT_" + issue.code,
+                severity=issue.severity,
+                macro="",
+                firmware_pin=None,
+                schematic_pin=issue.subject if issue.subject != "-" else None,
+                net=None,
+                message=issue.message,
+                fix=issue.fix,
+                file="",
+                line=0,
+            )
+        )
+    return out
+
+
+def check(
+    contract: Contract,
+    firmware_pins: list[FirmwarePin],
+    *,
+    prefix: str = DEFAULT_PREFIX,
+    include_contract_issues: bool = True,
+    strict: bool = False,
+) -> list[Conflict]:
     doc = contract.to_dict()
     conflicts: list[Conflict] = []
+    if include_contract_issues:
+        conflicts.extend(contract_issue_conflicts(contract, include_warnings=strict))
 
     # 原理图侧索引
     sch_by_fw: dict[str, list[tuple[str, str, str | None, bool, str]]] = {}
-    sch_by_net: dict[str, tuple[str, str, str | None]] = {}
+    sch_by_net: dict[str, list[tuple[str, str, str | None]]] = {}
     locked_nets: set[str] = set()
     signal_nets: list[tuple[str, str, list[tuple[str, str]]]] = []
     for ctrl in doc["controllers"]:
@@ -169,14 +425,16 @@ def check(contract: Contract, firmware_pins: list[FirmwarePin]) -> list[Conflict
             if pin["firmwarePin"]:
                 sch_by_fw.setdefault(_norm(pin["firmwarePin"]), []).append(rec)
             if pin["net"]:
-                sch_by_net.setdefault(_norm(pin["net"]), (ctrl["designator"], pin["number"], pin["net"]))
+                sch_by_net.setdefault(_norm(pin["net"]), []).append(
+                    (ctrl["designator"], pin["number"], pin["net"])
+                )
     # 每条信号挂了几只主控脚：用于区分"单侧漂移"与"多主控共用"
     ctrl_count_of_net: dict[str, int] = {}
     for sig in doc["signals"]:
         ctrl_count_of_net[_norm(sig["net"])] = len(sig["controllers"])
 
     pin_lookup: dict[tuple[str, str], dict] = {}
-    # 焊盘号 -> (位号, 脚名, 固件编号)：用来识别"把模块焊盘号当 IO 号写进固件"这类错误
+    # 焊盘号 -> (位号, 脚名, 固件编号)：识别"把模块焊盘号当 IO 号写进固件"
     pad_index: dict[str, tuple[str, str, str]] = {}
     for ctrl in doc["controllers"]:
         for pin in ctrl["pins"]:
@@ -209,15 +467,15 @@ def check(contract: Contract, firmware_pins: list[FirmwarePin]) -> list[Conflict
             continue
         intents: dict[str, list[FirmwarePin]] = {}
         for u in users:
-            net = _macro_to_net(u.macro, doc)
+            net, _d = _macro_target(u.macro, doc, prefix)
             if net:
                 intents.setdefault(_norm(net), []).append(u)
         if len(intents) < 2:
             continue  # 全是对同一网络的别名写法，正常
         pairs = ", ".join(
-            "{}(→{})".format(u.macro, _macro_to_net(u.macro, doc) or "?")
+            "{}(→{})".format(u.macro, (_macro_target(u.macro, doc, prefix)[0]) or "?")
             for u in users
-            if _macro_to_net(u.macro, doc)
+            if _macro_target(u.macro, doc, prefix)[0]
         )
         for u in users:
             conflicts.append(
@@ -227,7 +485,7 @@ def check(contract: Contract, firmware_pins: list[FirmwarePin]) -> list[Conflict
                     macro=u.macro,
                     firmware_pin=u.pin,
                     schematic_pin=None,
-                    net=_macro_to_net(u.macro, doc),
+                    net=_macro_target(u.macro, doc, prefix)[0],
                     message="固件引脚 {} 被指向不同网络的多个宏占用：{}".format(u.pin, pairs),
                     fix="一只脚只能承载一个网络；删掉多余的宏或改成别的脚",
                     file=u.file,
@@ -237,14 +495,12 @@ def check(contract: Contract, firmware_pins: list[FirmwarePin]) -> list[Conflict
 
     # ---- 2) 逐宏核对 ----
     for fp in firmware_pins:
-        guess_net = _macro_to_net(fp.macro, doc)
+        guess_net, hint_desig = _macro_target(fp.macro, doc, prefix)
         sch_entries = sch_by_fw.get(_norm(fp.pin), [])
         entry = next((e for e in sch_entries if not _is_alias(fp)), sch_entries[0] if sch_entries else None)
 
-        # gen 生成的 _SPARE_ / _LOCKED_ 宏是"文档性"定义，不是接线声明：
-        # _LOCKED_ 一律跳过（它只说明这脚别驱动）；
-        # _SPARE_ 反过来查一次——脚要是已经接了信号，说明头文件过期了，这才是要报的。
-        gen_kind = _generated_macro_kind(fp.macro, doc)
+        # gen 生成的 _SPARE_ / _LOCKED_ 宏是"文档性"定义，不是接线声明
+        gen_kind = _generated_macro_kind(fp.macro, doc, prefix)
         if gen_kind in ("locked", "meta"):
             continue
         if gen_kind == "spare":
@@ -269,7 +525,13 @@ def check(contract: Contract, firmware_pins: list[FirmwarePin]) -> list[Conflict
             continue
 
         if guess_net:
-            rec = sch_by_net.get(_norm(guess_net))
+            recs = sch_by_net.get(_norm(guess_net), [])
+            # 宏名带位号时优先用该位号的那只脚；多主控共用同名网络时不能串控
+            rec = None
+            if hint_desig:
+                rec = next((r for r in recs if r[0] == hint_desig), None)
+            if rec is None:
+                rec = recs[0] if recs else None
             if rec:
                 d, num, net = rec
                 if ctrl_count_of_net.get(_norm(guess_net), 0) > 1:
@@ -366,9 +628,8 @@ def check(contract: Contract, firmware_pins: list[FirmwarePin]) -> list[Conflict
             )
             continue
 
-        # 宏名带着可识别的位号前缀（如 BOARD_U1_XXX），XXX 就应该是网络名；
-        # 全图找不到同名网络说明是笔误或图改过了，这比"脚号存在"更值得报。
-        stripped = _strip_prefix(fp.macro, doc)
+        # 宏名带着可识别的位号前缀（如 BOARD_U1_XXX），XXX 就应该是网络名
+        stripped = _strip_prefix(fp.macro, doc, prefix)
         if stripped is not None:
             conflicts.append(
                 Conflict(
@@ -421,7 +682,7 @@ def check(contract: Contract, firmware_pins: list[FirmwarePin]) -> list[Conflict
             )
 
     # ---- 3) 原理图有信号但固件没接 ----
-    covered = {_norm(_macro_to_net(fp.macro, doc) or "") for fp in firmware_pins}
+    covered = {_norm(_macro_target(fp.macro, doc, prefix)[0] or "") for fp in firmware_pins}
     for net, _direction, pins in signal_nets:
         key = _norm(net)
         if key in covered or key in locked_nets:
@@ -448,23 +709,24 @@ def _pin_name(pin_lookup: dict[tuple[str, str], dict], designator: str, number: 
     return pin["name"] if pin else "?"
 
 
-def _generated_macro_kind(macro: str, doc: dict[str, Any]) -> str | None:
+def _desig_tokens(doc: dict[str, Any]) -> list[str]:
+    return sorted(
+        (re.sub(r"[^0-9A-Za-z]+", "_", c["designator"]).strip("_").upper() for c in doc["controllers"]),
+        key=len,
+        reverse=True,
+    )
+
+
+def _generated_macro_kind(macro: str, doc: dict[str, Any], prefix: str = DEFAULT_PREFIX) -> str | None:
     """认出 gen 自己生成的"非接线"宏，返回 'spare' / 'locked' / 'meta'。
 
     gen 会输出三类不是接线声明的宏：
     - SPARE_<脚名>：空闲脚，值恰好是个数字，最容易被误当接线；
     - LOCKED_<脚名>：锁定脚，只是说明"别驱动"；
     - <位号>_PART / <位号>_PIN_COUNT：元信息，值也是数字（如 PIN_COUNT 31u）。
-    不识别它们，check 会把自家产物判成"指向不存在的网络"或"占用保留脚"——
-    工具自己打自己，用户第一次跑 check 就满屏假 ERROR。
     """
-    body = macro[len("BOARD_"):] if macro.startswith("BOARD_") else macro
-    desigs = sorted(
-        (re.sub(r"[^0-9A-Za-z]+", "_", c["designator"]).strip("_").upper() for c in doc["controllers"]),
-        key=len,
-        reverse=True,
-    )
-    for d in desigs:
+    body = macro[len(prefix):] if prefix and macro.startswith(prefix) else macro
+    for d in _desig_tokens(doc):
         head = d + "_"
         if not body.startswith(head):
             continue
@@ -478,15 +740,10 @@ def _generated_macro_kind(macro: str, doc: dict[str, Any]) -> str | None:
     return None
 
 
-def _strip_prefix(macro: str, doc: dict[str, Any]) -> str | None:
-    """剥掉 BOARD_ 与位号前缀，返回剩下的"应该是网络名"的部分。"""
-    body = macro[len("BOARD_"):] if macro.startswith("BOARD_") else macro
-    desigs = sorted(
-        (re.sub(r"[^0-9A-Za-z]+", "_", c["designator"]).strip("_").upper() for c in doc["controllers"]),
-        key=len,
-        reverse=True,
-    )
-    for d in desigs:
+def _strip_prefix(macro: str, doc: dict[str, Any], prefix: str = DEFAULT_PREFIX) -> str | None:
+    """剥掉前缀与位号，返回剩下的"应该是网络名"的部分。"""
+    body = macro[len(prefix):] if prefix and macro.startswith(prefix) else macro
+    for d in _desig_tokens(doc):
         head = d + "_"
         if body.startswith(head):
             rest = body[len(head):]
@@ -499,29 +756,38 @@ def _is_alias(fp: FirmwarePin) -> bool:
     return bool(_ALIAS_SUFFIX.search(fp.macro))
 
 
-def _macro_to_net(macro: str, doc: dict[str, Any]) -> str | None:
-    """把宏名反推回网络名：剥掉 BOARD_/位号前缀后与网络名归一化比对。"""
+def _macro_target(
+    macro: str, doc: dict[str, Any], prefix: str = DEFAULT_PREFIX
+) -> tuple[str | None, str | None]:
+    """把宏名反推回 (网络名, 位号)。位号只在宏名显式带了它时返回。
+
+    多主控共用同名网络时，BOARD_U1_LED_CTRL 必须落在 U1 上，
+    不能因为遍历顺序落到 U3 去——那叫串控。
+    """
     nets = [s["net"] for s in doc["signals"]]
-    prefixes: set[str] = set()
-    for ctrl in doc["controllers"]:
-        prefixes.add(re.sub(r"[^0-9A-Za-z]+", "_", ctrl["designator"]).strip("_").upper())
     if not nets:
-        return None
+        return None, None
+    desigs = [c["designator"] for c in doc["controllers"]]
     bodies = [macro]
-    if macro.startswith("BOARD_"):
-        bodies.append(macro[len("BOARD_"):])
+    if prefix and macro.startswith(prefix):
+        bodies.append(macro[len(prefix):])
+    hint = _desig_of(macro, desigs, prefix)
     for body in bodies:
-        for pref in sorted(prefixes, key=len, reverse=True):
-            head = pref + "_"
+        for d in sorted(desigs, key=len, reverse=True):
+            head = re.sub(r"[^0-9A-Za-z]+", "_", d).strip("_").upper() + "_"
             if body.startswith(head):
                 cand = body[len(head):]
                 hit = _match_net(cand, nets)
                 if hit:
-                    return hit
+                    return hit, d
         hit = _match_net(body, nets)
         if hit:
-            return hit
-    return None
+            return hit, hint
+    return None, hint
+
+
+def _macro_to_net(macro: str, doc: dict[str, Any], prefix: str = DEFAULT_PREFIX) -> str | None:
+    return _macro_target(macro, doc, prefix)[0]
 
 
 def _match_net(candidate: str, nets: list[str]) -> str | None:

@@ -160,28 +160,67 @@ def render_header(
     return "\n".join(lines)
 
 
-def render_platformio(contract: Contract, *, board: str = "BOARD_ID", env: str = "app") -> str:
-    doc = contract.to_dict()
-    lines = [
-        "; 由 pincontract 生成 —— PlatformIO 片段，粘到 platformio.ini 的 env 段",
-        "[env:" + env + "]",
-        "board = " + board,
-        "; 引脚映射（宏名与 board_pins.h 对应）",
-    ]
+def allocate_macro_names(doc: dict, prefix: str = "BOARD_") -> dict[tuple[str, str], str]:
+    """一次性给所有脚分配宏名，(位号, 脚号) → 宏名。
+
+    头文件和 PlatformIO 片段必须共用这一份分配结果，否则两边宏名对不上——
+    固件里 -D 定义的宏和 include 进来的宏不是一个名字，编译期才发现。
+    """
+    used: set[str] = set()
+    out: dict[tuple[str, str], str] = {}
     for ctrl in doc["controllers"]:
         desig = _san(ctrl["designator"])
-        for pin in ctrl["pins"]:
-            if not (pin["assignable"] or pin["spare"]) or not pin["firmwarePin"]:
+        for kind, base in (
+            ("assignable", prefix + desig + "_"),
+            ("spare", prefix + desig + "_SPARE_"),
+        ):
+            group = [
+                p for p in ctrl["pins"]
+                if p[kind] and p["firmwarePin"]
+            ]
+            if not group:
                 continue
-            base = prefix_of(desig, pin["assignable"])
-            macro = _macro_name(base, pin["net"] or pin["name"])
-            lines.append("build_flags = -D{}={}".format(macro, pin["firmwarePin"]))
+            names = _unique_names(group, base, used)
+            for pin in group:
+                out[(ctrl["designator"], pin["number"])] = names[pin["number"]]
+    return out
+
+
+def render_platformio(
+    contract: Contract,
+    *,
+    board: str = "BOARD_ID",
+    env: str = "app",
+    prefix: str = "BOARD_",
+) -> str:
+    """PlatformIO 片段。
+
+    build_flags 在 ini 里是「一行键 + 缩进续行」的列表，不是一行一个 build_flags——
+    后者只有最后一个生效，前面全被覆盖（评审实测踩过）。
+    宏名与 board_pins.h 共用 allocate_macro_names，两边逐字一致。
+    """
+    doc = contract.to_dict()
+    names = allocate_macro_names(doc, prefix)
+    flags: list[str] = []
+    for ctrl in doc["controllers"]:
+        for pin in ctrl["pins"]:
+            macro = names.get((ctrl["designator"], pin["number"]))
+            if not macro:
+                continue
+            flags.append("-D{}={}".format(macro, _pin_literal(pin["firmwarePin"])))
+    lines = [
+        "; 由 pincontract 生成 —— PlatformIO 片段，粘到 platformio.ini 的 env 段",
+        "; 宏名与 board_pins.h 逐字一致，两边可以同时用",
+        "[env:" + env + "]",
+        "board = " + board,
+    ]
+    if flags:
+        lines.append("build_flags =")
+        lines.extend("    " + f for f in flags)
+    else:
+        lines.append("; 没有可导出的引脚宏")
     lines.append("")
     return "\n".join(lines)
-
-
-def prefix_of(desig: str, assignable: bool) -> str:
-    return "BOARD_{}_".format(desig) if assignable else "BOARD_{}_SPARE_".format(desig)
 
 
 def render_markdown(contract: Contract) -> str:

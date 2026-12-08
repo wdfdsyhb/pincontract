@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "note": "引脚编号与方向规则。全部为显式规则，匹配不到就报 unresolved，不做猜测。每条规则带 evidence 字段说明依据来源。",
+  "note": "引脚编号与方向规则。全部为显式规则，匹配不到就报 unresolved，不做猜测。family 用器件名归一化后匹配（ESP32-S3-WROOM-1-N8R8 同时命中 esp32s3 与 esp32s3-n8r8）；写宽家族 esp32 时遇到 ESP32-S3 等具体型号会让位，避免把初代 strap 规则套到 S3 上。",
   "familyRules": [
     {
       "id": "espressif-io",
@@ -45,9 +45,14 @@
   ],
   "reservedPins": [
     {
-      "pattern": "^IO(0|2|4|5|12|15)$",
-      "family": "espressif",
-      "reason": "ESP32 strap 脚，上电电平参与启动模式选择"
+      "pattern": "^IO(0|2|5|12|15)$",
+      "family": "esp32",
+      "reason": "ESP32（初代）strap 脚，上电电平参与启动模式选择"
+    },
+    {
+      "pattern": "^IO(0|3|45|46)$",
+      "family": "esp32s3",
+      "reason": "ESP32-S3 strap 脚，上电电平参与启动模式选择"
     },
     {
       "pattern": "^IO(19|20)$",

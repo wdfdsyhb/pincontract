@@ -24,6 +24,88 @@ from .roles import classify_pin, is_mcu, is_passive, is_rail_net
 
 SCHEMA_VERSION = 1
 
+# 家族别名的归一化表。规则表里可以只写左边的短名，
+# 器件名里出现任意一个右侧片段就算命中。
+# 加这张表的理由：真实器件名是 ESP32-S3-WROOM-1-N8R8、STM32F103C8T6、
+# nRF52840-QIAA 这类带连字符和封装后缀的串，规则里写 "espressif" 永远匹配不上。
+# 注意别把家族名展开得太宽：espressif 一旦展开成 esp32，
+# 老 ESP32 的 strap 规则（IO0/2/4/5/12/15）就会误伤 ESP32-S3 板子。
+_FAMILY_ALIASES: dict[str, tuple[str, ...]] = {
+    "espressif": ("espressif", "esp32", "esp32s3", "esp32s2", "esp32c3", "esp32c6"),
+    "esp32": ("esp32",),
+    "esp32s3": ("esp32s3",),
+    "stm32": ("stm32",),
+    "nrf": ("nrf",),
+    "rp2040": ("rp2040", "rp2350", "raspberrypi"),
+}
+
+# 家族根 → 更具体的型号。规则写宽家族时，器件如果是更具体的型号就不套用。
+# 理由：ESP32（老）的 strap 脚是 IO0/2/5/12/15，ESP32-S3 的是 IO0/3/45/46。
+# 把老 ESP32 的规则套到 S3 板上，会把能用的 IO4/IO5 锁死——评审实测踩过。
+_FAMILY_SPECIFIC: dict[str, tuple[str, ...]] = {
+    "esp32": ("esp32s3", "esp32s2", "esp32c3", "esp32c6", "esp32h2", "esp32p4"),
+    "nrf": ("nrf52", "nrf53"),
+}
+
+
+def _norm_key(text: str) -> str:
+    """小写并去掉一切非字母数字，用于家族名比对。
+
+    ESP32-S3-WROOM-1-N8R8 → esp32s3wroom1n8r8，这样规则里的
+    esp32s3 / n8r8 / espressif 都能在里面找到。
+    """
+    return re.sub(r"[^a-z0-9]+", "", text.lower())
+
+
+def _family_matches(rule: dict[str, Any], blob: str) -> bool:
+    """规则里的 family 是否匹配器件。空 family 视为通配（适用于所有芯片）。
+
+    family 可以写成一个字符串，也可以写成数组（任一项命中即算）。
+
+    单个字符串里的连字符/下划线当作「且」：esp32s3-n8r8 要求器件名里
+    既有 esp32s3 又有 n8r8。这样带 PSRAM 的 ESP32-S3-WROOM-1-N8R8 会命中，
+    同系列的 N4 不会——把 IO26..IO32 全标成保留脚对 N4 是错的。
+
+    每个片段先过别名表展开（espressif → esp32/esp8266/…），
+    因为真实器件名里根本不出现 espressif 这个词。
+    """
+    raw = rule.get("family", rule.get("families"))
+    if raw is None or raw == "":
+        return True
+    items = raw if isinstance(raw, (list, tuple)) else [raw]
+    for item in items:
+        text = str(item).strip()
+        if not text:
+            return True
+        parts = [p for p in re.split(r"[^a-z0-9]+", text.lower()) if p]
+        if not parts:
+            return True
+        if all(_part_in_blob(p, blob) for p in parts):
+            return True
+    return False
+
+
+def _part_in_blob(part: str, blob: str) -> bool:
+    """一个家族片段是否适用于这个器件（含别名展开与型号排他）。
+
+    宽家族（esp32）遇到更具体的型号（esp32s3）时让位：
+    器件是 ESP32-S3-WROOM-1 时，family=esp32 的规则不生效。
+    """
+    cands = {part, *(_norm_key(a) for a in _FAMILY_ALIASES.get(part, ()))}
+    if not any(c and c in blob for c in cands):
+        return False
+    for specific in _FAMILY_SPECIFIC.get(part, ()):
+        if specific in blob:
+            return False
+    return True
+
+
+def _compile_or_raise(pattern: str, where: str) -> None:
+    try:
+        re.compile(pattern)
+    except re.error as exc:
+        raise ValueError(f"{where} 的正则写坏了：{pattern!r}（{exc}）") from exc
+
 
 @dataclass
 class RuleSet:
@@ -34,11 +116,41 @@ class RuleSet:
 
     @classmethod
     def load(cls, path: str | Path) -> "RuleSet":
+        """读规则表，并且当场把每条正则编译一遍。
+
+        不编译的话，一条写坏的 pinName 正则要等到真正跑到那个器件才炸，
+        而且是从 re.match 里甩出 re.PatternError——用户看到的是 traceback，
+        不是「哪条规则写错了」。这里提前验，错就报规则 id 和字段。
+        """
         doc = json.loads(Path(path).read_text(encoding="utf-8"))
+        families = list(doc.get("familyRules") or [])
+        reserved = list(doc.get("reservedPins") or [])
+        directions = list(doc.get("directionHints") or [])
+        for group, label in (
+            (families, "familyRules"),
+            (reserved, "reservedPins"),
+            (directions, "directionHints"),
+        ):
+            for idx, rule in enumerate(group):
+                if not isinstance(rule, dict):
+                    raise ValueError(f"{label} 第 {idx + 1} 条不是对象：{rule!r}")
+                rid = rule.get("id") or f"{label}[{idx}]"
+                for key, value in rule.items():
+                    if not isinstance(value, str):
+                        continue
+                    if key == "match":
+                        continue
+                    if key in ("pinName", "netName") or key.endswith("Pattern"):
+                        _compile_or_raise(value, f"{label} 的 {rid}.{key}")
+                match = rule.get("match")
+                if isinstance(match, dict):
+                    for key, value in match.items():
+                        if isinstance(value, str):
+                            _compile_or_raise(value, f"{label} 的 {rid}.match.{key}")
         return cls(
-            families=list(doc.get("familyRules") or []),
-            reserved=list(doc.get("reservedPins") or []),
-            directions=list(doc.get("directionHints") or []),
+            families=families,
+            reserved=reserved,
+            directions=directions,
             note=str(doc.get("note") or ""),
         )
 
@@ -70,12 +182,16 @@ class RuleSet:
 
         与 firmware_pin 同样要过归一化：符号脚名写成 PA13_SWDIO 时，
         只拿整名匹配会让 SWD 脚被当成普通 GPIO，固件就敢往上推挽输出。
+
+        家族匹配也必须归一化。真实器件名是 "ESP32-S3-WROOM-1-N8R8"，
+        规则里写 "espressif" 或 "esp32s3-n8r8" 都匹配不上——带连字符、带后缀，
+        结果整张 reservedPins 表静默失效，IO2/IO12/IO15 全被当成空闲脚。
+        这里把两侧的非字母数字都去掉再比，并且允许一条规则挂多个家族别名。
         """
-        blob = f"{component.name} {component.footprint} {component.component_type}".lower()
+        blob = _norm_key(f"{component.name} {component.footprint} {component.component_type}")
         for name in pin_variants(pin_name):
             for rule in self.reserved:
-                family = str(rule.get("family") or "").lower()
-                if family and family not in blob:
+                if not _family_matches(rule, blob):
                     continue
                 if re.match(str(rule.get("pattern") or ""), name):
                     return str(rule.get("reason") or "保留脚")
@@ -120,6 +236,27 @@ class ControllerPin:
             "spare": self.spare,
         }
 
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> "ControllerPin":
+        """从契约 JSON 还原。
+
+        必须显式列键，不能 **d 盲传：to_dict 用的驼峰键（roleReason）
+        和字段名（role_reason）对不上，**d 会直接 TypeError；
+        少写一个 spare 还会让空闲脚在 render 后凭空消失。
+        """
+        return cls(
+            number=str(d["number"]),
+            name=d.get("name") or "",
+            net=d.get("net"),
+            role=d.get("role") or "unknown",
+            role_reason=d.get("roleReason") or "",
+            firmware_pin=d.get("firmwarePin"),
+            firmware_rule=d.get("firmwareRule") or "",
+            reserved_reason=d.get("reservedReason"),
+            assignable=bool(d.get("assignable")),
+            spare=bool(d.get("spare")),
+        )
+
 
 @dataclass
 class Controller:
@@ -141,6 +278,16 @@ class Controller:
             "pins": [p.to_dict() for p in self.pins],
         }
 
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> "Controller":
+        return cls(
+            designator=d["designator"],
+            name=d.get("name") or "",
+            footprint=d.get("footprint") or "",
+            supplier_id=d.get("supplierId") or "",
+            pins=[ControllerPin.from_dict(p) for p in d.get("pins", [])],
+        )
+
 
 @dataclass
 class SignalEndpoint:
@@ -156,6 +303,15 @@ class SignalEndpoint:
             "pinName": self.pin_name,
             "kind": self.kind,
         }
+
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> "SignalEndpoint":
+        return cls(
+            designator=d["designator"],
+            pin=str(d["pin"]),
+            pin_name=d.get("pinName") or "",
+            kind=d.get("kind") or "other",
+        )
 
 
 @dataclass
@@ -179,6 +335,20 @@ class Signal:
             "endpoints": [e.to_dict() for e in self.endpoints],
         }
 
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> "Signal":
+        return cls(
+            net=d["net"],
+            endpoints=[SignalEndpoint.from_dict(e) for e in d.get("endpoints", [])],
+            controllers=[
+                (c["designator"], str(c["pin"]), c.get("firmwarePin"))
+                for c in d.get("controllers", [])
+            ],
+            direction=d.get("direction") or "unknown",
+            direction_confidence=d.get("directionConfidence") or "none",
+            direction_reason=d.get("directionReason") or "",
+        )
+
 
 @dataclass
 class Issue:
@@ -196,6 +366,16 @@ class Issue:
             "message": self.message,
             "fix": self.fix,
         }
+
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> "Issue":
+        return cls(
+            code=d["code"],
+            severity=d.get("severity") or "info",
+            subject=d.get("subject") or "-",
+            message=d.get("message") or "",
+            fix=d.get("fix") or "",
+        )
 
 
 @dataclass
@@ -230,6 +410,19 @@ class Contract:
             },
         }
 
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> "Contract":
+        """把 gen --json 写出的契约读回来。render/diff 都走这里，不各写一份。"""
+        return cls(
+            schema_version=int(d.get("schemaVersion", 1)),
+            generated_at=d.get("generatedAt") or "-",
+            source=d.get("source") or {},
+            controllers=[Controller.from_dict(c) for c in d.get("controllers", [])],
+            signals=[Signal.from_dict(s) for s in d.get("signals", [])],
+            issues=[Issue.from_dict(i) for i in d.get("issues", [])],
+            unresolved=list(d.get("unresolved", [])),
+        )
+
 
 def build_contract(
     snapshot: Snapshot,
@@ -242,6 +435,33 @@ def build_contract(
     controller_by_desig: dict[str, Controller] = {}
     issues: list[Issue] = []
     unresolved: list[dict[str, Any]] = []
+
+    # 采集阶段丢掉的条目要浮到契约上，不能只在解析里消失。
+    for item in snapshot.dropped:
+        if item.get("kind") == "component":
+            issues.append(
+                Issue(
+                    code="COMPONENT_WITHOUT_DESIGNATOR",
+                    severity="warn",
+                    subject=item.get("name") or item.get("primitiveId") or "-",
+                    message="快照里有一个器件没有位号（{}），已从契约中排除".format(
+                        item.get("name") or item.get("primitiveId") or "无名字"),
+                    fix="回原理图给它编个位号（工具 → 位号管理器），否则它在契约和 PCB 对账里都不存在",
+                )
+            )
+        elif item.get("kind") == "pin":
+            issues.append(
+                Issue(
+                    code="PIN_WITHOUT_NUMBER",
+                    severity="warn",
+                    subject="{}.?".format(item.get("designator") or "-"),
+                    message="器件 {} 的脚 {} 没有编号，已从契约中排除（它挂的网络是 {}）".format(
+                        item.get("designator") or "-",
+                        item.get("name") or "无名",
+                        item.get("net") or "空"),
+                    fix="检查符号库这个脚是否漏编号；没有编号的脚在 PCB 上对不上焊盘",
+                )
+            )
 
     candidates = [c for c in snapshot.components if controller_designators is None or c.designator in controller_designators]
     if controller_designators:
@@ -439,7 +659,9 @@ def _cross_check_signals(
 
     for sig in signals:
         distinct_ctrl = {d for d, _p, _f in sig.controllers}
-        if len(sig.controllers) >= 2:
+        # 只有「两个不同的主控」抢同一网络才算冲突。
+        # 同一主控的两个脚短接是回环/测试，单独报 SAME_CONTROLLER_LOOPBACK。
+        if len(distinct_ctrl) >= 2:
             issues.append(
                 Issue(
                     code="MULTI_CONTROLLER_PIN_ON_NET",
@@ -492,14 +714,13 @@ def _cross_check_signals(
         )
         if fw_locked:
             continue
-        if True:
-            issues.append(
-                Issue(
-                    code="DANGLING_SIGNAL",
-                    severity="warn",
-                    subject=sig.net,
-                    message=f"网络 {sig.net} 只接了主控脚，没有接到任何外围器件",
-                    fix="补上外设，或在原理图上标 NC 并从契约里移除",
-                )
+        issues.append(
+            Issue(
+                code="DANGLING_SIGNAL",
+                severity="warn",
+                subject=sig.net,
+                message=f"网络 {sig.net} 只接了主控脚，没有接到任何外围器件",
+                fix="补上外设，或在原理图上标 NC 并从契约里移除",
             )
+        )
     return issues
