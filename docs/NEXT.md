@@ -1,6 +1,21 @@
-# 当前状态（2026-12-08 更新，含第七轮加固）
+# 当前状态（2026-12-08 更新，含第八轮加固）
 
-## 第七轮评审加固（本轮，待发版）
+## 第八轮评审加固（本轮，待发版）
+
+根因：靠堆关键词认主控的路走到头了——每加一个家族词（avr → msp430 → GPn）
+就会误伤一批名字里带同样词的连接器。改成反向证据优先：先用位号前缀 /
+componentType / 封装 / 名称把连接器、排针、烧录座排除，再做名称匹配。
+
+- msp430 裸子串命中标准 14 脚烧录排针 MSP430-JTAG-14（J8）：与真 MSP430 板
+  共存时 J8 被当主控，TCK/TMS/TDI/TDO/RST 五条网络报 MULTI_CONTROLLER_PIN_ON_NET、
+  exit 2。加 _is_connector_like 后 J8 排除，MULTI=0，controllers 只剩 U1。
+- GPn 脚名线索把 6 脚 GPIO-Breakout-6 排针判成主控，GND 2→3 误报
+  PCB_PIN_SWAPPED：同样被连接器排除拦下，降 PCB_PAD_NUMBER_DIFFERS / info。
+- 一处修好三处受益：contract / pcbcheck / cli --list-controllers 共用 is_mcu。
+  保真核验：PIC10F200、MSP430G2231 仍是主控，真实快照 ESP32-S3 未被误排。
+- 回归测试 194 → 197（ConnectorExclusionTest 3）；当前 197 tests / 89% / ruff / demo 全绿。
+
+## 第七轮评审加固（已提交 36d91ec，发版 v0.3.5）
 
 上一轮给 is_mcu 加的 "avr" 裸词按子串匹配太宽，把 6 脚烧录排针 AVR-ISP-6（J3）
 当成主控，GND 2→3 报 PCB_PIN_SWAPPED / error、exit 2——上一版还是 False，属小回归。
@@ -13,7 +28,8 @@
   这类小脚数 MCU 真换脚只报 info，单颗还会 NO_CONTROLLER / gen exit 2。
 - 实测：AVR-ISP-6 排针降 PCB_PAD_NUMBER_DIFFERS / info、is_mcu=False；
   PIC10F200 与 MSP430G2231 真交换报 PCB_PIN_SWAPPED / error、is_mcu=True。
-- 回归测试 191 → 194（ControllerRolePrecisionTest 3）；当前 194 tests / 89% / ruff / demo 全绿。
+- 回归测试 191 → 194（ControllerRolePrecisionTest 3）；
+  当时口径 194 tests / 89% / ruff / demo 全绿（第八轮起 197）。
 
 ## 第六轮评审加固（已提交 04d4cc6，发版 v0.3.4）
 
@@ -136,7 +152,7 @@ pcbcheck 直接 import 并复用 is_mcu，主控清单与契约、--list-control
   新增 ruff lint job；矩阵扩到 ubuntu/windows × 3.10–3.13；覆盖率门禁 85%（当前 88.75%）。
 
 新增回归用例在 `tests/test_robustness.py`（33 条）与 `tests/test_ingest_edges.py`（29 条），
-每条对应评审里的一项。文档口径（版本 0.3.5 / 当前测试数 194 / 覆盖率 89% / 成片 15 幕 192 秒）已统一；上文各历史段落保留当时实测数。
+每条对应评审里的一项。文档口径（版本 0.3.6 / 当前测试数 197 / 覆盖率 89% / 成片 15 幕 192 秒）已统一；上文各历史段落保留当时实测数。
 
 ## 视频已重录并上线（当时 main = 2373b39，CI 两条 success）
 

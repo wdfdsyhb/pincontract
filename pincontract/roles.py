@@ -87,6 +87,36 @@ _GPIO_NAME_RE = re.compile(
 )
 
 
+# 连接器/排针/烧录座先排除，再做名称匹配。
+# 教训（第七、八轮）：靠堆关键词认主控，每加一个家族词（avr、msp430、GPn）
+# 就会误伤一批名字里带同样词的连接器。连接器有更硬的反向证据——位号前缀、
+# componentType、封装、名称里的 Header/JTAG/Breakout——先看这些，再看名称。
+_CONNECTOR_REF_PREFIXES = {"J", "P", "CN", "CON", "TP", "SWD"}
+_CONNECTOR_TYPE_RE = re.compile(
+    r"connector|header|socket|receptacle|plug|terminal|testpoint", re.IGNORECASE
+)
+_CONNECTOR_FOOTPRINT_RE = re.compile(
+    r"pin[_-]?header|socket|connector|conn[_-]|jst|terminalblock|testpoint", re.IGNORECASE
+)
+_CONNECTOR_NAME_RE = re.compile(
+    r"jtag|isp|breakout|header|connector|conn[_-]|排针|烧录|下载|debugger|programmer|swd",
+    re.IGNORECASE,
+)
+
+
+def _is_connector_like(component) -> bool:
+    """位号/器件类型/封装/名称任一明确指向连接器，就当它不是主控。"""
+    if component.ref_prefix in _CONNECTOR_REF_PREFIXES:
+        return True
+    if _CONNECTOR_TYPE_RE.search(component.component_type or ""):
+        return True
+    if _CONNECTOR_FOOTPRINT_RE.search(component.footprint or ""):
+        return True
+    if _CONNECTOR_NAME_RE.search(component.name or ""):
+        return True
+    return False
+
+
 @dataclass(frozen=True)
 class PinRole:
     role: str
@@ -167,6 +197,9 @@ def classify_pin(pin_name: str, pin_number: str, net: str | None, net_is_global:
 
 
 def is_mcu(component) -> bool:
+    # 反向证据优先：连接器/排针/烧录座即使名字带 MSP430、AVR、GPn 也不是主控。
+    if _is_connector_like(component):
+        return False
     blob = f"{component.component_type} {component.name} {component.footprint}".lower()
     if any(h in blob for h in _MCU_HINTS):
         return True

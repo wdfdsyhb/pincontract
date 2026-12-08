@@ -606,3 +606,78 @@ class ControllerRolePrecisionTest(unittest.TestCase):
         cs = compare_pcb(snap)
         self.assertTrue(any(c.code == "PCB_PIN_SWAPPED" and c.severity == "error" for c in cs))
 
+
+class ConnectorExclusionTest(unittest.TestCase):
+    """第八轮：连接器/排针/烧录座先排除，不能因名字带 MSP430/GPn 被当主控。"""
+
+    def test_jtag_header_coexist_not_multi_controller(self):
+        # 真 MSP430 板 + MSP430-JTAG-14 烧录排针共存，TCK/TMS/TDI/TDO/RST
+        # 五条网络不要让 J8 被当主控触发 MULTI_CONTROLLER_PIN_ON_NET。
+        def mcu_pins():
+            names = ['P1.0', 'P1.1', 'P1.2', 'P1.3', 'P1.4', 'P1.5', 'P1.6', 'P1.7',
+                     'VCC', 'GND', 'RST', 'P2.0', 'P2.1', 'P2.2']
+            ps = [{'number': str(i + 1), 'name': names[i], 'net': None} for i in range(14)]
+            for i, n in enumerate(['TCK', 'TMS', 'TDI']):
+                ps[i]['net'] = n
+            return ps
+        def jtag_pins():
+            names = ['TCK', 'TMS', 'TDI', 'TDO', 'RST', 'VCC', 'GND', 'NC'] + ['NC'] * 6
+            ps = [{'number': str(i + 1), 'name': names[i], 'net': None} for i in range(14)]
+            for i in range(5):
+                ps[i]['net'] = ['TCK', 'TMS', 'TDI', 'TDO', 'RST'][i]
+            return ps
+        comps = [
+            {'designator': 'U1', 'primitiveId': 'pu', 'componentType': 'IC',
+             'name': 'MSP430G2231', 'footprint': 'DIP-14', 'pins': mcu_pins()},
+            {'designator': 'J8', 'primitiveId': 'pj', 'componentType': 'Connector',
+             'name': 'MSP430-JTAG-14', 'footprint': 'PinHeader_2x07', 'pins': jtag_pins()},
+        ]
+        nets = [(n, [f'U1.{i + 1}', f'J8.{i + 1}'])
+                for i, n in enumerate(['TCK', 'TMS', 'TDI', 'TDO', 'RST'])]
+        doc = {'result': {
+            'netlistAvailable': True, 'components': comps,
+            'nets': [{'net': n, 'pins': p, 'degree': len(p), 'isGlobal': False} for n, p in nets],
+        }}
+        snap = parse_snapshot(doc)
+        self.assertTrue(is_mcu(snap.component('U1')))
+        self.assertFalse(is_mcu(snap.component('J8')))
+        con = build_contract(snap, RULES)
+        self.assertFalse(any(i.code == 'MULTI_CONTROLLER_PIN_ON_NET' for i in con.issues))
+        self.assertEqual([c.designator for c in con.controllers], ['U1'])
+
+    def test_connector_signals_excluded_individually(self):
+        # 位号前缀 / componentType / 封装 / 名称 四条反向证据各自都能排除。
+        # 用 ESP32 名（家族词会命中）但套不同连接器马甲，确认排除优先于名称。
+        def mk(desig, ctype, fp, name):
+            return parse_snapshot({'result': {
+                'netlistAvailable': True,
+                'components': [{'designator': desig, 'primitiveId': 'px',
+                                'componentType': ctype, 'name': name, 'footprint': fp,
+                                'pins': [{'number': str(i), 'name': str(i), 'net': None}
+                                         for i in range(1, 7)]}],
+                'nets': [],
+            }}).components[0]
+        # 位号前缀 J（已在上面测过），这里覆盖另外三条
+        self.assertFalse(is_mcu(mk('U9', 'Connector', 'DIP-6', 'ESP32-Debug')))  # 类型
+        self.assertFalse(is_mcu(mk('U9', 'IC', 'PinHeader_1x06', 'ESP32-Debug')))  # 封装
+        self.assertFalse(is_mcu(mk('U9', 'IC', 'DIP-6', 'ESP32-JTAG-Adapter')))   # 名称
+        # 都不是连接器时，家族词仍能认出主控（排除规则不误伤）
+        self.assertTrue(is_mcu(mk('U9', 'IC', 'QFN-6', 'ESP32-C3')))
+
+    def test_gpio_breakout_header_not_controller(self):
+        pins = [{'number': str(i + 1), 'name': n, 'net': None}
+                for i, n in enumerate(['GP0', 'GP1', 'GP2', 'GP3', 'GND', 'VCC'])]
+        pins[1]['net'] = 'GND'
+        brk = {'designator': 'J6', 'primitiveId': 'pb', 'componentType': 'Connector',
+               'name': 'GPIO-Breakout-6', 'footprint': 'PinHeader_1x06', 'pins': pins}
+        doc = {'result': {
+            'netlistAvailable': True, 'components': [brk],
+            'nets': [{'net': 'GND', 'pins': ['J6.2'], 'degree': 1, 'isGlobal': False}],
+            'pcb': {'available': True,
+                    'nets': [{'net': 'GND', 'pins': ['J6.3'], 'degree': 1}]},
+        }}
+        snap = parse_snapshot(doc)
+        self.assertFalse(is_mcu(snap.component('J6')))
+        cs = compare_pcb(snap)
+        self.assertFalse(any(c.code == 'PCB_PIN_SWAPPED' for c in cs))
+        self.assertTrue(any(c.code == 'PCB_PAD_NUMBER_DIFFERS' and c.severity == 'info' for c in cs))
