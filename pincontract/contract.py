@@ -499,8 +499,21 @@ def build_contract(
             )
 
     for comp in candidates:
-        if not is_mcu(comp):
+        # --controller 显式指定是无条件信任的强制入口：即使自动识别判它不是主控
+        # （名字带 jtag、封装怪、位号非标准），也照样纳入契约。否则显式指定就废了。
+        forced = bool(controller_designators) and comp.designator in controller_designators
+        if not forced and not is_mcu(comp):
             continue
+        if forced and not is_mcu(comp):
+            issues.append(
+                Issue(
+                    code="CONTROLLER_FORCED",
+                    severity="info",
+                    subject=comp.designator,
+                    message=f"位号 {comp.designator} 未被自动识别为主控，但 --controller 显式指定，已强制纳入",
+                    fix="确认该位号确实是主控；显式指定会跳过自动识别",
+                )
+            )
         ctrl = Controller(
             designator=comp.designator,
             name=comp.name,

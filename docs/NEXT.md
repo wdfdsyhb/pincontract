@@ -1,6 +1,22 @@
-# 当前状态（2026-12-08 更新，含第八轮加固）
+# 当前状态（2026-12-08 更新，含第九轮加固）
 
-## 第八轮评审加固（本轮，待发版）
+## 第九轮评审加固（本轮，待发版）
+
+第八轮的排除规则矫枉过正：名称/封装/位号前缀里带 jtag、Socket、P 就一律否，
+把真 MCU 也杀了；--controller 显式指定同样失效。改成「类型为主、名称为辅、
+家族词优先、--controller 无条件信任」：
+
+- 反向误伤修好：ESP32-JTAG-Debug（家族词 esp32 优先于辅助词 jtag）、
+  ATmega328P 的 DIP-28_Socket 封装、P1 前缀的 PIC10F200 都恢复 is_mcu=True。
+  家族词优先于名称里的 jtag/debug 辅助词，位号前缀去掉 P，Socket 不再单独否 IC。
+- 漏网排针堵住：X1(part)、U2(GPIO-6) 靠名称辅助词与身份门槛排除；
+  XH-6 的 JST 封装仍排除。脚名兜底要求器件有身份信息，纯 GP0 占位符不再认主控。
+- --controller 强制入口：显式指定的位号即使 is_mcu=False 也无条件纳入契约，
+  报 CONTROLLER_FORCED/info，不再 NO_CONTROLLER/exit 2。
+- 第八轮目标不退化：MSP430-JTAG-14 与 GPIO-Breakout-6 仍判非主控、不误报 MULTI。
+- 回归测试 197 → 201（ControllerPriorityRound9Test 4）；当前 201 tests / 89% / ruff / demo 全绿。
+
+## 第八轮评审加固（已提交 4aad8a4，发版 v0.3.6）
 
 根因：靠堆关键词认主控的路走到头了——每加一个家族词（avr → msp430 → GPn）
 就会误伤一批名字里带同样词的连接器。改成反向证据优先：先用位号前缀 /
@@ -13,7 +29,8 @@ componentType / 封装 / 名称把连接器、排针、烧录座排除，再做�
   PCB_PIN_SWAPPED：同样被连接器排除拦下，降 PCB_PAD_NUMBER_DIFFERS / info。
 - 一处修好三处受益：contract / pcbcheck / cli --list-controllers 共用 is_mcu。
   保真核验：PIC10F200、MSP430G2231 仍是主控，真实快照 ESP32-S3 未被误排。
-- 回归测试 194 → 197（ConnectorExclusionTest 3）；当前 197 tests / 89% / ruff / demo 全绿。
+- 回归测试 194 → 197（ConnectorExclusionTest 3）；
+  当时口径 197 tests / 89% / ruff / demo 全绿（第九轮起 201）。
 
 ## 第七轮评审加固（已提交 36d91ec，发版 v0.3.5）
 
@@ -152,7 +169,7 @@ pcbcheck 直接 import 并复用 is_mcu，主控清单与契约、--list-control
   新增 ruff lint job；矩阵扩到 ubuntu/windows × 3.10–3.13；覆盖率门禁 85%（当前 88.75%）。
 
 新增回归用例在 `tests/test_robustness.py`（33 条）与 `tests/test_ingest_edges.py`（29 条），
-每条对应评审里的一项。文档口径（版本 0.3.6 / 当前测试数 197 / 覆盖率 89% / 成片 15 幕 192 秒）已统一；上文各历史段落保留当时实测数。
+每条对应评审里的一项。文档口径（版本 0.3.7 / 当前测试数 201 / 覆盖率 89% / 成片 15 幕 192 秒）已统一；上文各历史段落保留当时实测数。
 
 ## 视频已重录并上线（当时 main = 2373b39，CI 两条 success）
 

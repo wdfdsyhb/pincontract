@@ -657,10 +657,15 @@ class ConnectorExclusionTest(unittest.TestCase):
                                          for i in range(1, 7)]}],
                 'nets': [],
             }}).components[0]
-        # 位号前缀 J（已在上面测过），这里覆盖另外三条
+        # 位号前缀 J（已在上面测过），这里覆盖类型/封装两条硬证据
         self.assertFalse(is_mcu(mk('U9', 'Connector', 'DIP-6', 'ESP32-Debug')))  # 类型
         self.assertFalse(is_mcu(mk('U9', 'IC', 'PinHeader_1x06', 'ESP32-Debug')))  # 封装
-        self.assertFalse(is_mcu(mk('U9', 'IC', 'DIP-6', 'ESP32-JTAG-Adapter')))   # 名称
+        # 第九轮修正：家族词优先于名称里的辅助连接器词。
+        # ESP32-JTAG-Adapter 名字带 jtag，但 ESP32 是家族词，是真 MCU，不能误杀。
+        self.assertTrue(is_mcu(mk('U9', 'IC', 'DIP-6', 'ESP32-JTAG-Adapter')))
+        # 名称连接器词只作辅助：没有家族词时，jtag/breakout 才排除。
+        self.assertFalse(is_mcu(mk('U9', 'IC', 'DIP-6', 'JTAG-Adapter')) )
+        self.assertFalse(is_mcu(mk('U9', 'IC', 'DIP-6', 'Breakout-6')))
         # 都不是连接器时，家族词仍能认出主控（排除规则不误伤）
         self.assertTrue(is_mcu(mk('U9', 'IC', 'QFN-6', 'ESP32-C3')))
 
@@ -681,3 +686,47 @@ class ConnectorExclusionTest(unittest.TestCase):
         cs = compare_pcb(snap)
         self.assertFalse(any(c.code == 'PCB_PIN_SWAPPED' for c in cs))
         self.assertTrue(any(c.code == 'PCB_PAD_NUMBER_DIFFERS' and c.severity == 'info' for c in cs))
+
+
+class ControllerPriorityRound9Test(unittest.TestCase):
+    """第九轮：类型为主、名称为辅、家族词优先；--controller 无条件信任。"""
+
+    def _mk(self, desig, ctype, fp, name, pin_names):
+        pins = [{'number': str(i + 1), 'name': n, 'net': None} for i, n in enumerate(pin_names)]
+        return parse_snapshot({'result': {
+            'netlistAvailable': True,
+            'components': [{'designator': desig, 'primitiveId': 'p9', 'componentType': ctype,
+                            'name': name, 'footprint': fp, 'pins': pins}],
+            'nets': [],
+        }})
+
+    def test_real_mcus_not_excluded_by_auxiliary_words(self):
+        am = self._mk('U1', 'IC', 'QFN-48', 'ESP32-JTAG-Debug',
+                      ['IO0', 'IO1', 'IO2', 'IO4', 'IO5', 'EN', 'GND'])
+        self.assertTrue(is_mcu(am.component('U1')))
+        avr = self._mk('U1', 'IC', 'DIP-28_Socket', 'ATmega328P',
+                       ['PD0', 'PD1', 'PD2', 'PD3', 'PD4', 'PD5', 'VCC', 'GND'])
+        self.assertTrue(is_mcu(avr.component('U1')))
+        pic = self._mk('P1', 'IC', 'SOT-23-6', 'PIC10F200',
+                       ['GP0', 'GP1', 'GP2', 'GP3', 'VDD', 'GND'])
+        self.assertTrue(is_mcu(pic.component('P1')))
+
+    def test_non_j_prefix_headers_not_controller(self):
+        x1 = self._mk('X1', '', '', 'part', ['GP0', 'GP1', 'GP2', 'GP3', 'GP4', 'GND'])
+        self.assertFalse(is_mcu(x1.component('X1')))
+        u2 = self._mk('U2', 'IC', '', 'GPIO-6', ['IO0', 'IO1', 'IO2', 'IO3', 'IO4', 'GND'])
+        self.assertFalse(is_mcu(u2.component('U2')))
+
+    def test_controller_override_is_unconditional(self):
+        snap = self._mk('U1', '', '', '', ['1', '2', '3', '4', '5', '6'])
+        self.assertFalse(is_mcu(snap.component('U1')))
+        plain = build_contract(snap, RULES)
+        self.assertTrue(any(i.code == 'NO_CONTROLLER' for i in plain.issues))
+        forced = build_contract(snap, RULES, controller_designators={'U1'})
+        self.assertEqual([c.designator for c in forced.controllers], ['U1'])
+        self.assertFalse(any(i.code == 'NO_CONTROLLER' for i in forced.issues))
+        self.assertTrue(any(i.code == 'CONTROLLER_FORCED' for i in forced.issues))
+
+    def test_xh_connector_footprint_excluded(self):
+        xh = self._mk('X2', '', 'JST-XH-6', 'XH-6', ['1', '2', '3', '4', '5', '6'])
+        self.assertFalse(is_mcu(xh.component('X2')))

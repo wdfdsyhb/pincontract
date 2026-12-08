@@ -91,15 +91,18 @@ _GPIO_NAME_RE = re.compile(
 # 教训（第七、八轮）：靠堆关键词认主控，每加一个家族词（avr、msp430、GPn）
 # 就会误伤一批名字里带同样词的连接器。连接器有更硬的反向证据——位号前缀、
 # componentType、封装、名称里的 Header/JTAG/Breakout——先看这些，再看名称。
-_CONNECTOR_REF_PREFIXES = {"J", "P", "CN", "CON", "TP", "SWD"}
+# P 不在排除列表：PIC10F200 常被标成 P1，按位号前缀排会把真 MCU 误杀。
+# 排针/连接器靠 componentType / footprint / name 排除，比位号前缀可靠。
+_CONNECTOR_REF_PREFIXES = {"J", "CN", "CON", "TP", "SWD"}
 _CONNECTOR_TYPE_RE = re.compile(
     r"connector|header|socket|receptacle|plug|terminal|testpoint", re.IGNORECASE
 )
 _CONNECTOR_FOOTPRINT_RE = re.compile(
-    r"pin[_-]?header|socket|connector|conn[_-]|jst|terminalblock|testpoint", re.IGNORECASE
+    r"pin[_-]?header|socket[_-]?(?:strip|header)|conn[_-]|jst|terminalblock|testpoint", re.IGNORECASE
 )
 _CONNECTOR_NAME_RE = re.compile(
-    r"jtag|isp|breakout|header|connector|conn[_-]|排针|烧录|下载|debugger|programmer|swd",
+    r"jtag|isp|breakout|header|connector|conn[_-]|排针|烧录|下载|debugger|programmer|swd"
+    r"|gpio[_-]?\d+$|^part(?:[_-]?\d+)?$",
     re.IGNORECASE,
 )
 
@@ -111,8 +114,6 @@ def _is_connector_like(component) -> bool:
     if _CONNECTOR_TYPE_RE.search(component.component_type or ""):
         return True
     if _CONNECTOR_FOOTPRINT_RE.search(component.footprint or ""):
-        return True
-    if _CONNECTOR_NAME_RE.search(component.name or ""):
         return True
     return False
 
@@ -197,12 +198,18 @@ def classify_pin(pin_name: str, pin_number: str, net: str | None, net_is_global:
 
 
 def is_mcu(component) -> bool:
-    # 反向证据优先：连接器/排针/烧录座即使名字带 MSP430、AVR、GPn 也不是主控。
+    # 判据优先级（第九轮重写，别再堆关键词军备竞赛）：
+    # 1) componentType / 封装 / 位号前缀明确是连接器、排针、烧录座 → 直接否（硬证据）；
+    # 2) MCU 家族词命中类型/名称/封装 → 是（家族词优先于名称里的 jtag/debug 这类辅助词，
+    #    ESP32-JTAG-Debug 这种带调试名的真 MCU 才不被误杀；DIP-28_Socket 封装不再单独否）；
+    # 3) 上面都没命中，名称里的连接器词（jtag/breakout/isp/...）才作否的辅助证据。
     if _is_connector_like(component):
         return False
     blob = f"{component.component_type} {component.name} {component.footprint}".lower()
     if any(h in blob for h in _MCU_HINTS):
         return True
+    if _CONNECTOR_NAME_RE.search(component.name or ""):
+        return False
     # 多引脚 + 名字里带 IO/GPIO 命名的脚，也是 MCU 的强线索
     # GPn 是 Microchip PIC 的 GPIO 命名，Pn.m 是 TI MSP430 的端口命名，
     # 两种都不是 P[A-K]n 那一套，得单列，否则小脚数 MCU 会被当排针漏掉。
@@ -213,6 +220,11 @@ def is_mcu(component) -> bool:
     # 小脚数 MCU（ATtiny85 / PIC10F200 / MSP430G2231 这类）：家族词表未必收录，但脚名是
     # P<B-K>n / GPn / Pn.m 这种端口命名且占多数，就能和排针（纯数字脚名）、传感器
     # （+3V3/GND/I2C_SDA）区分开。评审实测：只按脚数 >=20 会把真换脚漏成 info。
+    # 脚名兜底要求至少有点器件身份信息：类型/名称/封装全空只有脚名时，
+    # 可能是排针或占位符（X1 part），不能凭 GP0 这种脚名就认主控。
+    identity = f"{component.component_type or ''} {component.name or ''} {component.footprint or ''}".strip()
+    if not identity or (component.name or '').startswith('={'):
+        return False
     if io_like >= 4 and io_like * 2 >= len(component.pins):
         return True
     return len(component.pins) >= 20 and io_like >= 6
