@@ -70,13 +70,17 @@ board_pins.h        ← 固件直接 include，带溯源信息
 
 ```bash
 git clone <本仓库>
-cd pincontract-demo
+cd pincontract
 
 # 一键演示四幕：生成 → 校验 → 改版报错 → 修复回归
 python demo.py
 
-# 单元测试
+# 单元测试（157 条，纯标准库，不需要装 pytest）
 python -m unittest discover -s tests -v
+
+# 也可以装成命令用（可选）
+pip install -e .
+pincontract --version
 ```
 
 `demo.py` 的输出（真实运行，非样例）：
@@ -121,8 +125,8 @@ python -m pincontract gen snapshot.json --list-controllers
 
 `capture.py` 调的是官方 `easyeda sch read`，那一步返回的每只脚都带 JSON 权威网表（来自官方制造网表，与 `sch check` 同源，不是几何推断）。链路没通就退出，不生成任何东西。
 
-本机 CLI 路径与官方命令不同名：官方文档写 `lceda-pro doctor`，本机实际是
-`C:\Users\ASUS\.local\bin\easyeda.exe health`（v1.24.0）。两者查的是同一条链路
+本机 CLI 路径与官方命令不同名：官方文档写 `lceda-pro doctor`，实际命令是
+`easyeda health`（本仓库按 v1.24.0 验证）。两者查的是同一条链路
 （daemon / 连接器 / 工程窗口），`capture.py --health` 内部调的就是它。
 
 链路前提四条，缺一条都会拦在第一步：daemon 在跑、扩展 Enabled、Config 页签勾了「允许外部交互」、EDA 里打开着工程。
@@ -164,11 +168,11 @@ python -m pincontract check fixtures/case2-esp32s3-repin.json --firmware fixture
 
 - `GPIO_NUM_5` 和 `(gpio_num_t)5` 是同一只脚的两种写法，不算冲突——只有指向**不同网络**才算。
 - 电源/地脚、固定功能脚不进 `SIGNAL_MISSING_IN_FIRMWARE`，否则每条板子刷十几条噪音。
-- `warn` / `info` 不影响退出码。CI 只该被真错误拦住。
+- `warn` / `info` 不影响退出码。CI 只该被真错误拦住；要连 warn 一起拦就加 `--strict`。
 
 ## 七、接进 CI
 
-退出码就是为了这个设计的：`0` 干净、`1` 输入错误、`2` 有 error 级差异。
+退出码就是为了这个设计的：`0` 干净、`1` 输入错误、`2` 有 error 级差异、`3`（仅 `fix`）有可自动修项但还没写回。
 
 ```yaml
 # .github/workflows/pin-contract.yml（本仓库自带，改路径即可用）
@@ -179,6 +183,17 @@ python -m pincontract check fixtures/case2-esp32s3-repin.json --firmware fixture
 ```
 
 原理图改版后忘了同步固件，PR 会红。这是这套工具最实际的用法。
+
+**check 不会假装成功**——这是它唯一的立身之本，所以下面几种情况一律 `exit 1` 而不是绿着放过：
+
+| 情形 | 以前 | 现在 |
+|---|---|---|
+| `--firmware` 路径不存在 | exit 0，CI 绿 | `FIRMWARE_PATH_MISSING`，exit 1 |
+| 固件是空文件 / 二进制 / 一个宏都没有 | exit 0 | `FIRMWARE_EMPTY` / `FIRMWARE_BINARY` / 提示没扫到宏，exit 1 |
+| 契约自己就有 error（比如图里没主控） | 只报固件差异，契约 error 被吞 | `CONTRACT_NO_CONTROLLER` 等进报告与退出码，exit 2 |
+| 多页采集有一页读失败 | 缺页也写快照，看着像完整数据 | `capture.py --all-pages` 直接拒绝写出，exit 1 |
+
+本仓库的 CI 不靠「有没有 snapshot.json」来决定跑不跑：它固定拿 `fixtures/` 里的快照跑三条断言——生成的头文件必须过自己的 check、漂移的固件必须被判红、坏输入必须失败。任何一条不成立就红。
 
 ### 工具能力与案例包
 
@@ -215,7 +230,7 @@ DeepSeek `deepseek-flash`、通义 `qwen-plus`、豆包 `doubao-seed-2-1-pro-260
 | 8 | 能就地修复且不改风格 | `pincontract fix --apply` 保留 `GPIO_NUM_n` / `"PA5"` 原写法 | ✅ `pincontract/fix.py` |
 | 9 | 网表静音时拒绝出结论 | `case3-netlist-muted.json` 抛 `NETLIST_MUTED` | ✅ `test_muted_netlist_is_an_error` |
 | 10 | 至少 3 个可运行测试案例 | 见第五节，全部实跑 | ✅ |
-| 11 | 自动化测试 | `python -m unittest discover -s tests` | ✅ 95 tests OK（含 explain/PCB 对账/diff/STM32 HAL/多页合并/脚名归一化/生成物自洽/真实 3 页与 5 页工程用例） |
+| 11 | 自动化测试 | `python -m unittest discover -s tests` | ✅ 157 tests OK（含 explain/PCB 对账/diff/STM32 HAL/多页合并/脚名归一化/生成物自洽/坏输入与写回安全/真实 3 页与 5 页工程用例） |
 | 12 | 零依赖、评委机器直接跑 | 只用标准库 | ✅ |
 | 13 | 能进 CI | 退出码 0/1/2 语义 + 自带 workflow | ✅ |
 
@@ -241,7 +256,7 @@ DeepSeek `deepseek-flash`、通义 `qwen-plus`、豆包 `doubao-seed-2-1-pro-260
 
 `tests/test_pincontract.py::TestRealEdaSnapshot` 里 5 条用例直接读这份真实快照，快照不存在时整组 skip —— CI 无 EDA 环境照样绿，有快照就自动升级成真数据校验。
 
-**已验证**：真实 EDA 采集、解析、契约生成、头文件/表格/PlatformIO 输出、反向校验、自动修复、95 个单元测试（含 5 条单页 + 5 条真实 3 页 + 6 条真实 5 页工程用例）、一键演示、CI workflow。全部实跑，跑法与输出见上。`out/` 是自行生成的目录，不入库。
+**已验证**：真实 EDA 采集、解析、契约生成、头文件/表格/PlatformIO 输出、反向校验、自动修复、157 个单元测试（含 5 条单页 + 5 条真实 3 页 + 6 条真实 5 页工程用例，以及一组专门盯「工具假装成功」的坏输入用例）、一键演示、CI workflow（Windows + Linux × Python 3.10–3.13，覆盖率门禁 85%）。全部实跑，跑法与输出见上。`out/` 是自行生成的目录，不入库。
 
 **真机三层校验**：在 3 页原理图 + 已布线 PCB 的 `esp32s3-ai-module-board` 上跑通「图 → 固件 → 板」三层对账，原理图侧与 PCB 侧都是 46 器件 / 32 网络，`PCB_NET_*` 冲突 0 条。命令与完整输出见 [docs/CASES.md](docs/CASES.md) 的 C7。
 

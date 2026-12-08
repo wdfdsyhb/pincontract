@@ -5,6 +5,8 @@ out/
 *.egg-info/
 build/
 dist/
+.coverage
+htmlcov/
 .venv/
 venv/
 # 注意：demo/ 下的快照与头文件是端到端实证素材，故意入库。

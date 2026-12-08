@@ -1,75 +1,142 @@
 name: pin-contract
 
-# 用途：原理图改版后忘了同步固件，PR 直接红。
+# 三件事必须同时成立才算绿：
+#   1. 代码风格与静态检查过（ruff）
+#   2. 单元测试在 Windows + Linux、Python 3.10~3.13 全过，且 pincontract 覆盖率不低于 85%
+#   3. 端到端自检：生成的头文件能被自己的 check 判绿，漂移的固件必须被判红
 #
-# 前置（本 workflow 假设快照已经能拿到）：
-#   - 自托管 runner 上跑着 easyeda daemon 与打开着工程的 EDA 窗口，或
-#   - 你把 snapshot.json 作为产物/缓存放进仓库，或
-#   - 上一步 job 负责抓快照
-# 这里给的是"已经拿到快照之后"的那一段，因为它才是每次改代码都要跑的部分。
+# 第 3 条是这套工具存在的理由。以前 CI 里写着「没有 snapshot.json 就 echo 跳过」，
+# 于是任何路径写错、任何解析失败都会静默变绿——评审直接点出这是形同虚设。
+# 现在固定用 fixtures 里的快照跑，缺文件就是失败。
 
 on:
   push:
     branches: [main]
   pull_request:
 
+env:
+  PYTHONIOENCODING: utf-8
+  PYTHONUTF8: "1"
+
 jobs:
-  check:
+  lint:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --upgrade pip ruff
+      - name: ruff（未定义名、未用导入、语法级问题）
+        run: ruff check pincontract capture.py tools tests --select E9,F
 
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ["3.10", "3.11", "3.12", "3.13"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install --upgrade pip pytest pytest-cov
+      - name: 单元测试 + 覆盖率门禁
+        run: python -m pytest -q --cov=pincontract --cov-report=term-missing --cov-fail-under=85
+      - name: 一键演示（四幕全绿）
+        run: python demo.py
+
+  e2e:
+    # 端到端自检：不依赖 EDA 窗口，用 fixtures 快照跑真实 CLI。
+    # 三条断言任何一条不成立就红，不给 echo 跳过的余地。
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
-      - name: 单元测试
-        run: python -m unittest discover -s tests -v
-
-      - name: 演示脚本（四幕全绿才继续）
-        run: python demo.py
-
-      - name: 固件引脚 vs 原理图快照
-        # snapshot.json 不存在时跳过，不让缺快照把 PR 卡死
+      - name: 1) 从原理图生成头文件
         run: |
-          if [ -f snapshot.json ]; then
-            python -m pincontract check snapshot.json --firmware firmware/ \
-              --json pin-conflicts.json --markdown pin-conflicts.md
-          else
-            echo "没有 snapshot.json，跳过比对。要启用请见 README 第四节。"
-          fi
+          python -m pincontract gen fixtures/case1-esp32s3-clean.json \
+            -o out/ci/board_pins.h --json out/ci/contract.json
 
-      - name: 上传差异报告
+      - name: 2) 生成物必须过自己的 check（零差异、退出码 0）
+        run: |
+          python -m pincontract check fixtures/case1-esp32s3-clean.json \
+            --firmware out/ci/board_pins.h \
+            --json out/ci/selfcheck.json --markdown out/ci/selfcheck.md
+
+      - name: 3) 漂移的固件必须被判红（退出码 2）
+        run: |
+          set +e
+          python -m pincontract check fixtures/case2-esp32s3-repin.json \
+            --firmware fixtures/firmware/esp32s3-drift \
+            --json out/ci/drift.json
+          code=$?
+          set -e
+          echo "退出码 = $code"
+          if [ "$code" -ne 2 ]; then
+            echo "::error::漂移的固件没被判红（期望 2，实际 $code）。check 失去可信度。"
+            exit 1
+          fi
+          grep -q PIN_NUMBER_MISMATCH out/ci/drift.json || {
+            echo "::error::报告里没有 PIN_NUMBER_MISMATCH"; exit 1; }
+
+      - name: 4) 坏输入必须失败（缺路径 / 空文件）
+        run: |
+          set +e
+          python -m pincontract check fixtures/case1-esp32s3-clean.json --firmware /nope
+          a=$?
+          : > /tmp/empty.h
+          python -m pincontract check fixtures/case1-esp32s3-clean.json --firmware /tmp/empty.h
+          b=$?
+          set -e
+          echo "缺路径=$a 空文件=$b"
+          [ "$a" -ne 0 ] && [ "$b" -ne 0 ] || {
+            echo "::error::坏输入被放行了，check 不可信"; exit 1; }
+
+      - name: 5) fix 的 dry-run 与 apply 退出码可区分
+        run: |
+          cp -r fixtures/firmware/esp32s3-drift out/ci/drift-fw
+          set +e
+          python -m pincontract fix fixtures/case2-esp32s3-repin.json \
+            --firmware out/ci/drift-fw
+          dry=$?
+          set -e
+          echo "dry-run = $dry（期望 3，表示有待改）"
+          [ "$dry" -eq 3 ] || { echo "::error::dry-run 退出码不对"; exit 1; }
+          python -m pincontract fix fixtures/case2-esp32s3-repin.json \
+            --firmware out/ci/drift-fw --apply
+          python -m pincontract check fixtures/case2-esp32s3-repin.json \
+            --firmware out/ci/drift-fw
+
+      - name: 上传报告
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: pin-conflicts
-          path: |
-            pin-conflicts.json
-            pin-conflicts.md
+          path: out/ci/
           if-no-files-found: ignore
 
   comment:
-    # 把差异报告贴成 PR 评论（已有 bot 评论则原地更新，不刷屏）
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
-    needs: check
+    needs: e2e
     permissions:
       pull-requests: write
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-
-      - name: 下载差异报告
-        uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v4
         with:
           name: pin-conflicts
-          path: .
-
+          path: out/ci
       - name: 贴 PR 评论
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: python tools/ci_comment.py --report pin-conflicts.json
+        run: python tools/ci_comment.py --report out/ci/drift.json

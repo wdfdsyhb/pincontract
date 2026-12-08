@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pincontract"
+# 版本号唯一来源是 pincontract/__init__.py，别在第二处手写一遍
+dynamic = ["version"]
+description = "固件-硬件引脚契约生成器：从嘉立创EDA原理图网表生成固件头文件，并反查漂移"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "pincontract" }]
+keywords = ["easyeda", "eda", "firmware", "pinout", "schematic"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: OS Independent",
+]
+dependencies = []
+
+[project.scripts]
+pincontract = "pincontract.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/wdfdsyhb/pincontract"
+
+[tool.setuptools]
+packages = ["pincontract", "pincontract.emit"]
+
+[tool.setuptools.dynamic]
+version = { attr = "pincontract.__version__" }
+
+[tool.setuptools.package-data]
+pincontract = ["data/*.json"]

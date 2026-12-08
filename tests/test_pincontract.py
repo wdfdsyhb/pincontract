@@ -353,7 +353,12 @@ class TestRealEdaSnapshot(unittest.TestCase):
         self.assertGreaterEqual(gnd.degree, 6)
 
     def test_generates_header_without_guessing(self):
-        """真实快照上：1 个可分配脚、32 个空脚，且不凭空造编号。"""
+        """真实快照上：1 个可分配脚、27 个空脚，且不凭空造编号。
+
+        27 不是随手写的：这块板子 41 个脚里，GND/3V3/EN/RXD0/TXD0/EPAD 是固定功能，
+        IO0/IO3/IO45/IO46 是 ESP32-S3 的 strap 脚，IO19/IO20 是默认 USB，
+        都算 locked；剩下 27 个才是真能交给固件用的。
+        """
         snap = load_snapshot(self.LIVE)
         c = build_contract(snap, RULES)
         self.assertEqual(len(c.controllers), 1)
@@ -361,7 +366,16 @@ class TestRealEdaSnapshot(unittest.TestCase):
         self.assertEqual([p.net for p in assignable], ["LED_GPIO"])
         self.assertEqual(assignable[0].firmware_pin, "4")
         spare = [p for p in c.controllers[0].pins if p.spare]
-        self.assertEqual(len(spare), 32)
+        self.assertEqual(len(spare), 27)
+        spare_names = {p.name for p in spare}
+        # S3 的 strap 脚与 USB 脚是 locked
+        self.assertNotIn("IO3", spare_names)
+        self.assertNotIn("IO45", spare_names)
+        self.assertNotIn("IO19", spare_names)
+        self.assertNotIn("IO20", spare_names)
+        # 初代 ESP32 的 strap 脚（IO2/IO12/IO15）在 S3 上可以用，不该被误锁
+        self.assertIn("IO2", spare_names)
+        self.assertIn("IO12", spare_names)
         header = render_header(c)
         self.assertIn("#define BOARD_U1_LED_GPIO 4", header)
         self.assertIn("ESP32-S3-WROOM-1", header)  # 器件名已回填，不是 ={Manufacturer Part}

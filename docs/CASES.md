@@ -2,7 +2,7 @@
 
 以下所有输出为 2026-12-07 在仓库根目录实测采集，非构造文本；退出码为命令本身返回值。
 测试版本：`python -m pincontract --version` = pincontract 0.3.0（commit 随本轮改动更新）。
-单元测试 95 条全绿：`python -m unittest discover -s tests`。
+单元测试 157 条全绿：`python -m unittest discover -s tests`。
 
 ## 案例矩阵
 
@@ -113,10 +113,11 @@ capture.py 在打开的嘉立创EDA工程上现场跑过 `sch read` → `gen`：
 
 ```
 $ python -m unittest discover -s tests
-Ran 59 tests ... OK
+Ran 157 tests in 0.75s
+OK
 ```
 
-CI（.github/workflows/pin-contract.yml）每次 push 跑同一条命令，2026-12-07 起全绿；
+CI（.github/workflows/pin-contract.yml）每次 push 跑同一条命令；
 PR 事件额外由 tools/ci_comment.py 把冲突报告回贴到 PR 评论（BOT_MARK 去重，评论失败不弄红已完成 job）。
 
 ## C5 STM32 HAL 生成（case5：STM32F103C8T6，脚名 PA5/PB0/PB6/PB7…）
@@ -423,3 +424,97 @@ $ python -m pincontract gen fixtures/case6-suffix-pins.json -o out/case6.h
 
 不是构造 fixture 发现的。是查真实器件库时看到 ST 的符号脚名带后缀，才发现规则表一条都匹配不上。
 **自造 fixture 全绿不代表通用**——这点和 C9 是同一课。
+
+## C11 坏输入必须响亮地失败（check 的可信度）
+
+这一节不是功能案例，是「工具会不会假装成功」的对照实验。每一条都是评审实测过的失败模式：
+以前这些情况全都 `exit 0`，CI 里看着是绿的。
+
+| 情形 | 复现命令 | 以前 | 现在 |
+|---|---|---|---|
+| 固件路径不存在 | `python -m pincontract check fixtures/case1-esp32s3-clean.json --firmware /nope` | exit 0 | `FIRMWARE_PATH_MISSING`，exit 1 |
+| 固件是空文件 | `--firmware` 指向 `touch` 出来的空文件 | exit 0 | `FIRMWARE_EMPTY`，exit 1 |
+| 固件是二进制 | `--firmware` 指向任意 `.bin` | exit 0 | `FIRMWARE_BINARY`，exit 1 |
+| 文件里一个引脚宏都没有 | `--firmware` 指向只有 `int main(void)` 的 `.h` | exit 0 | 提示没扫到任何引脚宏，exit 1 |
+| 契约自己就有 error | 图里没有主控（只有电阻和 LED） | 只报固件差异，契约 error 被吞 | `CONTRACT_NO_CONTROLLER` 进报告，exit 2 |
+
+### 真实输出（2026-12-08 实测）
+
+```
+$ python -m pincontract check fixtures/case1-esp32s3-clean.json --firmware /nope
+固件没扫成功，未做校验（1 个问题）：
+  [FIRMWARE_PATH_MISSING] \nope：固件路径不存在
+退出码 1
+```
+
+空文件与二进制同理，退出码同样是 1，区别只在诊断代号（`FIRMWARE_EMPTY` / `FIRMWARE_BINARY`）。
+
+### 对应的回归测试
+
+`tests/test_robustness.py` 的 `CheckMustBeTrustworthy` 一组共 7 条，把上面每一种情形
+都钉成断言。这一组不追求覆盖率，它的作用是：以后谁把 `scan_firmware` 的 `problems` 从
+退出码里摘掉，测试立刻红。
+
+### 为什么这条比多支持一种写法更重要
+
+多支持一种引脚写法，用户少踩一次坑；而 check 假绿一次，用户就再也不看这份报告了。
+后者是工具存在意义的丧失，前者只是体验问题。
+
+## C12 写回固件不能毁工程
+
+`fix --apply` 以前是整文件 `read_text` + `write_text`，实测会：
+
+- CRLF 换行变 LF（Windows 工程 diff 全红）
+- GBK 注释变乱码（工程里几百行中文注释一起毁）
+- 写回后文件编码从 GBK 变成 UTF-8，编译器开始报奇怪的错
+
+现在按行改：编码与 BOM 从原文件探测（BOM → UTF-8 → GB18030 → latin-1），
+换行逐行保留，目标行的宏名对不上就跳过并报出来（行号漂了不硬改）。
+
+### 真实输出（2026-12-08 实测）
+
+```
+$ python -m pincontract fix fixtures/case2-esp32s3-repin.json --firmware fixtures/firmware/esp32s3-drift
+--- fixtures\firmware\esp32s3-drift\app_pins.h:7
+- #define BOARD_U1_LED_CTRL     4
++ #define BOARD_U1_LED_CTRL     7
+  (PIN_NUMBER_MISMATCH：4 -> 7（原理图 U1.7）)
+
+共 1 处待改。加 --apply 才会写回文件。
+退出码 3
+```
+
+注意 `exit 3`：dry-run 发现有待改项时返回 3，CI 才能把「有活没干」和「干完了」区分开。
+以前 dry-run 和 apply 都返回 0，流水线分不出这两种状态。
+
+### 对应的回归测试
+
+`FixMustPreserveBytes`（3 条：CRLF、GBK 中文注释、行号漂移跳过）+
+`ApplyFailurePaths`（4 条：文件读不到、行号越界、只读文件、plan 遇到坏输入）+
+`SourceDetection`（3 条：BOM、GBK、latin-1 兜底）。
+
+## C13 规则表与生成物自洽
+
+规则表写坏一条正则，以前要等到真正跑到那个器件才炸，而且是从 `re.match` 里甩出
+`re.PatternError` —— 用户看到的是 traceback，不是「哪条规则写错了」。
+
+现在 `RuleSet.load` 当场把每条正则编译一遍，报出规则 id 和字段名：
+
+```
+$ python -m pincontract gen fixtures/case1-esp32s3-clean.json --rules bad.json
+规则表 bad.json 解析失败：familyRules 的 x.match.pinName 的正则写坏了：'(unclosed'（missing ), unterminated subpattern at position 0）
+退出码 1
+```
+
+同一组还锁住三件自洽性：
+
+| 断言 | 为什么 |
+|---|---|
+| ESP32-S3 的 `IO0/IO3/IO45/IO46` 必须锁，`IO2/IO12/IO15` 必须不锁 | 初代 ESP32 的 strap 规则不能误伤 S3 板子 |
+| `N8R8` 模组的 `IO26–IO32` 锁，`N4` 模组的不锁 | 型号让位：更具体的规则优先 |
+| `gen` 出的头文件必须过自己的 `check`（零差异） | 生成物过不了自己的校验，等于规则表在自相矛盾 |
+| `--prefix MYBOARD_` 生成的宏回头过 `check --prefix MYBOARD_` 必须零误报 | 自定义前缀要贯通生成与校验两侧 |
+| PlatformIO 的宏名必须是头文件宏名的子集 | 两处各起一套名字，固件里就会有两个真相 |
+
+最后两条以前都不成立：`--prefix` 只影响生成不影响校验，于是自定义前缀的工程全是假警报；
+PlatformIO 片段自己另起一套命名，跟头文件对不上。

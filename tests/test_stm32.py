@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import os
 import subprocess
 import sys
@@ -53,7 +52,7 @@ class Stm32HalTest(unittest.TestCase):
 
     def test_default_family_unchanged(self):
         # 不带 --family/--hal 时行为与旧版完全一致：无 HAL 文件输出
-        with tempfile.TemporaryDirectory() as td:
+        with tempfile.TemporaryDirectory():
             r = _run(["gen", str(FIXTURES / "case1-esp32s3-clean.json")])
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertNotIn("GPIO_PIN_", r.stdout)

@@ -66,5 +66,5 @@ python capture.py --project pincontract-demo --header board_pins.h
 
 - daemon 昨夜会死。`easyeda daemon start` 是前台阻塞的，`ops_bash` 直接跑会 120s 超时，
   必须走后台 job。daemon 没有 `status` 子命令，只能打 `/health`。
-- daemon 端口 60832，日志 `C:\Users\ASUS\.easyeda-agent\daemon.log`。
+- daemon 端口 60832，日志在用户目录下 `.easyeda-agent/daemon.log`。
 - 生成物 `board_pins.h` / `snapshot.json` / `contract.json` 会落在仓库根，录完记得清掉。

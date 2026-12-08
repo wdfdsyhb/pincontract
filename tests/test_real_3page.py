@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from pincontract.contract import RuleSet, build_contract  # noqa: E402
-from pincontract.ingest import load_snapshot, parse_snapshot  # noqa: E402
+from pincontract.ingest import parse_snapshot  # noqa: E402
 from pincontract.pcbcheck import compare_pcb  # noqa: E402
 
 LIVE = ROOT / "demo" / "snapshot-3page-pcb.json"
