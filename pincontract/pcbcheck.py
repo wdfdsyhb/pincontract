@@ -18,6 +18,25 @@ from .model import Snapshot
 
 def compare_pcb(snapshot: Snapshot) -> list[Conflict]:
     if not snapshot.pcb_available:
+        # 快照带了 pcb 块却抓失败（--with-pcb 但 dump 出错/板空/无网表）：
+        # 必须报出来，不能静默 exit 0——否则 CI 把"抓失败"当"没启用"放行。
+        # pcb 块整个不存在才是用户主动没启用三层校验，那才安静跳过。
+        failed = snapshot.raw.get("pcbCaptureFailed")
+        if failed:
+            note = snapshot.raw.get("pcbFailureNote") or "原因未知"
+            return [Conflict(
+                code="PCB_CAPTURE_FAILED",
+                severity="error",
+                macro="",
+                firmware_pin=None,
+                schematic_pin=None,
+                net=None,
+                message="PCB 实测网络抓取失败，图↔板对账没跑：{}".format(note),
+                fix="确认 EDA 里 PCB 文档已打开且已导入网表，重跑 capture --with-pcb；"
+                    "若确实不需要第三层校验，抓快照时别加 --with-pcb",
+                file="",
+                line=0,
+            )]
         return []
 
     sch: dict[str, set[str]] = {n.net: set(n.pins) for n in snapshot.nets}
@@ -73,9 +92,15 @@ def compare_pcb(snapshot: Snapshot) -> list[Conflict]:
         # 都可能用 A1/K2/MP 这类编号。此时按 designator.pin 严格比会报一堆假差异。
         # 先退一步按位号集合比：位号对得上就只提示「编号口径不同」，不算错误。
         if _owners(members) == _owners(board):
+            # 只有"脚数相同、编号不同"才是换脚（图 U1.7 / 板 U1.4）。
+            # 板侧脚数多一个（EP 散热盘 U1.32）或少一个是额外/缺失焊盘，
+            # 不是换脚，落到下面的 PCB_PAD_NUMBER_DIFFERS（info）即可，
+            # 否则每块带散热片的板都会被误判成改版事故。
             swapped = [
                 d for d in sorted(_owners(members))
-                if desig_aligned.get(d) and _pins_of(members, d) != _pins_of(board, d)
+                if desig_aligned.get(d)
+                and len(_pins_of(members, d)) == len(_pins_of(board, d))
+                and _pins_of(members, d) != _pins_of(board, d)
             ]
             if swapped:
                 detail = "；".join(

@@ -22,7 +22,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "fixtures"))
 
 from build_fixtures import CASE1, CASE2, CASE5  # noqa: E402
-from pincontract.cli import main  # noqa: E402
+from pincontract.cli import exit_code_for, main  # noqa: E402
 from pincontract.contract import RuleSet, build_contract  # noqa: E402
 from pincontract.fix import apply as fix_apply  # noqa: E402
 from pincontract.fix import plan as fix_plan  # noqa: E402
@@ -235,6 +235,92 @@ class CaptureGateTest(unittest.TestCase):
         self.assertIn("result", obj)
         self.assertIn("components", obj["result"])
 
+
+
+class MacroDirectionTest(unittest.TestCase):
+    """第三轮：宏校验方向错位。真漂移要报 error，值对的简写宏名不能误报。"""
+
+    def _conflicts(self, case, defines):
+        contract = contract_of(case)
+        with tempfile.TemporaryDirectory() as td:
+            h = Path(td) / "app_pins.h"
+            h.write_text("\n".join(defines) + "\n", encoding="utf-8")
+            fw = scan_firmware([str(h)])
+            return check(contract, fw.pins, prefix="BOARD_")
+
+    def test_short_macro_name_real_drift_is_error(self):
+        # case2: LED_CTRL 在 U1.7，固件简写宏 LED 还写 4（真漂移）
+        cs = self._conflicts(CASE2, ["#define LED 4"])
+        self.assertEqual(exit_code_for(cs), 2)
+        self.assertTrue(any(c.code == "PIN_NUMBER_MISMATCH" and c.severity == "error" for c in cs))
+
+    def test_short_macro_name_correct_value_not_reported(self):
+        # case2: LED 写 7，值对；不能报 MACRO_MISSING_FOR_NET
+        cs = self._conflicts(CASE2, ["#define LED 7"])
+        self.assertEqual(exit_code_for(cs), 0)
+        self.assertFalse(any(c.severity == "error" for c in cs))
+
+    def test_full_macro_correct_value_not_reported(self):
+        cs = self._conflicts(CASE2, ["#define BOARD_U1_LED_CTRL 7"])
+        self.assertEqual(exit_code_for(cs), 0)
+        self.assertFalse(any(c.severity == "error" for c in cs))
+
+
+class SegmentedComponentTest(unittest.TestCase):
+    """第三轮：同 primitiveId 分段导出的器件按脚号合并，不整条丢网络。"""
+
+    def test_segmented_records_merge_and_keep_nets(self):
+        doc = json.loads(json.dumps(CASE1))
+        comps = doc["result"]["components"]
+        u1 = comps[0]
+        first = json.loads(json.dumps(u1))
+        first["pins"] = [p for p in first["pins"] if p["number"] in ("1", "2", "3", "4")]
+        second = json.loads(json.dumps(u1))
+        second["pins"] = [p for p in u1["pins"] if p["number"] in ("5", "8", "9")]
+        comps[:] = [first, second] + comps[1:]
+        snap = snap_of(doc)
+        merged = snap.component("U1")
+        nets = {p.net for p in merged.pins}
+        self.assertIn("BUTTON", nets)   # U1.5，若整条丢就没了
+        self.assertIn("I2C_SDA", nets)  # U1.8
+        self.assertIn("I2C_SCL", nets)  # U1.9
+        self.assertTrue(any(d.get("kind") == "duplicate_merged" for d in snap.dropped))
+        con = build_contract(snap, RULES)
+        self.assertTrue(any(i.code == "DUPLICATE_COMPONENT_MERGED" for i in con.issues))
+
+
+class PcbCaptureFailureTest(unittest.TestCase):
+    """第三轮：--with-pcb 抓失败要报 error；没启用则安静跳过。"""
+
+    def test_failure_reported_not_silent(self):
+        doc = json.loads(json.dumps(CASE1))
+        doc["result"]["pcb"] = {"available": False, "note": "pcb dump 失败（退出码 2）"}
+        conflicts = compare_pcb(snap_of(doc))
+        self.assertTrue(any(c.code == "PCB_CAPTURE_FAILED" and c.severity == "error" for c in conflicts))
+
+    def test_not_enabled_silent(self):
+        self.assertEqual(compare_pcb(snap_of(CASE1)), [])
+
+
+class ThermalPadNotSwappedTest(unittest.TestCase):
+    """第三轮：板上多一个散热盘（EP/U1.32）不算换脚，只报 info。"""
+
+    def test_extra_thermal_pad_is_info(self):
+        doc = json.loads(json.dumps(CASE2))
+        pcb = []
+        for n in doc["result"]["nets"]:
+            pins = list(n["pins"])
+            if n["net"] == "LED_CTRL":
+                pins = ["U1.4" if p == "U1.7" else p for p in pins]  # 真换脚
+            if n["net"] == "GND":
+                pins.append("U1.32")  # 多一个散热盘
+            pcb.append({"net": n["net"], "pins": pins, "degree": len(pins)})
+        doc["result"]["pcb"] = {"available": True, "boardName": "demo", "nets": pcb}
+        conflicts = compare_pcb(snap_of(doc))
+        gnd = [c for c in conflicts if c.net == "GND"]
+        led = [c for c in conflicts if c.net == "LED_CTRL"]
+        self.assertTrue(all(c.severity == "info" for c in gnd))  # 散热盘不升级
+        self.assertTrue(any(c.code == "PCB_PIN_SWAPPED" and c.severity == "error" for c in led))  # 真换脚仍报
 
 if __name__ == "__main__":
     unittest.main()

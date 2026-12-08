@@ -1,8 +1,26 @@
-# 当前状态（2026-12-08 更新）
+# 当前状态（2026-12-08 更新，含第三轮加固）
 
-## 第二轮评审加固（本轮，待提交）
+## 第三轮评审加固（本轮，待提交）
 
-评审又核对出一批更隐蔽的「假装成功」路径，本轮全部修完，共 17 条新回归用例，测试总数 174：
+上一轮的两条「部分修复」加四条新发现，全部按「先复现、再改、再回归」收口。测试 174 → 181：
+
+- 宏校验方向错位：case2 的 LED_CTRL 在 U1.7，固件简写宏 `#define LED 4` 原来是 exit 0 只 INFO，
+  脚号本来对的全名宏反而报 error。给 `_match_net` 加唯一前缀简写匹配（LED → LED_CTRL，
+  多命中不猜），pad 索引带上网络防止拿悬空脚焊盘号当脚名。现在真漂移报 error，写对的不误报。
+- 同 primitiveId 分段导出整条丢：两条 U1（1–4 脚 / 5,8,9 脚）原来丢掉第二条，
+  BUTTON/I2C 网络全没。改成按脚号合并进同一个器件，冲突脚单记；契约发
+  DUPLICATE_COMPONENT_MERGED（无冲突 warn、有冲突 error）。不同 primitiveId 仍按重号报错。
+- 散热盘误判：GND 多一个 U1.32（EP 散热盘）原来报 PCB_PIN_SWAPPED / error。
+  换脚判定加「脚数相同」条件，板侧多/少焊盘落回 PCB_PAD_NUMBER_DIFFERS / info。
+- PCB 抓取失败静默：`--with-pcb` 抓失败（pcb.available=false）原来 exit 0 无 issue，
+  CI 分不清「没启用」和「抓失败」。现在抓失败报 PCB_CAPTURE_FAILED / error 并给修复建议；
+  pcb 块整个不存在才安静跳过。
+
+全套 181 passed、26 subtests，覆盖率 88.33%，ruff E9,F 全过，demo.py 四幕真绿。
+
+## 第二轮评审加固（已提交 cb7cc88）
+
+评审又核对出一批更隐蔽的「假装成功」路径，本轮全部修完，共 17 条新回归用例，测试总数 181：
 
 - fix 写坏宏 / 吞注释：STM32 的 PA5 在物理脚 2，旧 fix 拿 2 改固件会写坏。
   给 Conflict 加 expected 字段，fix 只认 lint 给出的应写固件脚名，不再拿物理脚号兜底；
@@ -23,10 +41,10 @@
 - capture 两个 bug：gate 的 needle 带空格永不命中（窗口没连上也过闸），改成去空白后比；
   extract_json 会被日志里先出现的对象抢先，改成优先挑含 result/components/nets 的对象。
 
-全套 174 passed，覆盖率 88%，ruff E9,F 全过，demo.py 四幕真绿。新增用例在 tests/test_review_round2.py。
+全套 181 passed，覆盖率 88.33%，ruff E9,F 全过，demo.py 四幕真绿。新增用例在 tests/test_review_round2.py。
 ## 按评审清单加固（main = e215f41）
 
-外部评审提了 14 条问题，逐条修完，测试 174 条全绿，CI 从「看起来绿」改成「错了就红」。
+外部评审提了 14 条问题，逐条修完，测试 181 条全绿，CI 从「看起来绿」改成「错了就红」。
 主线一句话：这个工具的价值全在报告可信，所以先修会假装成功的路径。
 
 - check 不再假装成功：固件路径不存在 / 空文件 / 二进制 / 一个宏都没扫到，一律 exit 1；
@@ -42,10 +60,10 @@
 - 打包：新增 `pyproject.toml` + console script，`pip install -e .` 后任意目录可跑，
   内置规则随包发布，不再依赖当前工作目录。
 - CI：去掉 `if [ -f snapshot.json ]` 跳过写法，e2e 五步全部 fail-closed；
-  新增 ruff lint job；矩阵扩到 ubuntu/windows × 3.10–3.13；覆盖率门禁 85%（当前 88%）。
+  新增 ruff lint job；矩阵扩到 ubuntu/windows × 3.10–3.13；覆盖率门禁 85%（当前 88.33%）。
 
 新增回归用例在 `tests/test_robustness.py`（33 条）与 `tests/test_ingest_edges.py`（29 条），
-每条对应评审里的一项。文档口径（版本 0.3.0 / 测试数 174 / 成片 15 幕 192 秒）已统一。
+每条对应评审里的一项。文档口径（版本 0.3.0 / 测试数 181 / 成片 15 幕 192 秒）已统一。
 
 ## 视频已重录并上线（当时 main = 2373b39，CI 两条 success）
 

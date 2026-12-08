@@ -120,6 +120,7 @@ def parse_snapshot(
         )
 
     components: list[Component] = []
+    components_by_desig: dict[str, Component] = {}
     dropped: list[dict] = []
     seen: dict[str, str] = {}
     for item in body.get("components") or []:
@@ -136,33 +137,15 @@ def parse_snapshot(
             })
             continue
         primitive_id = str(item.get("primitiveId") or "")
-        if designator in seen:
-            # 同一位号出现两次一律不放过。以前只在 primitiveId 不同时才报，
-            # 于是「整份器件复制粘贴、连 primitiveId 都相同」的情况静默进了两个
-            # Component，最后表现为一堆莫名其妙的 DUPLICATE_FIRMWARE_PIN
-            # （评审实测到的那条）。同一 primitiveId 的重复按冗余记录丢弃。
-            if seen[designator] == primitive_id:
-                dropped.append({
-                    "kind": "duplicate",
-                    "reason": "同一位号与同一 primitiveId 重复出现，按冗余副本丢弃",
-                    "designator": designator,
-                    "primitiveId": primitive_id,
-                })
-                continue
-            raise IngestError(
-                "DUPLICATE_DESIGNATOR",
-                f"位号 {designator} 出现在多个 primitiveId 上（{seen[designator]} / {primitive_id}），"
-                "身份不明，先修位号再生成契约",
-            )
-        seen[designator] = primitive_id
+        # 先解析脚，不管这份记录是不是重复：同一位号同一 primitiveId 可能是
+        # 分段导出的（U1 的 1-4 脚一份、5/8/9 脚一份），整条丢掉第二份会让
+        # BUTTON/I2C 这些信号从契约里凭空消失，而且 dropped 里根本看不到。
         pins: list[Pin] = []
         for p in item.get("pins") or []:
             if not isinstance(p, dict):
                 continue
             number = str(p.get("number") or "").strip()
             if not number:
-                # 没脚号的脚在 PCB 上没法对位，但它在图上确实连着网络——
-                # 静默丢会让"网络成员"少一个，三层对账误报"板上多"。
                 dropped.append({
                     "kind": "pin",
                     "designator": designator,
@@ -179,21 +162,62 @@ def parse_snapshot(
                     net=(str(net).strip() if net not in (None, "") else None),
                 )
             )
-        pins.sort(key=_pin_sort_key)
-        components.append(
-            Component(
-                designator=designator,
-                primitive_id=primitive_id,
-                component_type=str(item.get("componentType") or ""),
-                name=str(item.get("name") or ""),
-                unique_id=str(item.get("uniqueId") or ""),
-                footprint=_as_text(item.get("footprint")),
-                supplier_id=str(item.get("supplierId") or ""),
-                x=_as_float(item.get("x")),
-                y=_as_float(item.get("y")),
-                pins=pins,
+        if designator in seen:
+            if seen[designator] == primitive_id:
+                # 同一 primitiveId 的分段记录：按脚号并进已有器件，不整条丢。
+                existing = components_by_desig[designator]
+                have = {p.number for p in existing.pins}
+                merged: list[str] = []
+                conflicts: list[str] = []
+                for pin in pins:
+                    if pin.number not in have:
+                        existing.pins.append(pin)
+                        have.add(pin.number)
+                        merged.append(pin.number)
+                    else:
+                        old = existing.pin(pin.number)
+                        if old is not None and (old.name, old.net) != (pin.name, pin.net):
+                            conflicts.append(pin.number)
+                if merged or conflicts:
+                    existing.pins.sort(key=_pin_sort_key)
+                    dropped.append({
+                        "kind": "duplicate_merged",
+                        "reason": "同一位号与同一 primitiveId 的分段记录：合并脚 {}，脚号冲突 {}".format(
+                            ",".join(merged) or "无", ",".join(conflicts) or "无"),
+                        "designator": designator,
+                        "primitiveId": primitive_id,
+                        "mergedPins": merged,
+                        "conflictPins": conflicts,
+                    })
+                else:
+                    dropped.append({
+                        "kind": "duplicate",
+                        "reason": "同一位号与同一 primitiveId 完全重复，按冗余副本丢弃",
+                        "designator": designator,
+                        "primitiveId": primitive_id,
+                    })
+                continue
+            raise IngestError(
+                "DUPLICATE_DESIGNATOR",
+                f"位号 {designator} 出现在多个 primitiveId 上（{seen[designator]} / {primitive_id}），"
+                "身份不明，先修位号再生成契约",
             )
+        seen[designator] = primitive_id
+        pins.sort(key=_pin_sort_key)
+        comp = Component(
+            designator=designator,
+            primitive_id=primitive_id,
+            component_type=str(item.get("componentType") or ""),
+            name=str(item.get("name") or ""),
+            unique_id=str(item.get("uniqueId") or ""),
+            footprint=_as_text(item.get("footprint")),
+            supplier_id=str(item.get("supplierId") or ""),
+            x=_as_float(item.get("x")),
+            y=_as_float(item.get("y")),
+            pins=pins,
         )
+        components.append(comp)
+        components_by_desig[designator] = comp
     if not components:
         raise IngestError("NO_COMPONENTS", "快照里没有任何器件；确认原理图页已加载且不是空页")
 
@@ -224,6 +248,11 @@ def parse_snapshot(
     pcb_available = False
     pcb_nets: list[Net] = []
     pcb_body = body.get("pcb")
+    # 区分"没启用 PCB 对账"（pcb 块整个不存在）和"带了 --with-pcb 但抓取失败"
+    # （pcb 块存在、available=false、带 note）。后者必须浮出来，否则 CI 分不清
+    # 用户压根没抓和抓了没抓到，会把失败当成功放行。
+    pcb_capture_failed = isinstance(pcb_body, dict) and not pcb_body.get("available")
+    pcb_failure_note = str(pcb_body.get("note") or "") if pcb_capture_failed else ""
     if isinstance(pcb_body, dict) and pcb_body.get("available"):
         pcb_available = True
         for n in pcb_body.get("nets") or []:
@@ -275,7 +304,13 @@ def parse_snapshot(
         floating_pins=sorted(floating),
         pcb_available=pcb_available,
         pcb_nets=pcb_nets,
-        raw={"source": source, "sha256": digest, "body": body},
+        raw={
+            "source": source,
+            "sha256": digest,
+            "body": body,
+            "pcbCaptureFailed": pcb_capture_failed,
+            "pcbFailureNote": pcb_failure_note,
+        },
         dropped=dropped,
     )
 

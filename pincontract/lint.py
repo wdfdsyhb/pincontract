@@ -451,12 +451,17 @@ def check(
 
     pin_lookup: dict[tuple[str, str], dict] = {}
     # 焊盘号 -> (位号, 脚名, 固件编号)：识别"把模块焊盘号当 IO 号写进固件"
-    pad_index: dict[str, tuple[str, str, str]] = {}
+    # 焊盘号 -> (位号, 脚名, 固件编号, 网络)：第 4 位用于确认"这只焊盘确实属于
+    # 宏名指向的那条网络"，避免把别的脚的焊盘号误当成本网络的脚名提示。
+    pad_index: dict[str, tuple[str, str, str, str | None]] = {}
     for ctrl in doc["controllers"]:
         for pin in ctrl["pins"]:
             pin_lookup[(ctrl["designator"], pin["number"])] = pin
             if pin["firmwarePin"]:
-                pad_index.setdefault(_norm(pin["number"]), (ctrl["designator"], pin["name"], pin["firmwarePin"]))
+                pad_index.setdefault(
+                    _norm(pin["number"]),
+                    (ctrl["designator"], pin["name"], pin["firmwarePin"], pin["net"]),
+                )
 
     for sig in doc["signals"]:
         if not sig["controllers"]:
@@ -599,7 +604,15 @@ def check(
                     )
                 elif target is None:
                     pad = pad_index.get(_norm(fp.pin))
-                    pad_hit = pad is not None and pad[0] == d and _norm(pad[2]) != _norm(fp.pin)
+                    # 焊盘号提示只对"确实属于这条网络的脚"成立。反例：case2 里
+                    # U1.4 已悬空（net=None），LED 从它挪到 U1.7 后固件还写 4；
+                    # 若不看网络就提示"4 是焊盘号应写 IO4"，等于把真漂移指成对的。
+                    pad_hit = (
+                        pad is not None
+                        and pad[0] == d
+                        and _norm(pad[2]) != _norm(fp.pin)
+                        and bool(pad[3]) and _norm(pad[3]) == _norm(net)
+                    )
                     if pad_hit:
                         conflicts.append(
                             Conflict(
@@ -874,4 +887,18 @@ def _match_net(candidate: str, nets: list[str]) -> str | None:
         if norm == nn or norm.endswith("_" + nn):
             if best is None or len(nn) > len(re.sub(r"[^0-9A-Za-z]+", "_", best).strip("_").upper()):
                 best = n
-    return best
+    if best is not None:
+        return best
+    # 前缀简写：宏名是网络名的前几段（LED -> LED_CTRL、BUTTON -> BUTTON_IN）。
+    # 只在唯一命中时采用；LED 同时对应 LED_CTRL 和 LED_A 时不猜，交给降级判定
+    # 按脚号处理。第一段至少 3 字符，免得 IO 这种短前缀把 IO4/IO5 全吞进来。
+    cparts = [p for p in norm.split("_") if p]
+    if not cparts or len(cparts[0]) < 3:
+        return None
+    hits: list[str] = []
+    for n in nets:
+        nn = re.sub(r"[^0-9A-Za-z]+", "_", n).strip("_").upper()
+        nparts = [p for p in nn.split("_") if p]
+        if len(nparts) > len(cparts) and nparts[:len(cparts)] == cparts:
+            hits.append(n)
+    return hits[0] if len(hits) == 1 else None

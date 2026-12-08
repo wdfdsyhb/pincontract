@@ -454,6 +454,22 @@ def build_contract(
                     fix="回原理图给它编个位号（工具 → 位号管理器），否则它在契约和 PCB 对账里都不存在",
                 )
             )
+        elif item.get("kind") in ("duplicate", "duplicate_merged"):
+            # 分段导出的同一器件记录：已按脚号合并，但要在契约里留痕，
+            # 免得用户以为脚是凭空多出来的。冲突脚是同号不同内容，需要人核。
+            conflicts = item.get("conflictPins") or []
+            issues.append(
+                Issue(
+                    code="DUPLICATE_COMPONENT_MERGED",
+                    severity="warn" if not conflicts else "error",
+                    subject=str(item.get("designator") or "-"),
+                    message="位号 {} 有同一 primitiveId 的分段记录，已按脚号合并（合并脚 {}；脚号冲突 {}）".format(
+                        item.get("designator") or "-",
+                        ",".join(item.get("mergedPins") or []) or "无",
+                        ",".join(conflicts) or "无"),
+                    fix="核对合并后的器件脚是否完整；同号不同内容的脚以原理图为准",
+                )
+            )
         elif item.get("kind") == "pin":
             issues.append(
                 Issue(
