@@ -121,6 +121,19 @@ _PLACEHOLDER_OR_HEADER_NAME_RE = re.compile(
 )
 
 
+# 开发板 / 评估板：整块板把 MCU 引到排针上，在原理图里是一颗"器件"，
+# 脚名是排针序号（1、2、3…），没有 IO 语义。名字带这些型号特征 + 无 IO 脚名
+# 说明它是板子不是芯片（第十二轮）。真芯片靠 IO 脚名这条硬证据先进第 3/4 级，
+# 不会走到这里；ESP32-S3-WROOM-1 这类模块脚名是 IO0…，同样先进硬证据。
+_DEV_BOARD_NAME_RE = re.compile(
+    r"(?:^|[_\-\s])(?:dk|devkit[a-z]?|dev[_\-\s]?board|nucleo|discovery|launchpad"
+    r"|eval(?:uation)?|evb|board|kit|pico)(?:$|[_\-\s\d])"
+    r"|^pico(?:$|[_\-\s])"
+    r"|^arduino|^micro:?bit|^beagle|^raspberry|^jetson|^teensy",
+    re.IGNORECASE,
+)
+
+
 def _is_connector_like(component) -> bool:
     """位号/器件类型/封装/名称任一明确指向连接器，就当它不是主控。"""
     if component.ref_prefix in _CONNECTOR_REF_PREFIXES:
@@ -221,10 +234,13 @@ def is_mcu(component) -> bool:
        排针脚名是纯数字序号，进不了这一条；占位符 + 真实封装 + IO 脚名也进得来，
        所以不再靠「脚数 ≥ 20」卡小脚数 MCU；
     4) 正向硬证据 B：真实 IC 封装 + ≥20 脚 + 至少 2 个 IO 脚名 → 是；
-    5) 名称强词（esp32/stm32/attiny/... 具体型号系列）：纯数字脚名 + 少脚 +
+    5) 开发板/评估板硬否：名字是整板型号（nRF52-DK、ESP32-DevKitC、Pico、
+       Nucleo、LaunchPad…）且一个 IO 语义脚名都没有 → 否。排在硬证据之后，
+       所以「开发板名字 + IO 脚名」的板上芯片仍判是；
+    6) 名称强词（esp32/stm32/attiny/... 具体型号系列）：纯数字脚名 + 少脚 +
        名字里还有 jtag/isp 这类调试词时判否（STM32-JTAG-14 这种排针），否则判是；
-    6) 名称连接器辅助词（jtag/isp/breakout/...）→ 否；
-    7) 弱词（mcu/soc/cpu/裸 msp430）配真实封装 + ≥8 脚 → 是。
+    7) 名称连接器辅助词（jtag/isp/breakout/...）→ 否；
+    8) 弱词（mcu/soc/cpu/裸 msp430）配真实封装 + ≥8 脚 → 是。
     """
     # 1) 反向硬证据
     if _is_connector_like(component):
@@ -260,17 +276,22 @@ def is_mcu(component) -> bool:
     if has_real_fp and pin_count >= 20 and io_like >= 2:
         return True
 
-    # 5) 名称强词（辅助）：纯数字脚名 + 少脚 + 名字带调试/排针词 → 是排针
+    # 5) 开发板/评估板硬否：名字是整板型号 + 一个 IO 语义脚名都没有 → 否。
+    # 排在硬证据 A/B 之后，所以脚名带 IO 的真模块/真芯片不会被这条误杀。
+    if io_like == 0 and _DEV_BOARD_NAME_RE.search(name):
+        return False
+
+    # 6) 名称强词（辅助）：纯数字脚名 + 少脚 + 名字带调试/排针词 → 是排针
     if any(h in blob for h in _MCU_STRONG_HINTS):
         if io_like == 0 and pin_count <= 20 and _CONNECTOR_NAME_RE.search(name):
             return False
         return True
 
-    # 6) 名称连接器辅助词
+    # 7) 名称连接器辅助词
     if _CONNECTOR_NAME_RE.search(name):
         return False
 
-    # 7) 弱词兜底：必须配真实身份，避免排针靠一个通用词混进来
+    # 8) 弱词兜底：必须配真实身份，避免排针靠一个通用词混进来
     weak = any(h in blob for h in _MCU_WEAK_HINTS)
     if weak and (fp or ctype) and pin_count >= 8:
         return True

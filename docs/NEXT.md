@@ -1,6 +1,24 @@
-# 当前状态（2026-12-08 更新，含第十一轮加固）
+# 当前状态（2026-12-08 更新，含第十二轮加固）
 
-## 第十一轮评审加固（本轮，待发版）
+## 第十二轮评审加固（本轮，待发版）
+
+第十一轮把判定顺序换对了，但缺硬证据时还有缝：开发板排针（整块板引到排针，
+脚名是序号）在 componentType=part、封装写成 XH、名字是 nRF52-DK / ESP32-DevKitC /
+Pico 这类整板型号时，三条反向证据全落空，只能靠名字里的家族强词判——于是被判主控。
+
+- 开发板硬否：新增 `_DEV_BOARD_NAME_RE`，名字命中整板型号（dk / devkit / nucleo /
+  discovery / launchpad / evb / board / kit / pico / arduino / micro:bit / beagle /
+  raspberry / jetson / teensy）且一个 IO 语义脚名都没有 → 否。
+- 判据位置：排在硬证据 A/B 之后、强词之前。所以「开发板名字 + IO 脚名」的板上芯片
+  仍判主控（ESP32-S3-WROOM 这类模块脚名是 IO0…，不受影响），只有整板引排针才否。
+- 回归表合并：新建 `tests/test_controller_matrix.py`，把第 1–5 轮散落在
+  test_pincontract.py / test_robustness.py / test_review_round2.py 里的主控用例抽成
+  纯判定表（真 MCU 15 行、非主控 24 行、开发板 9 种 ×3 组），再加一条夹具文件级
+  集成（6 个 case*.json 的主控名单）。加上第十轮的 test_round10_regression.py，
+  现在 1–12 轮场景全在一处，动 is_mcu 两张表都要过。
+- 测试 212 → 217（矩阵 5 条，含 48 组 subTest）。
+
+## 第十一轮评审加固（已提交 6c3d27f，发版 v0.3.9）
 
 第十轮还在词表里打补丁，这轮换判据顺序：硬证据先行，名称词只做辅助。
 
@@ -206,7 +224,7 @@ pcbcheck 直接 import 并复用 is_mcu，主控清单与契约、--list-control
   新增 ruff lint job；矩阵扩到 ubuntu/windows × 3.10–3.13；覆盖率门禁 85%（当前 88.75%）。
 
 新增回归用例在 `tests/test_robustness.py`（33 条）与 `tests/test_ingest_edges.py`（29 条），
-每条对应评审里的一项。文档口径（版本 0.3.9 / 当前测试数 212 / 覆盖率 89% / 成片 15 幕 192 秒）已统一；上文各历史段落保留当时实测数。
+每条对应评审里的一项。文档口径（版本 0.3.10 / 当前测试数 217 / 覆盖率 89% / 成片 15 幕 192 秒）已统一；上文各历史段落保留当时实测数。
 
 ## 视频已重录并上线（当时 main = 2373b39，CI 两条 success）
 
