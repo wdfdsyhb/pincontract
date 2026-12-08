@@ -1,4 +1,20 @@
-# 当前状态（2026-12-08 更新，含第五轮加固）
+# 当前状态（2026-12-08 更新，含第六轮加固）
+
+## 第六轮评审加固（本轮，待提交）
+
+中高优先级：主控判定不能按脚数阈值猜。根因是 pcbcheck 的 _controller_like 只看
+「脚数 ≥ 20」，与契约用的 roles.is_mcu（名称/封装线索 + IO 脚名）不等价：
+
+- 漏报：8 脚 ATtiny85 的 LED_A/LED_B 真交换，只报 info / exit 0。
+- 误报：20 脚排针 J2 的 GND 从 2 改 3，当成主控换脚报 error；同情况脚数不到 20 又不报，结论取决于阈值。
+
+修法：roles.is_mcu 补上 ATtiny/ATmega/AVR 家族词，加「IO 命名脚 ≥ 4 且占多数」这条小脚数线索；
+pcbcheck 直接 import 并复用 is_mcu，主控清单与契约、--list-controllers 同一判据。
+实测：ATtiny85 真交换报 PCB_PIN_SWAPPED/error，J2 数值焊盘差异降 PCB_PAD_NUMBER_DIFFERS/info。
+
+- pcb.available: null：pcb 块在手但可用标志拿不到，原来静默跳过对账。现在和布尔
+  false / 字符串 "false" 一样按抓失败，报 PCB_CAPTURE_FAILED/error，CI 不再分不清「没启用」和「抓失败」。
+- 回归测试 188 → 191（ControllerRoleTest 2 / PcbNullFlagTest 1）；当前 191 tests / 89% / ruff / demo 全绿。
 
 ## 第五轮评审加固（本轮 commit 700eaff，待发版）
 
@@ -19,7 +35,7 @@
   `git grep` 已为空。坑：姓名末字是「洪」U+6D2A，不是「海」U+6D77；callback 用 chr()
   构造汉字避开 PowerShell 多行中文吞码。
 - 回归测试 185 → 188：新增 PrefixedMacroAmbiguityTest（2）/ NumericCustomPadTest（1）；
-  当前口径 188 tests / 89% / ruff / demo 全绿。
+  当时口径 188 tests / 89% / ruff / demo 全绿（第六轮起 191）。
 
 ## 第四轮评审加固（已提交 13705d2，发版 v0.3.2）
 
@@ -104,7 +120,7 @@
   新增 ruff lint job；矩阵扩到 ubuntu/windows × 3.10–3.13；覆盖率门禁 85%（当前 88.75%）。
 
 新增回归用例在 `tests/test_robustness.py`（33 条）与 `tests/test_ingest_edges.py`（29 条），
-每条对应评审里的一项。文档口径（版本 0.3.3 / 当前测试数 188 / 覆盖率 89% / 成片 15 幕 192 秒）已统一；上文各历史段落保留当时实测数。
+每条对应评审里的一项。文档口径（版本 0.3.4 / 当前测试数 191 / 覆盖率 89% / 成片 15 幕 192 秒）已统一；上文各历史段落保留当时实测数。
 
 ## 视频已重录并上线（当时 main = 2373b39，CI 两条 success）
 

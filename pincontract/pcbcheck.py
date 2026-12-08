@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from .lint import Conflict
 from .model import Snapshot
+from .roles import is_mcu
 
 
 def compare_pcb(snapshot: Snapshot) -> list[Conflict]:
@@ -51,15 +52,10 @@ def compare_pcb(snapshot: Snapshot) -> list[Conflict]:
         head = desig + "."
         return {k[len(head):] for k in keys if k.startswith(head)}
 
-    def _controller_like(desig: str) -> bool:
-        """位号是否主控/IC：焊盘号就是原理图引脚号，脚集合变化=真换脚。
-
-        判据与 roles.is_mcu 一致（脚数 ≥ 20）。连接器、传感器、无源器件
-        脚少，焊盘号是封装自定义编号，纯数字差异（如 J1 图 2 / 板 3）
-        只是封装口径不同，不是换脚。评审第五轮实测的就是这个误判。
-        """
-        c = snapshot.component(desig)
-        return c is not None and len(c.pins) >= 20
+    # 主控清单和契约、--list-controllers 用同一判据 roles.is_mcu。
+    # 不再用本地的「脚数 >= 20」近似：评审实测它会漏掉 8 脚 ATtiny85 的
+    # 真换脚，又把 20 脚排针 J2 的 GND 2->3 误判成主控换脚。
+    mcu_desigs = {c.designator for c in snapshot.components if is_mcu(c)}
 
     def _same_pad_scheme(a: set[str], b: set[str]) -> bool:
         """两侧焊盘号是否同一套编号体系。
@@ -127,7 +123,7 @@ def compare_pcb(snapshot: Snapshot) -> list[Conflict]:
             # 否则每块带散热片的板都会被误判成改版事故。
             swapped = [
                 d for d in sorted(_owners(members))
-                if (desig_aligned.get(d) or _controller_like(d))
+                if (desig_aligned.get(d) or d in mcu_desigs)
                 and len(_pins_of(members, d)) == len(_pins_of(board, d))
                 and _pins_of(members, d) != _pins_of(board, d)
                 and _same_pad_scheme(_pins_of(members, d), _pins_of(board, d))

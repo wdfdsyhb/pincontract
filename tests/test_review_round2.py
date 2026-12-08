@@ -444,5 +444,76 @@ class NumericCustomPadTest(unittest.TestCase):
         self.assertTrue(any(c.code == "PCB_PAD_NUMBER_DIFFERS" and c.severity == "info" for c in gnd))
 
 
+
+class ControllerRoleTest(unittest.TestCase):
+    """第六轮：主控判定看角色而非脚数阈值，双向都要对。"""
+
+    def _doc(self, comp, nets, pcb_nets):
+        return {
+            "result": {
+                "netlistAvailable": True,
+                "components": [comp],
+                "nets": [
+                    {"net": n, "pins": p, "degree": len(p), "isGlobal": False}
+                    for n, p in nets
+                ],
+                "pcb": {
+                    "available": True,
+                    "nets": [
+                        {"net": n, "pins": p, "degree": len(p)}
+                        for n, p in pcb_nets
+                    ],
+                },
+            }
+        }
+
+    def test_small_mcu_swap_reported_as_error(self):
+        attiny = {
+            "designator": "U1", "primitiveId": "p1", "componentType": "IC",
+            "name": "ATtiny85", "footprint": "DIP-8",
+            "pins": [
+                {"number": "1", "name": "PB0", "net": "LED_A"},
+                {"number": "2", "name": "PB1", "net": "LED_B"},
+                {"number": "3", "name": "PB2", "net": None},
+                {"number": "4", "name": "GND", "net": "GND"},
+                {"number": "5", "name": "PB3", "net": None},
+                {"number": "6", "name": "PB4", "net": None},
+                {"number": "7", "name": "PB5", "net": None},
+                {"number": "8", "name": "VCC", "net": "+3V3"},
+            ],
+        }
+        nets = [("LED_A", ["U1.1"]), ("LED_B", ["U1.2"]),
+                ("GND", ["U1.4"]), ("+3V3", ["U1.8"])]
+        pcb = [("LED_A", ["U1.2"]), ("LED_B", ["U1.1"]),
+               ("GND", ["U1.4"]), ("+3V3", ["U1.8"])]
+        cs = compare_pcb(parse_snapshot(self._doc(attiny, nets, pcb)))
+        self.assertTrue(any(c.code == "PCB_PIN_SWAPPED" and c.severity == "error" for c in cs))
+
+    def test_20pin_header_not_treated_as_mcu(self):
+        pins = [
+            {"number": str(i), "name": str(i), "net": ("GND" if i == 2 else None)}
+            for i in range(1, 21)
+        ]
+        hdr = {
+            "designator": "J2", "primitiveId": "p2", "componentType": "Connector",
+            "name": "Conn_02x10", "footprint": "PinHeader_2x05", "pins": pins,
+        }
+        cs = compare_pcb(parse_snapshot(self._doc(hdr, [("GND", ["J2.2"])], [("GND", ["J2.3"])])))
+        self.assertFalse(any(c.code == "PCB_PIN_SWAPPED" for c in cs))
+        self.assertTrue(any(c.code == "PCB_PAD_NUMBER_DIFFERS" and c.severity == "info" for c in cs))
+
+
+class PcbNullFlagTest(unittest.TestCase):
+    """第六轮：pcb.available=null 按抓失败处理，不静默跳过。"""
+
+    def test_null_flag_is_capture_failed(self):
+        doc = json.loads(json.dumps(CASE1))
+        doc["result"]["pcb"] = {"available": None, "note": "没拿到结果"}
+        snap = parse_snapshot(doc)
+        self.assertFalse(snap.pcb_available)
+        self.assertTrue(snap.raw.get("pcbCaptureFailed"))
+        cs = compare_pcb(snap)
+        self.assertTrue(any(c.code == "PCB_CAPTURE_FAILED" and c.severity == "error" for c in cs))
+
 if __name__ == "__main__":
     unittest.main()

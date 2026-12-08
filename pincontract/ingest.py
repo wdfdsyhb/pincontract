@@ -254,7 +254,9 @@ def parse_snapshot(
     pcb_flag = _as_flag(pcb_body.get("available")) if isinstance(pcb_body, dict) else None
     # 字符串 "false"/"0"/"no" 必须和布尔 False 一样按抓失败处理；否则真值判定
     # 会把它当 available=true，后面 nets 是空的，冒出一堆 PCB_NET_MISSING_IN_BOARD。
-    pcb_capture_failed = isinstance(pcb_body, dict) and pcb_flag is not None and pcb_flag is not True
+    # available 为 null 或垃圾值也算抓失败：pcb 块在手却拿不到可用标志，
+    # 和布尔 false 一样是「抓了没抓到」，不能静默跳过让 CI 放行。
+    pcb_capture_failed = isinstance(pcb_body, dict) and pcb_flag is not True
     pcb_failure_note = str(pcb_body.get("note") or "") if pcb_capture_failed else ""
     if pcb_flag is True:
         pcb_available = True
