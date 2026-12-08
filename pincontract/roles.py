@@ -64,14 +64,19 @@ _RESERVED_NET_PERIPHERAL_RE = re.compile(
 
 _PASSIVE_PREFIXES = {"R", "C", "L", "FB", "D", "LED", "TVS", "F", "Y", "X", "Q", "DZ"}
 
-_MCU_HINTS = (
+# 名称词分级（第十轮收口，别再堆关键词打地鼠）：
+# 强词只放"具体芯片型号系列"，命中即真 MCU；通用词降为弱词，只做辅助。
+# 关键修正：裸 "msp430" 不能当强词——MSP430-JTAG-14 烧录排针名字里就有它。
+# 真 MSP430 芯片型号都带 G/F/E 系列字母（MSP430G2231、MSP430F5529），
+# 用 msp430g/msp430f/msp430e 精确命中，和排针的 "MSP430-JTAG" 区分开。
+_MCU_STRONG_HINTS = (
     "esp32", "esp8266", "stm32", "at32", "ch32", "gd32", "apm32", "n32",
-    "rp2040", "rp2350", "nrf52", "nrf53", "attiny", "atmega",
-    # PIC/MSP430 用精确家族号，不用裸 "avr"/"pic"：
-    # 裸词会按子串命中 AVR-ISP-6 这类烧录排针，把它误当主控（第六轮小回归）。
-    "msp430", "pic10", "pic12", "pic16", "pic18", "pic24", "pic32",
-    "mcu", "soc", "cpu", "单片机",
+    "rp2040", "rp2350", "nrf52", "nrf53",
+    "attiny", "atmega", "msp430g", "msp430f", "msp430e",
+    "pic10", "pic12", "pic16", "pic18", "pic24", "pic32",
 )
+# 弱词：只做辅助线索，不单独定主控，也不能压过名称里的连接器辅助词。
+_MCU_WEAK_HINTS = ("mcu", "soc", "cpu", "单片机", "msp430", "avr", "pic")
 
 _ROLE_POWER = "power"
 _ROLE_GROUND = "ground"
@@ -205,11 +210,26 @@ def is_mcu(component) -> bool:
     # 3) 上面都没命中，名称里的连接器词（jtag/breakout/isp/...）才作否的辅助证据。
     if _is_connector_like(component):
         return False
+    name_l = (component.name or "").lower()
     blob = f"{component.component_type} {component.name} {component.footprint}".lower()
-    if any(h in blob for h in _MCU_HINTS):
+    # 强词（具体型号系列）命中 → 真 MCU，优先于名称里的 jtag/debug 辅助词。
+    # 用具体型号词而非裸 msp430，是为了不让 MSP430-JTAG-14 这种排针靠家族词翻案。
+    if any(h in blob for h in _MCU_STRONG_HINTS):
         return True
+    # 名称里的连接器词是辅助否证据：没有强词撑腰时才否。
+    # MSP430-JTAG-14 没有 msp430g/f/e 强词，落到 jtag 这里被正确否掉。
     if _CONNECTOR_NAME_RE.search(component.name or ""):
         return False
+    # 弱词（mcu/soc/cpu/裸 msp430/avr/pic）只做辅助：配合多脚或端口脚名才认主控，
+    # 单独出现不足以定主控，避免排针靠一个通用词混进来。
+    weak = any(h in blob for h in _MCU_WEAK_HINTS)
+    fp = (component.footprint or "").lower()
+    ctype = (component.component_type or "").lower()
+    # 占位符名（={Manufacturer Part} 这类未解析值）：名称不能当身份，
+    # 但"真实封装（非排针/测试点）+ 多脚"仍是可信的 MCU 线索——
+    # 原始 sch read 的 STM32 常是这个形态，不能因名字是占位符就 NO_CONTROLLER。
+    placeholder = name_l.startswith('={')
+    has_real_fp = bool(fp) and not _CONNECTOR_FOOTPRINT_RE.search(fp) and not _CONNECTOR_TYPE_RE.search(ctype)
     # 多引脚 + 名字里带 IO/GPIO 命名的脚，也是 MCU 的强线索
     # GPn 是 Microchip PIC 的 GPIO 命名，Pn.m 是 TI MSP430 的端口命名，
     # 两种都不是 P[A-K]n 那一套，得单列，否则小脚数 MCU 会被当排针漏掉。
@@ -217,17 +237,22 @@ def is_mcu(component) -> bool:
         1 for p in component.pins
         if re.match(r"^(?:IO|GPIO|GP\d|P[A-K]\d{1,2}\b|P\d\.\d|PA\d)", p.name, re.IGNORECASE)
     )
-    # 小脚数 MCU（ATtiny85 / PIC10F200 / MSP430G2231 这类）：家族词表未必收录，但脚名是
-    # P<B-K>n / GPn / Pn.m 这种端口命名且占多数，就能和排针（纯数字脚名）、传感器
-    # （+3V3/GND/I2C_SDA）区分开。评审实测：只按脚数 >=20 会把真换脚漏成 info。
-    # 脚名兜底要求至少有点器件身份信息：类型/名称/封装全空只有脚名时，
-    # 可能是排针或占位符（X1 part），不能凭 GP0 这种脚名就认主控。
+    pin_count = len(component.pins)
+    if placeholder:
+        # 放宽：占位符 + 真实 IC 封装 + 足够多脚 → 认主控。
+        return has_real_fp and pin_count >= 20
+    # 身份门槛：类型/名称/封装全空、纯脚名（X1 part）不能凭 GP0 认主控。
     identity = f"{component.component_type or ''} {component.name or ''} {component.footprint or ''}".strip()
-    if not identity or (component.name or '').startswith('={'):
+    if not identity:
         return False
-    if io_like >= 4 and io_like * 2 >= len(component.pins):
+    if io_like >= 4 and io_like * 2 >= pin_count:
         return True
-    return len(component.pins) >= 20 and io_like >= 6
+    # 弱词兜底：名字/类型里写了 mcu/soc/cpu 这类通用词，加上真实封装或多脚，
+    # 也能认主控（脚名可能是纯数字，走不到 io_like 分支）。但弱词单独不算数，
+    # 必须配 fp/ctype 身份，避免排针靠一个通用词混进来。
+    if weak and (fp or ctype) and pin_count >= 8:
+        return True
+    return pin_count >= 20 and io_like >= 6
 
 
 def is_passive(component) -> bool:

@@ -1,6 +1,25 @@
-# 当前状态（2026-12-08 更新，含第九轮加固）
+# 当前状态（2026-12-08 更新，含第十轮加固）
 
-## 第九轮评审加固（本轮，待发版）
+## 第十轮评审加固（本轮，待发版）
+
+改了三轮还在打地鼠，这轮收口：名称词分级 + 占位符放宽 + 全量回归表固化。
+
+- 家族词优先让 MSP430-JTAG-14 翻案：裸 "msp430" 是强词，排针名字里就带它，
+  缺硬证据时（位号 U/P、封装普通）被认主控，与真 MSP430 同板报 5 条 MULTI / exit 2。
+  把词表拆两级——强词只放具体型号（esp32/stm32/attiny/atmega/msp430g/f/e/picXX），
+  裸 msp430/avr/pic/mcu/soc 降为弱词只做辅助。MSP430-JTAG-14 没 msp430g/f/e 强词，
+  落到 jtag 辅助词被正确否；MSP430F5529 这类真芯片照认。
+- 弱词接进兜底：通用词配合真实封装 + ≥8 脚也能认主控，但单独不算数，避免排针混进来。
+- 占位符误杀：={Manufacturer Part} 这类未解析名 + LQFP-48 + 28 脚的 STM32 原来
+  被身份门槛判非主控、NO_CONTROLLER（--controller 能绕过）。放宽为「占位符 + 真实 IC
+  封装（非排针/测试点）+ ≥20 脚」即认主控；纯数字脚名无封装的占位符仍不认。
+- 全量回归：新建 tests/test_round10_regression.py，把第六到十轮所有主控/连接器场景
+  固化成一张表（小脚数 MCU、AVR、连接器硬证据、辅助词、JTAG 排针、占位符、--controller），
+  以后动 is_mcu 先跑这里。测试 201 → 208（7 条，含多组 subTest）。
+- 保真：第八/九轮的 probe 全部不退化，MSP430-JTAG-14/GPIO-Breakout-6 仍非主控，
+  PIC10F200/ESP32-JTAG-Debug/ATmega 仍主控。
+
+## 第九轮评审加固（已提交 5b991ba，发版 v0.3.7）
 
 第八轮的排除规则矫枉过正：名称/封装/位号前缀里带 jtag、Socket、P 就一律否，
 把真 MCU 也杀了；--controller 显式指定同样失效。改成「类型为主、名称为辅、
@@ -14,7 +33,8 @@
 - --controller 强制入口：显式指定的位号即使 is_mcu=False 也无条件纳入契约，
   报 CONTROLLER_FORCED/info，不再 NO_CONTROLLER/exit 2。
 - 第八轮目标不退化：MSP430-JTAG-14 与 GPIO-Breakout-6 仍判非主控、不误报 MULTI。
-- 回归测试 197 → 201（ControllerPriorityRound9Test 4）；当前 201 tests / 89% / ruff / demo 全绿。
+- 回归测试 197 → 201（ControllerPriorityRound9Test 4）；
+  当时口径 201 tests / 89% / ruff / demo 全绿（第十轮起 208）。
 
 ## 第八轮评审加固（已提交 4aad8a4，发版 v0.3.6）
 
@@ -169,7 +189,7 @@ pcbcheck 直接 import 并复用 is_mcu，主控清单与契约、--list-control
   新增 ruff lint job；矩阵扩到 ubuntu/windows × 3.10–3.13；覆盖率门禁 85%（当前 88.75%）。
 
 新增回归用例在 `tests/test_robustness.py`（33 条）与 `tests/test_ingest_edges.py`（29 条），
-每条对应评审里的一项。文档口径（版本 0.3.7 / 当前测试数 201 / 覆盖率 89% / 成片 15 幕 192 秒）已统一；上文各历史段落保留当时实测数。
+每条对应评审里的一项。文档口径（版本 0.3.8 / 当前测试数 208 / 覆盖率 89% / 成片 15 幕 192 秒）已统一；上文各历史段落保留当时实测数。
 
 ## 视频已重录并上线（当时 main = 2373b39，CI 两条 success）
 
