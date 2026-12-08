@@ -100,6 +100,71 @@ class ControllerRoleFullRegressionTest(unittest.TestCase):
         bare = self._mk('U1', '', '', '={Manufacturer Part}', ['1', '2', '3', '4', '5', '6'])
         self.assertFalse(is_mcu(bare.component('U1')))
 
+    def test_round11_strong_word_in_header_name(self):
+        # 名字里的强词（STM32）压不过「纯数字脚名 + 调试词」这条排针特征。
+        cases = [
+            ('STM32-JTAG-14 无封装', 'U8', 'IC', '', 'STM32-JTAG-14'),
+            ('STM32-JTAG-14 DIP-14', 'U8', 'IC', 'DIP-14', 'STM32-JTAG-14'),
+            ('STM32-SWD-20 无封装', 'U8', 'IC', '', 'STM32-SWD-20'),
+        ]
+        numeric_pins = [str(i) for i in range(1, 15)]
+        for tag, desig, ctype, fp, name in cases:
+            with self.subTest(case=tag):
+                snap = self._mk(desig, ctype, fp, name, numeric_pins)
+                self.assertFalse(is_mcu(snap.component(desig)), tag)
+        # 名字带强词 + 真 IO 脚名，仍是主控（硬证据赢）
+        self.assertTrue(is_mcu(self._mk('U1', 'IC', 'LQFP-48', 'STM32-JTAG-Debug',
+                                        ['PA0', 'PA1', 'PA2', 'PA3', 'PB0', 'PB1',
+                                         'VCC', 'GND']).component('U1')))
+
+    def test_round11_placeholder_needs_no_pin_threshold(self):
+        # 占位符不再靠「脚数 ≥ 20」：IO 命名脚占多数就认，小脚数也认。
+        cases = [
+            ('12 脚 LQFP-48 STM32 占位符', 'LQFP-48',
+             ['PA5', 'PB0', 'PB6', 'PB7', 'PA9', 'PA10',
+              'PA13', 'PA14', 'PC13', 'PC14', 'PC15', 'PD0']),
+            ('8 脚 SOP-8 ATtiny 占位符', 'SOP-8',
+             ['PB0', 'PB1', 'PB2', 'PB3', 'PB4', 'PB5', 'GND', 'VCC']),
+        ]
+        for tag, fp, pins in cases:
+            with self.subTest(case=tag):
+                snap = self._mk('U1', 'IC', fp, '={Manufacturer Part}', pins)
+                self.assertTrue(is_mcu(snap.component('U1')), tag)
+        # 纯数字脚名的占位符仍不认（没有 IO 特征，不能靠猜）
+        bare = self._mk('U1', 'IC', 'LQFP-48', '={Manufacturer Part}',
+                        [str(i) for i in range(1, 13)])
+        self.assertFalse(is_mcu(bare.component('U1')))
+
+    def test_round11_real_mcu_with_jtag_in_name(self):
+        # 名字里有 jtag 但脚名是端口/IO 命名 → 真 MCU，靠硬证据认。
+        cases = [
+            ('MSP430-JTAG-MCU', 'U1', 'IC', 'LQFP-64', 'MSP430-JTAG-MCU',
+             ['P1.0', 'P1.1', 'P1.2', 'P1.3', 'P2.0', 'P2.1', 'P2.2', 'P2.3']),
+            ('ESP32-JTAG-Debug', 'U1', 'IC', 'QFN-48', 'ESP32-JTAG-Debug',
+             ['IO0', 'IO1', 'IO2', 'IO3', 'IO4', 'IO5', 'IO6', 'IO7']),
+            ('ATmega-JTAG-MCU', 'U1', 'IC', 'TQFP-32', 'ATmega-JTAG-MCU',
+             ['PD0', 'PD1', 'PD2', 'PD3', 'PB0', 'PB1', 'VCC', 'GND']),
+        ]
+        for tag, desig, ctype, fp, name, pins in cases:
+            with self.subTest(case=tag):
+                snap = self._mk(desig, ctype, fp, name, pins)
+                self.assertTrue(is_mcu(snap.component(desig)), tag)
+
+    def test_round11_placeholder_and_header_names_rejected(self):
+        # 名字本身就是排针/占位符描述 → 硬否，脚名再像 IO 也不算主控。
+        cases = [
+            ('part', 'X1', 'part'),
+            ('part-2', 'X1', 'part-2'),
+            ('GPIO-6', 'U2', 'GPIO-6'),
+            ('JST-Header', 'U2', 'JST-Header'),
+            ('Connector-Breakout', 'U2', 'Connector-Breakout'),
+        ]
+        io_pins = ['IO0', 'IO1', 'IO2', 'IO3', 'IO4', 'GND']
+        for tag, desig, name in cases:
+            with self.subTest(case=tag):
+                snap = self._mk(desig, 'IC', 'LQFP-48', name, io_pins)
+                self.assertFalse(is_mcu(snap.component(desig)), tag)
+
     def test_controller_override_unconditional(self):
         snap = self._mk('U1', '', '', '', ['1', '2', '3', '4', '5', '6'])
         self.assertFalse(is_mcu(snap.component('U1')))

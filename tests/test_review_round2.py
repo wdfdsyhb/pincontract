@@ -660,12 +660,25 @@ class ConnectorExclusionTest(unittest.TestCase):
         # 位号前缀 J（已在上面测过），这里覆盖类型/封装两条硬证据
         self.assertFalse(is_mcu(mk('U9', 'Connector', 'DIP-6', 'ESP32-Debug')))  # 类型
         self.assertFalse(is_mcu(mk('U9', 'IC', 'PinHeader_1x06', 'ESP32-Debug')))  # 封装
-        # 第九轮修正：家族词优先于名称里的辅助连接器词。
-        # ESP32-JTAG-Adapter 名字带 jtag，但 ESP32 是家族词，是真 MCU，不能误杀。
-        self.assertTrue(is_mcu(mk('U9', 'IC', 'DIP-6', 'ESP32-JTAG-Adapter')))
+        # 第十一轮修正：名字带强词不再自动放行。
+        # ESP32-JTAG-Adapter 是纯数字脚名的 6 脚适配板（排针性质），强词压不过
+        # 连接器特征，判否；真 MCU 靠 IO 命名脚这条硬证据进来（见下一条）。
+        self.assertFalse(is_mcu(mk('U9', 'IC', 'DIP-6', 'ESP32-JTAG-Adapter')))
         # 名称连接器词只作辅助：没有家族词时，jtag/breakout 才排除。
         self.assertFalse(is_mcu(mk('U9', 'IC', 'DIP-6', 'JTAG-Adapter')) )
         self.assertFalse(is_mcu(mk('U9', 'IC', 'DIP-6', 'Breakout-6')))
+        # 真 MCU 靠硬证据（IO 命名脚占多数）认，名字里的 jtag 只是辅助词。
+        def mkio(desig, ctype, fp, name, names):
+            return parse_snapshot({'result': {
+                'netlistAvailable': True,
+                'components': [{'designator': desig, 'primitiveId': 'pi',
+                                'componentType': ctype, 'name': name, 'footprint': fp,
+                                'pins': [{'number': str(i + 1), 'name': n, 'net': None}
+                                         for i, n in enumerate(names)]}],
+                'nets': [],
+            }}).components[0]
+        self.assertTrue(is_mcu(mkio('U9', 'IC', 'DIP-6', 'ESP32-JTAG-Adapter',
+                                    ['IO0', 'IO1', 'IO2', 'IO3', 'IO4', 'IO5'])))
         # 都不是连接器时，家族词仍能认出主控（排除规则不误伤）
         self.assertTrue(is_mcu(mk('U9', 'IC', 'QFN-6', 'ESP32-C3')))
 
