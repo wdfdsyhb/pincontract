@@ -266,6 +266,29 @@ class HtmlTest(unittest.TestCase):
         self.assertIn("PIN_NUMBER_MISMATCH", page)
         self.assertIn("PIN_NET_CHANGED", page)
 
+    def test_impact_rows_show_what_to_write(self):
+        """改版影响表里「应改成」必须写固件该写的值（7），不能是物理脚号。"""
+        snap1 = load_snapshot(CASE1)
+        snap2 = load_snapshot(CASE2)
+        from pincontract.lint import scan_firmware
+
+        report = impact_mod.analyse(
+            snap1, snap2, RULES, firmware_pins=scan_firmware([DRIFT]).pins
+        )
+        doc = build_contract(snap2, RULES).to_dict()
+        page = report_html.render_html(
+            doc,
+            conflicts=[c.to_dict() for c in report.new_conflicts],
+            changes=[c.to_dict() for c in report.changes],
+            impacts=[i.to_dict() for i in report.impacts],
+        )
+        self.assertIn("受影响的宏", page)
+        self.assertIn("BOARD_U1_LED_CTRL", page)
+        # 补丁新行里写的是 7，页面必须跟着
+        self.assertIn(">7<", page)
+        # 没宏指向的变更也要照样列出来，不能静默藏掉
+        self.assertIn("固件里没有宏指向这条变更", page)
+
     def test_cli_html_written_for_all_three_commands(self):
         tmp = Path(tempfile.mkdtemp(prefix="pc-html-"))
         for args, name in (

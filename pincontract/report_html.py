@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import re
 from html import escape
 from typing import Any
 
@@ -160,6 +161,59 @@ def _change_rows(changes: list[dict[str, Any]]) -> str:
     )
 
 
+_NEW_VALUE = re.compile(r"^\s*#\s*define\s+[A-Za-z_]\w*[ \t]+(\S+)")
+
+
+def _impact_rows(impacts: list[dict[str, Any]]) -> str:
+    """「这次改版要改哪几行」——impact 报告的主表。
+
+    每条变更挂一到多个宏：现在写的是什么、应该改成什么。应改成优先取补丁新行里的值，
+    那是固件该写的脚名/编号；没有补丁时退回冲突自带的 expected（同样不是物理脚号）。
+    """
+    rows = []
+    for item in impacts:
+        change = item.get("change") or {}
+        where = str(change.get("designator") or "-")
+        if change.get("pin") and change.get("pin") != "-":
+            where += "." + str(change.get("pin"))
+        patches = {p.get("macro"): p for p in (item.get("patches") or []) if p.get("macro")}
+        conflicts = item.get("conflicts") or []
+        if not conflicts:
+            rows.append(
+                "<tr>"
+                f'<td><code>{escape(where)}</code></td>'
+                f'<td colspan=3 class="mute">{escape(change.get("message") or "")}；固件里没有宏指向这条变更</td>'
+                "<td></td>"
+                "</tr>"
+            )
+            continue
+        for c in conflicts:
+            macro = c.get("macro") or "-"
+            patch = patches.get(macro)
+            new_val = ""
+            if patch:
+                m = _NEW_VALUE.match(patch.get("new") or "")
+                new_val = m.group(1) if m else ""
+            if not new_val:
+                new_val = c.get("expected") or ""
+            rows.append(
+                "<tr>"
+                f'<td><code>{escape(where)}</code></td>'
+                f"<td><code>{escape(macro)}</code></td>"
+                f'<td><code>{escape(c.get("firmwarePin") or "-")}</code></td>'
+                f'<td><code class="ok">{escape(new_val or "-")}</code></td>'
+                f'<td><code>{escape(c.get("code") or "-")}</code></td>'
+                "</tr>"
+            )
+    if not rows:
+        return ""
+    return (
+        "<h2>受影响的宏</h2>"
+        "<table><thead><tr><th>变更位置</th><th>宏</th><th>现在写的是</th>"
+        "<th>应改成</th><th>冲突</th></tr></thead><tbody>" + "".join(rows) + "</tbody></table>"
+    )
+
+
 def render_html(
     contract: dict[str, Any],
     *,
@@ -168,6 +222,7 @@ def render_html(
     version: str = "-",
     conflicts: list[dict[str, Any]] | None = None,
     changes: list[dict[str, Any]] | None = None,
+    impacts: list[dict[str, Any]] | None = None,
     firmware: str | None = None,
 ) -> str:
     """把 gen --json 的契约渲染成一页 HTML。conflicts/changes 有就一起画。"""
@@ -179,6 +234,7 @@ def render_html(
     unresolved = contract.get("unresolved") or []
 
     conflicts = list(conflicts or [])
+    impacts = list(impacts or [])
     n_err = sum(1 for c in conflicts if c.get("severity") == "error")
     n_warn = sum(1 for c in conflicts if c.get("severity") == "warn")
 
@@ -255,6 +311,8 @@ def render_html(
     if conflicts:
         parts.append("<h2>固件 ↔ 原理图 差异</h2>")
         parts.append(_conflict_rows(conflicts))
+    if impacts:
+        parts.append(_impact_rows(impacts))
     if changes:
         parts.append("<h2>改版变更</h2>")
         parts.append(_change_rows(changes))

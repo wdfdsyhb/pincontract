@@ -588,6 +588,7 @@ def cmd_impact(args: argparse.Namespace) -> int:
             version=__version__,
             conflicts=[c.to_dict() for c in report.new_conflicts],
             changes=[c.to_dict() for c in report.changes],
+            impacts=[i.to_dict() for i in report.impacts],
             firmware=str(args.firmware) if args.firmware else None,
         )
         if not _write_text(args.html, page):
