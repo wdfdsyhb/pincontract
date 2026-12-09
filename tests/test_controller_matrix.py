@@ -71,19 +71,32 @@ DEBUGGERS = [
     ("ST-Link-Probe", "ST-Link-Probe"),
 ]
 
-# 探针座 / 压接排线（第 14 轮）：TC2050、Tag-Connect、SWD 排线。
+# 探针座 / 压接排线（第 14 轮）：Tag-Connect、SWD 排线，加 TC20xx 家族。
 # 它们本身只是"焊盘/弹簧针 → 排线"的转接件，名字里照样能带 STM32。
-# 和调试器区别在于名字不含 link/dap/prog，靠 tc2050 / tag-connect / swd 挡住。
+# 和调试器区别在于名字不含 link/dap/prog，靠 tc20x0 家族 / tag-connect / swd 挡住。
+#
+# 第 15 轮：原来只收 TC2050 一个型号，TC2030 / TC2070 漏了。TC 系列是同一家的
+# 弹簧针座，型号按针距和针数排（TC2030 是 6 针 1.27mm，TC2050 是 10 针 1.27mm，
+# TC2070 是 10 针 2.54mm），逐型号列是列不完的，改按 tc20\d0 家族前缀匹配。
 PROBES = [
-    ("TC2050-STM32", "TC2050-STM32"),
+    # Tag-Connect / SWD 排线
     ("Tag-Connect-STM32", "Tag-Connect-STM32"),
-    ("TC2050", "TC2050"),
     ("Tag-Connect-6", "Tag-Connect-6"),
-    ("TC2050-ARM20", "TC2050-ARM20"),
     ("SWD-10", "SWD-10"),
     ("SWD-20", "SWD-20"),
     ("J-Link-SWD", "J-Link-SWD"),
     ("CMSIS-DAP-SWD", "CMSIS-DAP-SWD"),
+    # TC20xx 家族：13 轮只写死了 tc2050，14 轮补型号、15 轮改家族前缀
+    ("TC2050", "TC2050"),
+    ("TC2050-STM32", "TC2050-STM32"),
+    ("TC2050-ARM20", "TC2050-ARM20"),
+    ("TC2030", "TC2030"),
+    ("TC2030-STM32", "TC2030-STM32"),
+    ("TC2030-CTX-STM32", "TC2030-CTX-STM32"),
+    ("TC2030-IDC", "TC2030-IDC"),
+    ("TC2070", "TC2070"),
+    ("TC2070-STM32", "TC2070-STM32"),
+    ("TC2070-XK", "TC2070-XK"),
 ]
 
 
@@ -279,6 +292,20 @@ class ControllerMatrixTest(unittest.TestCase):
                 self.assertFalse(
                     is_mcu(mk("U1", "part", "XH", name, IO6)), tag)
 
+    def test_tc20xx_family_matched_by_prefix(self):
+        """TC20xx 家族按前缀匹配，不是逐型号写死。
+
+        第 15 轮：原来正则里只有 tc2050，TC2030 / TC2070 漏判。这里用没进
+        PROBES 表的型号（TC2010 / TC2090）验证家族前缀真的在起作用 —— 如果
+        哪天有人把正则改回逐型号硬编码，这两条会先红。
+        """
+        # 真实型号末位都是数字（TC2010/TC2030/TC2050/TC2070），带字母的
+        # TC20X0 不是型号，不在家族里 —— 边界留在正则的 \d 上，不额外放宽。
+        for model in ("TC2010", "TC2090"):
+            with self.subTest(model=model):
+                name = model + "-STM32"
+                self.assertFalse(
+                    is_mcu(mk("U11", "part", "DIP-10", name, [NUM] * 10)), name)
     def test_probe_with_io_pins_is_mcu(self):
         """探针座名字 + IO 命名脚 = 名字里的芯片型号本身，不是整板。
 

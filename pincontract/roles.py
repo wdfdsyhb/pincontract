@@ -137,14 +137,14 @@ _DEV_BOARD_NAME_RE = re.compile(
 
 
 # 调试器/烧录器：ST-Link、J-Link、CMSIS-DAP、DAPLink、ULINK、PICkit、ESP-Prog，
-# 以及 TC2050 / Tag-Connect / SWD 这类探针座与压接排线（第十四轮补）。
+# 以及 TC20xx 家族 / Tag-Connect / SWD 这类探针座与压接排线（第十四、十五轮补）。
 # 这些是"把 MCU 引到排针上再转 USB"的小板，名字里常带 STM32 / CMSIS 这类强词
 # （第十三轮）。它们和开发板一样是整板引排针，但名字不含 board/kit 那类词，
 # 单独列一张表。
 _DEBUGGER_NAME_RE = re.compile(
     r"st[_-]?link|j[_-]?link|cmsis[_-]?dap|\bdap\b|daplink|ulink|pickit"
     r"|esp[_-]?prog|wch[_-]?link|openocd|jtagice|\bprobe\b|debugger|programmer"
-    r"|tc[_-]?2050|tag[_-]?connect|\bswd\b|\bcmsis\b|\bjt(?:ag)?[_-]?swd\b"
+    r"|\btc[_-]?20\d0\b|tag[_-]?connect|\bswd\b|\bcmsis\b|\bjt(?:ag)?[_-]?swd\b"
     r"|\bicdi\b|\bcti\b|\bcortex[_-]?debug\b",
     re.IGNORECASE,
 )
