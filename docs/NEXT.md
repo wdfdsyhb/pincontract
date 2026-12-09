@@ -1,4 +1,4 @@
-# 当前状态（2026-12-09 更新，含 P0 三项功能，v0.4.0）
+# 当前状态（2026-12-09 更新，含 P0 三项与 P1 四项功能，v0.5.0）
 
 ## P0 功能：基线 / 改版影响 / HTML 看板（v0.4.0）
 
@@ -43,6 +43,69 @@
 
 测试 223 → 251（P0 三项 28 条：指纹不受行号影响、同宏改值算新错、写读语义、stale、
 新旧冲突分离、归属唯一、应改成取固件脚名、看板自包含无外链、外部字符串转义）。
+
+## P1 功能：watch / 补丁包 / 规则体检 / 生态导出（v0.5.0）
+
+P0 解决"人怎么看"，P1 解决"天天用起来顺不顺手"。四项都是小刀，切口选得很保守：
+能不引入依赖就不引入，能不替人做决定就不替。
+
+### `check --watch`
+
+保存即重跑，不用来回敲命令。**是轮询，不是文件系统事件**：inotify / FSEvents 要么装
+watchdog，要么自己写一堆平台分支；全项目承诺零依赖（评委机器裸跑 `python -m pincontract`
+就行），为这点体验引入依赖不划算。实现上按 `(st_mtime_ns, st_size)` 双指纹比较——
+只比 mtime 会漏同一秒内的两次保存。超时返回 `([], now)` 而不是抛异常，调用方自己决定
+是否继续。每轮只列前 5 个变化的文件名，免得刷屏。
+
+### `fix --patch FILE` / `--backup-dir DIR`
+
+不想让工具直接改文件的人，现在可以先出补丁、自己 review 再打。
+
+- 补丁用 `difflib.unified_diff` 生成，不手拼 hunk —— 自己算行号偏移是这类工具最容易
+  出错的地方，标准库已经把这块做对了。
+- **写补丁必须用 `write_bytes`，不能用 `write_text`**：Windows 上 `write_text` 会把
+  LF 翻成 CRLF，补丁里凭空多出一堆行尾差异，`git apply` 直接判 patch does not apply。
+  实测踩过。
+- diff 的行只去尾部 LF、保留 CR，CRLF 工程才打得动。
+- `--backup-dir` 先 `shutil.copy2` 备份（同名加 `.1` / `.2` 后缀）再写，备份失败就跳过
+  这个文件并在 `skipped` 里说明，不冒险。
+- 写完把文件重读一遍逐行对账：写成功不等于改对（磁盘满、杀毒回滚、编辑器盖回都见过），
+  对不上进 `mismatched`，命令返回 2。
+
+### `rules` / `rules --snapshot X --init -o draft.json`
+
+规则表是这套工具唯一的知识来源，写错一个正则不会立刻炸，要跑到那只脚才炸；漏一条规则
+的表现是一堆 unresolved。所以规则表本身也得能被检查。
+
+- `rules check`：正则能不能编译（**探测范围必须含 familyRules 里的 `match.pinName`**，
+  第一版只查顶层三个键，藏在 match 里的坏正则一条都报不出来）、id 是否重复、必填字段、
+  以及按需编号脚的覆盖率。最后再走一遍 `RuleSet.load` 兜底。
+- 覆盖率的分子分母都用 `_needs_number()` 口径：unresolved 的脚 + assignable 但推不出
+  编号的脚 + spare 但推不出编号的脚。理由是第一版只按 assignable/spare 筛，结果
+  PA5 明明接着 LED_CTRL 却不在缺口里 —— 接在信号网络上、正因没规则才推不出编号的脚，
+  `assignable` 恰好是 False。这是最该补的脚，却被筛掉了。
+- `rules --init`：按脚名字母前缀聚类出草案（PA + 数字 → PA 加捕获组）。带点号的
+  nRF 形态（P1.02）、解析不出的怪形状进 `needs-manual`，`pinName` 用一个永不命中的
+  占位 —— **宁可留个空让人填，也不猜**。
+- 草案写新文件、不动原表：自动生成的规则得人看一眼才进主干。
+
+### `gen --zephyr` / `gen --arduino`
+
+同一份契约能导到别的生态，就不用维护第二份引脚表。
+
+- Zephyr overlay：devicetree 节点 + 别名，`gpio_pin_configure_dt()` 直接用。只导
+  assignable/spare 且有网络的脚 —— 电源、地、固定功能脚在 Zephyr 里由 SoC pinctrl
+  和板级 dts 管，写进去反而冲突。网络名以 `_N` 结尾、`N_` 开头或等于 NRST/RESET 的
+  自动给 `GPIO_ACTIVE_LOW`。
+- Arduino `pins_arduino.h`：`static const uint8_t PIN_X = n;`。
+- 两家踩的是同一个坑：脚名解析不出来就写注释承认，不许猜。Zephyr 猜错端口编译能过但
+  灯不亮，比报错难查得多；Arduino 的引脚编号在 esp32 / stm32duino / nRF52 core 上含义
+  不同，生成物头部明确写了"这是芯片脚号，跨 core 前先核 variant.h"。
+
+测试 251 → 283（P1 四项 29 条：同秒保存靠 size 识别、diff 保留 CR、备份+写后自检、
+坏正则报错、重复 id 报 warn、覆盖率口径、草案不覆盖已有前缀、P1.02 落 needs-manual、
+四种脚名解析、overlay 只导信号脚、带 _N 的给 ACTIVE_LOW、arduino 不可解析只出注释）。
+
 
 ## 第十五轮评审加固（已发版 v0.3.13，commit 1f0b241）
 
@@ -320,7 +383,7 @@ pcbcheck 直接 import 并复用 is_mcu，主控清单与契约、--list-control
   新增 ruff lint job；矩阵扩到 ubuntu/windows × 3.10–3.13；覆盖率门禁 85%（当前 88.75%）。
 
 新增回归用例在 `tests/test_robustness.py`（33 条）与 `tests/test_ingest_edges.py`（29 条），
-每条对应评审里的一项。文档口径（版本 0.4.0 / 当前测试数 251 / 覆盖率 89.27% / 成片 15 幕 192 秒）已统一；上文各历史段落保留当时实测数。
+每条对应评审里的一项。文档口径（版本 0.5.0 / 当前测试数 283 / 覆盖率 86% / 成片 15 幕 192 秒）已统一；上文各历史段落保留当时实测数。
 
 ## 视频已重录并上线（当时 main = 2373b39，CI 两条 success）
 

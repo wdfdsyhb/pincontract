@@ -75,7 +75,7 @@ cd pincontract
 # 一键演示六幕：生成 → 校验 → 改版报错 → 修复回归 → 改版影响 → 看板
 python demo.py
 
-# 单元测试（251 条，纯标准库，不需要装 pytest）
+# 单元测试（283 条，纯标准库，不需要装 pytest）
 python -m unittest discover -s tests -v
 
 # 也可以装成命令用（可选）
@@ -104,7 +104,23 @@ $ -m pincontract gen case1-esp32s3-clean.json -o .../board_pins.h
 
 第 4 幕  按原理图改对固件，再校验一次
 已改写 1 个文件（1 处）
-扫了 6 个引脚宏，发现 0 条差异           退出码 0
+复验：剩余 0 条 error
+扫了 6 个引脚宏，发现 1 条差异   ← 剩下那条是 WARN（把 EN 脚当 GPIO 用），不拦 CI
+```
+
+后两幕（改版影响、看板）的输出：
+
+```
+第 5 幕  改版影响：这次改版要我改几行代码
+改版影响：变更 2 条｜受影响宏 1 个｜可自动修 1 处｜新增冲突 1 条｜改版前已有 1 条
+                                        退出码 2（只看这次改版引入的冲突）
+
+第 6 幕  看板：一页 HTML 说清引脚、冲突与本次变更
+看板: .../board.html（11287 字节，自包含无外链）
+
+结论
+  [✓] 生成头文件      [✓] 现有固件不误报   [✓] 改版后漂移被拦住
+  [✓] 修复后回到干净  [✓] 改版影响只报新增 [✓] 看板自包含可离线打开
 ```
 
 ## 四、接进真实的嘉立创EDA
@@ -131,9 +147,9 @@ python -m pincontract gen snapshot.json --list-controllers
 
 链路前提四条，缺一条都会拦在第一步：daemon 在跑、扩展 Enabled、Config 页签勾了「允许外部交互」、EDA 里打开着工程。
 
-## 五、日常怎么用：基线、改版影响、看板
+## 五、日常怎么用：基线、改版影响、看板、边改边查
 
-老工程接入、固件跟着改版走、结果给人看——这三件事各有专门的开关。
+老工程接入、固件跟着改版走、结果给人看、改固件时少敲命令——这四件事各有专门的开关。
 
 ```bash
 # 1. 老工程第一次接入：先签收历史，之后只报新增
@@ -153,7 +169,42 @@ python -m pincontract gen snapshot.json -o board_pins.h --html board.html
 
 看板是单文件：CSS 全内联，无 CDN、无字体、无 JS、无外链。评审或同事的机器没网也能开。
 
-## 六、三个测试案例
+改固件时还有三件配套的：
+
+```bash
+# 4. 边改边看：保存即重跑，不用来回敲命令
+python -m pincontract check snapshot.json --firmware src/ --watch
+
+# 5. 不想让工具直接改文件：出补丁，自己 review 后再打
+python -m pincontract fix snapshot.json --firmware src/ --patch fix.patch
+git apply fix.patch        # 或 patch -p0 < fix.patch；想留后路就再配 --backup-dir bak/
+
+# 6. 规则表自己也要体检：正则坏没坏、覆盖到几成、缺的能补什么
+python -m pincontract rules --snapshot snapshot.json --init -o pin-rules.draft.json
+```
+
+`--watch` 是轮询不是文件系统事件：全项目坚持零依赖，装 watchdog 就多一个评委机器上可能没有的东西。`--patch` 出的是标准 unified diff，行尾的 CR 原样保留，CRLF 工程也能直接 `git apply`；
+`--backup-dir` 先备份再写，写完还会把文件重读一遍逐行对账，写成功不等于改对。
+`rules --init` 只补"脚名换算成编号"这一层，草案写进新文件、不动原表——自动生成的规则得人看一眼才进主干。
+
+## 六、导到别的生态
+
+生成物不止 C 头文件一种：
+
+| 输出 | 开关 | 给谁用 |
+|---|---|---|
+| C 头文件 | `-o board_pins.h` | 多数裸机和 RTOS 工程 |
+| PlatformIO 片段 | `--pio pio.ini` | `build_flags` 里的 `-D` 宏，宏名与头文件逐字一致 |
+| STM32 HAL | `--family stm32 --hal hal_pins.h` | `GPIOx` + `GPIO_PIN_n` 两行式 |
+| Zephyr overlay | `--zephyr board.overlay` | devicetree 节点 + 别名，`gpio_pin_configure_dt()` 直接用 |
+| Arduino 常量 | `--arduino pins_arduino.h` | `static const uint8_t PIN_X = n;` |
+| 契约 JSON / Markdown / HTML | `--json` / `--markdown` / `--html` | 给脚本、给文档、给人看 |
+
+导出这两家踩的是同一个坑：脚名解析不出来就写注释承认，不许猜。Zephyr 猜错端口编译能过但灯不亮，
+比报错难查得多；Arduino 的引脚编号在 esp32 / stm32duino / nRF52 core 上含义不同，生成物头部明确
+写了"这是芯片脚号，跨 core 前先核 variant.h"。
+
+## 七、三个测试案例
 
 都是可直接跑的完整场景，固件样本在 `fixtures/firmware/`。
 
@@ -171,7 +222,7 @@ python -m pincontract gen snapshot.json -o board_pins.h --html board.html
 python -m pincontract check fixtures/case2-esp32s3-repin.json --firmware fixtures/firmware/esp32s3-drift
 ```
 
-## 七、判据都带理由
+## 八、判据都带理由
 
 `check` 报的每一类差异，都是踩过误报之后定下来的：
 
@@ -192,7 +243,7 @@ python -m pincontract check fixtures/case2-esp32s3-repin.json --firmware fixture
 - 电源/地脚、固定功能脚不进 `SIGNAL_MISSING_IN_FIRMWARE`，否则每条板子刷十几条噪音。
 - `warn` / `info` 不影响退出码。CI 只该被真错误拦住；要连 warn 一起拦就加 `--strict`。
 
-## 八、接进 CI
+## 九、接进 CI
 
 退出码就是为了这个设计的：`0` 干净、`1` 输入错误、`2` 有 error 级差异、`3`（仅 `fix`）有可自动修项但还没写回。
 
@@ -236,7 +287,7 @@ DeepSeek `deepseek-flash`、通义 `qwen-plus`、豆包 `doubao-seed-2-1-pro-260
 `demo/compat/report.json`，判定用 `docs/compat/verify_compat.py` 自动核对模型是否
 复述了期望编号与网络名。实测命令与记录见 [docs/COMPAT.md](docs/COMPAT.md)。
 
-## 九、目标验收表
+## 十、目标验收表
 
 对照立项时写的目标，逐条给可核验的证据。
 
@@ -251,15 +302,19 @@ DeepSeek `deepseek-flash`、通义 `qwen-plus`、豆包 `doubao-seed-2-1-pro-260
 | 7 | 抓出多主控抢线 | 案例 3：2 条 `NET_SHARED_BY_CONTROLLERS` | ✅ |
 | 8 | 能就地修复且不改风格 | `pincontract fix --apply` 保留 `GPIO_NUM_n` / `"PA5"` 原写法 | ✅ `pincontract/fix.py` |
 | 9 | 网表静音时拒绝出结论 | `case3-netlist-muted.json` 抛 `NETLIST_MUTED` | ✅ `test_muted_netlist_is_an_error` |
-| 10 | 至少 3 个可运行测试案例 | 见第五节，全部实跑 | ✅ |
-| 11 | 自动化测试 | `python -m unittest discover -s tests` | ✅ 251 tests OK（含 explain/PCB 对账/diff/STM32 HAL/多页合并/脚名归一化/生成物自洽/坏输入与写回安全/真实 3 页与 5 页工程用例） |
+| 10 | 至少 3 个可运行测试案例 | 见第七节，全部实跑 | ✅ |
+| 11 | 自动化测试 | `python -m unittest discover -s tests` | ✅ 283 tests OK（含 explain/PCB 对账/diff/STM32 HAL/多页合并/脚名归一化/生成物自洽/坏输入与写回安全/真实 3 页与 5 页工程用例） |
 | 12 | 零依赖、评委机器直接跑 | 只用标准库 | ✅ |
 | 13 | 能进 CI | 退出码 0/1/2 语义 + 自带 workflow | ✅ |
 | 14 | 老工程能渐进接入，不被历史问题一夜卡死 | `check --write-baseline` 签收一次，之后 `--baseline` 只报新增，压掉的条数照打 | ✅ 压 2 条报 0 条，退出码 0 |
 | 15 | 改版时能说清「要改哪几行」 | `impact old.json new.json --firmware src/`，新冲突与改版前的老账分开列 | ✅ 变更 2 条 / 新增冲突 1 条 / 老账 1 条 |
 | 16 | 结果能直接给人看，不依赖网络 | `gen ... --html board.html`，单文件无外链 | ✅ 11 KB 单页，离线可开 |
+| 17 | 改固件时能边改边看，不必反复敲命令 | `check snapshot.json --firmware src/ --watch`，保存即重跑，每轮报变了几个文件与最新退出码 | ✅ 追加一只宏后第 2 轮自动发现，条数 2 → 3 |
+| 18 | 不敢让工具直接改文件时也有办法 | `fix ... --patch fix.patch` 出标准 unified diff，`git apply` 生效；`--backup-dir` 先备份，写完重读对账 | ✅ 补丁含 `-4`/`+7` 两行，源码在打补丁前未被改动 |
+| 19 | 规则表本身能被检查，缺口能补 | `rules` 查正则/重复 id/字段/覆盖率；`rules --snapshot X --init -o draft.json` 出草案 | ✅ case1 覆盖率 24/24 = 100%，case5 自动生成 `auto-pa`/`auto-pb` |
+| 20 | 同一份契约能导到别的生态 | `gen ... --zephyr board.overlay --arduino pins_arduino.h` | ✅ ESP32 出 `<&gpio0 4 ...>`，STM32 出 `<&gpioa 5 ...>`，解析不出只写注释 |
 
-## 十、当前状态与边界
+## 十一、当前状态与边界
 
 **已端到端跑通**：`capture.py` → `easyeda sch read` → `pincontract gen` 这条链路在真实工程上实跑过。
 
@@ -281,7 +336,7 @@ DeepSeek `deepseek-flash`、通义 `qwen-plus`、豆包 `doubao-seed-2-1-pro-260
 
 `tests/test_pincontract.py::TestRealEdaSnapshot` 里 5 条用例直接读这份真实快照，快照不存在时整组 skip —— CI 无 EDA 环境照样绿，有快照就自动升级成真数据校验。
 
-**已验证**：真实 EDA 采集、解析、契约生成、头文件/表格/PlatformIO 输出、反向校验、自动修复、251 个单元测试（含 5 条单页 + 5 条真实 3 页 + 6 条真实 5 页工程用例，以及一组专门盯「工具假装成功」的坏输入用例）、一键演示、CI workflow（Windows + Linux × Python 3.10–3.13，覆盖率门禁 85%）。全部实跑，跑法与输出见上。`out/` 是自行生成的目录，不入库。
+**已验证**：真实 EDA 采集、解析、契约生成、头文件/表格/PlatformIO 输出、反向校验、自动修复、283 个单元测试（含 5 条单页 + 5 条真实 3 页 + 6 条真实 5 页工程用例，以及一组专门盯「工具假装成功」的坏输入用例）、一键演示、CI workflow（Windows + Linux × Python 3.10–3.13，覆盖率门禁 85%）。全部实跑，跑法与输出见上。`out/` 是自行生成的目录，不入库。
 
 **真机三层校验**：在 3 页原理图 + 已布线 PCB 的 `esp32s3-ai-module-board` 上跑通「图 → 固件 → 板」三层对账，原理图侧与 PCB 侧都是 46 器件 / 32 网络，`PCB_NET_*` 冲突 0 条。命令与完整输出见 [docs/CASES.md](docs/CASES.md) 的 C7。
 
@@ -291,7 +346,7 @@ DeepSeek `deepseek-flash`、通义 `qwen-plus`、豆包 `doubao-seed-2-1-pro-260
 - 规则表覆盖 ESP32 / STM32 / nRF / RP2040 四类命名。其他系列要加规则，不加就进 `unresolved`。
 - 网络名拼错不自动改。改哪个名字是人的决定，工具猜一个反而把错藏起来。
 
-## 十一、演示视频
+## 十二、演示视频
 
 在线看：**https://wdfdsyhb.github.io/pincontract/** —— 打开就能播，不用下载。
 
@@ -309,7 +364,7 @@ python tools/make_demo_video.py demo/video/pincontract-demo.mp4
 
 十五幕的旁白稿与分镜说明见 `docs/SUBMIT.md`。
 
-## 十二、为什么值得做
+## 十三、为什么值得做
 
 官方选题里有"嵌入式开发 AI 助手"，多数做法是让 AI 直接写固件。这条路的问题在于：AI 写代码需要引脚信息，而引脚信息恰恰是最容易错、最难验证的那部分。让 AI 猜引脚，等于把最不可靠的环节交给最会编的东西。
 

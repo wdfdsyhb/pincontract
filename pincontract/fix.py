@@ -61,11 +61,17 @@ class Patch:
 
 @dataclass
 class ApplyResult:
-    """写回结果。files/applied 分开数，是因为一个文件里可能有多处改动。"""
+    """写回结果。files/applied 分开数，是因为一个文件里可能有多处改动。
+
+    mismatched 是写后自检的产物：写完把文件重新读一遍，逐行确认新值真的落盘了。
+    写成功不等于改对（磁盘满、杀毒软件回滚、编辑器同时开着把文件盖回去都见过），
+    所以这里不靠"write 没抛异常"就当成了。
+    """
 
     files: int = 0
     applied: int = 0
     skipped: list[str] = field(default_factory=list)
+    mismatched: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -173,9 +179,33 @@ def plan(conflicts: list[Conflict]) -> list[Patch]:
     return patches
 
 
-def apply(patches: list[Patch]) -> ApplyResult:
+def _backup(f: Path, backup_dir: Path) -> str | None:
+    """写之前先把原文件复制一份，返回备份路径；失败返回 None。
+
+    为什么要备份：fix 是唯一会动用户源码的命令。一份原样副本比 git 更可靠，
+    因为固件仓库常常不在版本控制里。
+    """
+    import shutil
+
+    try:
+        backup_dir.mkdir(parents=True, exist_ok=True)
+        target = backup_dir / f.name
+        if target.exists():
+            stem, suffix = f.stem, f.suffix
+            i = 1
+            while (backup_dir / f"{stem}.{i}{suffix}").exists():
+                i += 1
+            target = backup_dir / f"{stem}.{i}{suffix}"
+        shutil.copy2(f, target)
+        return str(target)
+    except OSError:
+        return None
+
+
+def apply(patches: list[Patch], *, backup_dir: str | Path | None = None) -> ApplyResult:
     """按文件分组、按行号倒序改。只替换目标行，其余字节原样保留。"""
     result = ApplyResult()
+    bdir = Path(backup_dir) if backup_dir else None
     by_file: dict[str, list[Patch]] = {}
     for p in patches:
         by_file.setdefault(p.file, []).append(p)
@@ -188,8 +218,13 @@ def apply(patches: list[Patch]) -> ApplyResult:
             result.skipped.append(f"{path}：读不到（{exc}）")
             continue
 
+        if bdir is not None:
+            saved = _backup(f, bdir)
+            if saved is None:
+                result.skipped.append(f"{path}：备份失败，为安全起见不改这个文件")
+                continue
         lines = src.text.splitlines(keepends=True)
-        touched = 0
+        touched: list[Patch] = []
         for p in sorted(items, key=lambda x: x.line, reverse=True):
             if not (1 <= p.line <= len(lines)):
                 result.skipped.append(f"{path}:{p.line} 行号超出文件范围")
@@ -203,7 +238,7 @@ def apply(patches: list[Patch]) -> ApplyResult:
                 result.skipped.append(f"{path}:{p.line} 已经不是 {p.macro} 的定义行")
                 continue
             lines[p.line - 1] = p.new_text + ending
-            touched += 1
+            touched.append(p)
 
         if not touched:
             continue
@@ -213,8 +248,22 @@ def apply(patches: list[Patch]) -> ApplyResult:
         except (OSError, UnicodeEncodeError) as exc:
             result.skipped.append(f"{path}：写不进去（{exc}）")
             continue
+        # 写后自检：重新读一遍，逐行确认新值落盘。不信任 write 没抛异常。
+        try:
+            check_lines = _read_source(f).text.splitlines()
+        except OSError as exc:
+            result.skipped.append(f"{path}：写完读不回来（{exc}）")
+            continue
+        ok = 0
+        for p in touched:
+            if 1 <= p.line <= len(check_lines) and check_lines[p.line - 1] == p.new_text:
+                ok += 1
+            else:
+                result.mismatched.append(
+                    f"{Path(path).name}:{p.line} {p.macro}（写前计划改这一行，落盘后对不上）"
+                )
         result.files += 1
-        result.applied += touched
+        result.applied += ok
     return result
 
 
@@ -228,3 +277,53 @@ def render_diff(patches: list[Patch]) -> str:
         out.append(f"+ {p.new_text}")
         out.append(f"  ({p.reason})")
     return "\n".join(out)
+
+def render_unified(patches: list[Patch], *, context: int = 3, root: str | Path | None = None) -> str:
+    """生成标准 unified diff，能直接 `git apply` / `patch -p1` 打上去。
+
+    为什么不复用 render_diff：那个是给人看的（每处带 reason），贴进 issue 好看，
+    但打不了补丁。要交给别人的东西得机器能读。
+
+    做法是「按计划生成新文件文本，再和原文做 unified_diff」，而不是自己拼 hunk 头——
+    自己算行号偏移是这类工具最容易出错的地方，difflib 算的不会错。
+    """
+    import difflib
+
+    if not patches:
+        return ""
+    by_file: dict[str, list[Patch]] = {}
+    for p in patches:
+        by_file.setdefault(p.file, []).append(p)
+
+    root_path = Path(root) if root else None
+    out: list[str] = []
+    for path, items in sorted(by_file.items()):
+        f = Path(path)
+        try:
+            src = _read_source(f)
+        except OSError:
+            continue
+        old_lines = src.text.splitlines(keepends=True)
+        new_lines = list(old_lines)
+        for p in items:
+            idx = p.line - 1
+            if not (0 <= idx < len(new_lines)):
+                continue
+            body = new_lines[idx].rstrip("\r\n")
+            ending = new_lines[idx][len(body):]
+            new_lines[idx] = p.new_text + ending
+        # 只去掉 \n、保留 \r：CRLF 的文件必须产出带 \r 的内容行，
+        # 否则 git apply 会认为文件内容不匹配（实测 apply does not apply）。
+        def _keep_cr(lines: list[str]) -> list[str]:
+            return [ln[:-1] if ln.endswith("\n") else ln for ln in lines]
+
+        a = _keep_cr(old_lines)
+        b = _keep_cr(new_lines)
+        if a == b:
+            continue
+        label = str(f.relative_to(root_path)) if root_path and f.is_relative_to(root_path) else str(f)
+        label = label.replace("\\", "/")
+        diff = difflib.unified_diff(a, b, fromfile=f"a/{label}", tofile=f"b/{label}",
+                                    n=context, lineterm="")
+        out.extend(diff)
+    return "\n".join(out) + ("\n" if out else "")

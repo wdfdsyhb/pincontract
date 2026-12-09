@@ -6,7 +6,7 @@
 
 ## 能力总览
 
-八个子命令加若干开关 = 十一项可独立复用的能力，全部只依赖 Python 标准库：
+九个子命令加若干开关 = 十五项可独立复用的能力，全部只依赖 Python 标准库：
 
 | 能力 | 子命令 | 输入 | EDA 操作 | 输出 |
 |------|--------|------|---------|------|
@@ -17,10 +17,14 @@
 | 基线豁免 | `check/fix --baseline FILE`（`--write-baseline` 签收） | 快照 + 固件 + 基线文件 | 不触 EDA | 只剩新增冲突；压掉的条数与 error 数照打；基线里已修好的点名提示删 |
 | 改版影响 | `impact` | 新旧两份快照 + 可选固件 | 不触 EDA | 图侧变更 × 受影响宏 × 应改成什么；新冲突与改版前老账分开；退出码只看新增 |
 | 看板 | `gen/check/impact --html FILE` | 契约或差异报告 | 不触 EDA | 自包含单页：角色配色脚格子、悬空、未解析、本次变更 |
-| 契约回读渲染 | `render` | `gen` 写出的 contract.json | 不触 EDA | 从契约 JSON 重新渲染任意格式（c / markdown / pio / hal），换模板不用重抓快照 |
+| 契约回读渲染 | `render` | `gen` 写出的 contract.json | 不触 EDA | 从契约 JSON 重新渲染任意格式（c / md / pio / hal / zephyr / arduino），换模板不用重抓快照 |
 | 改版变更清单 | `diff` | 两份快照 | 不触 EDA | 这次改版动了哪根线、加了哪个器件（COMP_ADDED / COMP_REMOVED / PIN_NET_CHANGED） |
 | LLM 解释 | `explain` | `check` 的差异报告 | 只读报告 | 指定厂商模型的逐条解释 Markdown（兼容性实测用） |
 | 候选主控列举 | `gen/check/fix --list-controllers` | 快照 JSON | 只读快照 | 快照里被识别成主控的位号、脚数、型号（无主控时列出脚数 ≥20 的器件供判断） |
+| 边改边查 | `check --watch` | 同 `check` | 不触 EDA | 保存即重跑：每轮打变了几个文件、新结果与退出码。轮询而不装 watchdog，全项目零依赖 |
+| 补丁包 | `fix --patch FILE` / `--backup-dir DIR` | 同 `fix` | 不触 EDA | 标准 unified diff（行尾 \r 原样保留，CRLF 工程能直接 `git apply`）；`--backup-dir` 先备份再写，写完重读逐行对账 |
+| 规则体检与草案 | `rules` / `rules --snapshot X --init -o draft.json` | 规则表 + 可选快照 | 不触 EDA | 正则能否编译、id 是否重复、必填字段、按需编号脚的覆盖率；草案按脚名前缀聚类生成，写新文件不动原表 |
+| 生态导出 | `gen --zephyr FILE` / `gen --arduino FILE`（或 `render --format zephyr/arduino`） | 契约 JSON | 不触 EDA | Zephyr devicetree overlay（节点 + 别名）、Arduino `pins_arduino.h` 常量；解析不出脚名只写注释并说明，不猜 |
 
 装成命令用：`pip install -e .` 之后直接 `pincontract gen snapshot.json`，规则表随包安装，
 在仓库外任何目录都能跑（不再依赖当前工作目录）。

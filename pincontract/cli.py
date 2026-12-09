@@ -25,6 +25,7 @@ from .emit.stm32 import render_stm32_hal
 from .ingest import load_snapshot
 from .explain import VENDORS, run_explain, run_offline
 from .fix import apply as fix_apply
+from .fix import render_unified as fix_render_unified
 from .fix import plan as fix_plan
 from .fix import render_diff as fix_render_diff
 from .lint import check as lint_check
@@ -194,6 +195,18 @@ def cmd_gen(args: argparse.Namespace) -> int:
     ):
         return 1
 
+    if args.zephyr:
+        from .emit.firmware import render_zephyr_overlay
+        if not _write_text(args.zephyr, render_zephyr_overlay(contract, prefix=args.prefix)):
+            return 1
+    if args.arduino:
+        from .emit.firmware import render_arduino_pins
+        if not _write_text(
+            args.arduino,
+            render_arduino_pins(contract, prefix=args.prefix, filename=Path(args.arduino).name),
+        ):
+            return 1
+
     if args.html:
         page = html_mod.render_html(
             doc,
@@ -236,6 +249,8 @@ def exit_code_for(conflicts, *, strict: bool = False) -> int:
 
 
 def cmd_check(args: argparse.Namespace) -> int:
+    if getattr(args, "watch", False):
+        return _check_watch(args)
     if getattr(args, "list_controllers", False):
         try:
             snap = load_snapshot(args.snapshot, project=args.project or _default_project(args.snapshot),
@@ -416,16 +431,37 @@ def cmd_fix(args: argparse.Namespace) -> int:
         return 0
 
     print(fix_render_diff(patches))
+    if getattr(args, "patch", None):
+        # 输出补丁模式：只产 diff 文件，绝不碰源码。
+        # 给"我在 PR 里改，不想让工具直接写我工作区"的人用。
+        text = fix_render_unified(patches, root=Path(args.firmware).parent if Path(args.firmware).is_file() else Path(args.firmware))
+        # 补丁必须用 \n 落盘：write_text 在 Windows 会把 \n 翻成 \r\n，
+        # 于是 diff 里每行都带 \r，git apply 直接判定 patch does not apply（实测）。
+        target = Path(args.patch)
+        try:
+            if target.is_dir():
+                print(f"输出路径是目录，不是文件：{target}", file=sys.stderr)
+                return 1
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(text.encode("utf-8"))
+        except OSError as exc:
+            print(f"写不进 {target}：{exc}", file=sys.stderr)
+            return 1
+        print(f"已写出 {target}")
+        print(f"共 {len(patches)} 处改动已写进补丁；用 git apply 或 patch -p1 打上。")
+        return 0
     if not args.apply:
         # dry-run 用 3 而不是 0：CI 里"有东西待改"和"干净"必须能分开，
         # 原来两者都返回 0，等于把待办静默吞掉。
         print(f"\n共 {len(patches)} 处待改。加 --apply 才会写回文件。")
         return 3
 
-    result = fix_apply(patches)
+    result = fix_apply(patches, backup_dir=getattr(args, "backup_dir", None))
     print(f"\n已改写 {result.files} 个文件（{result.applied} 处）")
     for skipped in result.skipped:
         print(f"  跳过 {skipped}", file=sys.stderr)
+    for bad in result.mismatched:
+        print(f"  自检不符 {bad}", file=sys.stderr)
 
     # 改完复验：写回成功不代表差异消失（比如同一只脚还有别的错）。
     rescan = scan_firmware([args.firmware])
@@ -436,6 +472,9 @@ def cmd_fix(args: argparse.Namespace) -> int:
     # 计划了 N 处但一处都没落地（行号漂了/写不进去）不能报成功
     if result.applied == 0:
         print("一处也没写成功，别当已修复", file=sys.stderr)
+        return 2
+    if result.mismatched:
+        print(f"有 {len(result.mismatched)} 处写完自检不符，回去看文件再判断", file=sys.stderr)
         return 2
     return 0 if remaining == 0 else 2
 
@@ -457,6 +496,55 @@ def _conflict_markdown(payload: dict) -> str:
             )
     lines.append("")
     return "\n".join(lines)
+
+
+def cmd_rules(args: argparse.Namespace) -> int:
+    """rules check / rules init：规则表自检与草案生成。"""
+    from . import rules as rules_mod
+
+    path = args.rules or str(_BUILTIN_RULES)
+    contract_doc = None
+    if getattr(args, "snapshot", None):
+        try:
+            snap = load_snapshot(args.snapshot, project=args.project or _default_project(args.snapshot),
+                                 page=args.page)
+        except IngestError as exc:
+            print(f"[{exc.code}] {exc}", file=sys.stderr)
+            return 1
+        rules_obj = _load_rules(path)
+        controllers = [d.strip() for d in (args.controller or "").split(",") if d.strip()] or None
+        contract_doc = build_contract(snap, rules_obj, controller_designators=controllers).to_dict()
+
+    report = rules_mod.check(path, contract=contract_doc)
+    if getattr(args, "json", None):
+        if not _dump_json(report.to_dict(), args.json):
+            return 1
+    print(rules_mod.render_report(report))
+
+    if getattr(args, "init", False):
+        if contract_doc is None:
+            print("rules init 需要 --snapshot（从契约里找没覆盖的脚）", file=sys.stderr)
+            return 1
+        try:
+            existing = RuleSet.load(path)
+        except (ValueError, KeyError, TypeError) as exc:
+            print(f"规则表读不了，没法判断草案是否重复：{exc}", file=sys.stderr)
+            return 1
+        drafts = rules_mod.draft_family_rules(contract_doc, existing=existing)
+        if not drafts:
+            print("\n没有需要补的规则：契约里的脚都能推到编号了。")
+            return 0 if not report.errors else 2
+        out = getattr(args, "out", None) or str(Path(path).with_name("pin-rules.draft.json"))
+        try:
+            merged = rules_mod.merge_draft(path, drafts)
+        except (OSError, ValueError) as exc:
+            print(f"生成草案失败：{exc}", file=sys.stderr)
+            return 1
+        if not _dump_json(merged, out):
+            return 1
+        print(f"\n草案 {len(drafts)} 条已写进 {out}；人工核对后再替换原表。")
+
+    return 0 if not report.errors else 2
 
 
 def cmd_render(args: argparse.Namespace) -> int:
@@ -483,6 +571,12 @@ def cmd_render(args: argparse.Namespace) -> int:
         text = render_header(contract, prefix=args.prefix, rules_sha="-", filename="board_pins.h")
     elif args.format == "hal":
         text = render_stm32_hal(contract, prefix=args.prefix)
+    elif args.format == "zephyr":
+        from .emit.firmware import render_zephyr_overlay
+        text = render_zephyr_overlay(contract, prefix=args.prefix)
+    elif args.format == "arduino":
+        from .emit.firmware import render_arduino_pins
+        text = render_arduino_pins(contract, prefix=args.prefix)
     else:
         text = render_platformio(contract, board=args.pio_board, env=args.pio_env, prefix=args.prefix)
     if args.out:
@@ -745,6 +839,8 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--markdown", help="Markdown 引脚表输出路径")
     g.add_argument("--pio", help="PlatformIO 片段输出路径")
     g.add_argument("--html", help="自包含 HTML 看板输出路径（双击就能看，不依赖网络）")
+    g.add_argument("--zephyr", help="Zephyr devicetree overlay 片段输出路径")
+    g.add_argument("--arduino", help="Arduino pins_arduino.h 风格头文件输出路径")
     g.add_argument("--pio-board", default="BOARD_ID", help="PlatformIO board 值")
     g.add_argument("--pio-env", default="app", help="PlatformIO env 名")
     g.add_argument("--prefix", default="BOARD_", help="宏前缀，默认 BOARD_")
@@ -761,6 +857,10 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("--json", help="差异报告 JSON 输出路径")
     c.add_argument("--markdown", help="差异报告 Markdown 输出路径")
     c.add_argument("--html", help="自包含 HTML 看板输出路径（含差异表）")
+    c.add_argument("--watch", action="store_true",
+                   help="监视固件目录，文件一变就重跑（Ctrl+C 退出）")
+    c.add_argument("--watch-interval", dest="watch_interval", type=float, default=1.0,
+                   help="轮询间隔秒数，默认 1")
     _baseline_args(c)
     c.set_defaults(func=cmd_check)
 
@@ -770,12 +870,15 @@ def build_parser() -> argparse.ArgumentParser:
     x.add_argument("--prefix", default="BOARD_", help="生成头文件时用的宏前缀，默认 BOARD_")
     x.add_argument("--strict", action="store_true", help="warn 也算失败")
     x.add_argument("--apply", action="store_true", help="真的写回文件；不加只打印 diff")
+    x.add_argument("--patch", help="把改动写成 unified diff 文件（可直接 git apply），不写源码")
+    x.add_argument("--backup-dir", dest="backup_dir",
+                   help="写回前先把原文件复制到这个目录（不放心时给一个）")
     _baseline_args(x)
     x.set_defaults(func=cmd_fix)
 
     r = sub.add_parser("render", help="把已有契约 JSON 渲染成文档")
     r.add_argument("contract", help="契约 JSON 文件")
-    r.add_argument("--format", choices=["md", "c", "pio", "hal"], default="md")
+    r.add_argument("--format", choices=["md", "c", "pio", "hal", "zephyr", "arduino"], default="md")
     r.add_argument("-o", "--out", help="输出路径；省略则打到 stdout")
     r.add_argument("--prefix", default="BOARD_")
     r.add_argument("--pio-board", default="BOARD_ID")
@@ -799,6 +902,17 @@ def build_parser() -> argparse.ArgumentParser:
     d2.add_argument("--json", help="变更清单 JSON 输出路径")
     d2.add_argument("--markdown", help="变更清单 Markdown 输出路径")
     d2.set_defaults(func=cmd_diff)
+
+    ru = sub.add_parser("rules", help="规则表自检（--init 顺带生成草案）")
+    ru.add_argument("--rules", help="要检查的规则表（默认内置那份）")
+    ru.add_argument("--snapshot", help="给快照时就一并算覆盖率，并可从它生成草案")
+    ru.add_argument("--controller", help="只处理这些位号，逗号分隔")
+    ru.add_argument("--project", help="覆盖快照里的工程名")
+    ru.add_argument("--page", help="覆盖快照里的图页名")
+    ru.add_argument("--init", action="store_true", help="从没被覆盖的脚生成规则草案（需 --snapshot）")
+    ru.add_argument("-o", "--out", help="草案输出路径（默认与规则表同目录的 pin-rules.draft.json）")
+    ru.add_argument("--json", help="自检结果 JSON 输出路径")
+    ru.set_defaults(func=cmd_rules)
 
     im = sub.add_parser("impact", help="改版影响报告：这次改版要动固件里哪几个宏")
     im.add_argument("snapshot_old", help="改版前的快照 JSON")
@@ -826,6 +940,44 @@ def _force_utf8() -> None:
             stream.reconfigure(encoding="utf-8", errors="replace")
         except (AttributeError, ValueError):
             pass
+
+
+def _check_watch(args: argparse.Namespace) -> int:
+    """--watch：文件一变就重跑一轮，Ctrl+C 退出。
+
+    第一轮照常跑（人要先看见当前状态），之后每次重跑前清屏并把上一轮的结论行留下。
+    监视范围是 --firmware 加 --rules 给的路径：规则表改了当然也要重算。
+    """
+    from . import watch as watch_mod
+
+    targets = [str(args.firmware)]
+    if getattr(args, "rules", None):
+        targets.append(str(args.rules))
+    inner = argparse.Namespace(**vars(args))
+    inner.watch = False
+    interval = float(getattr(args, "watch_interval", 1.0) or 1.0)
+
+    code = cmd_check(inner)
+    before = watch_mod.fingerprint(targets)
+    round_no = 1
+    try:
+        while True:
+            diff, before = watch_mod.wait_for_change(targets, before, interval=interval)
+            if not diff:
+                continue
+            round_no += 1
+            print()
+            print("=" * 70)
+            print(f"第 {round_no} 轮：{len(diff)} 个文件有变化")
+            for name in diff[:5]:
+                print(f"  {Path(name).name}")
+            if len(diff) > 5:
+                print(f"  …另有 {len(diff) - 5} 个")
+            print("=" * 70)
+            code = cmd_check(inner)
+    except KeyboardInterrupt:
+        print("\n停止监视。")
+        return code
 
 
 def main(argv: list[str] | None = None) -> int:
