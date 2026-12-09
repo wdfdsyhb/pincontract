@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -181,7 +182,7 @@ class BaselineCliTest(unittest.TestCase):
     def test_same_path_detected_through_different_spelling(self):
         """同一只文件换个写法（多一段 ./）也要认出来，不能靠字符串相等。"""
         base = self.tmp / "b.json"
-        odd = str(self.tmp) + "\\" + "." + "\\" + "b.json"
+        odd = os.path.join(str(self.tmp), ".", "b.json")
         code, _, err = _quiet(
             main, ["check", CASE2, "--firmware", DRIFT,
                    "--baseline", odd, "--write-baseline", str(base)]
