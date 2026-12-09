@@ -151,15 +151,43 @@ class BaselineCliTest(unittest.TestCase):
         self.assertEqual(code, 0)
 
     def test_write_and_read_together_filters_by_old(self):
-        """写的是当前全量、读的是磁盘上的旧基线：一次命令完成"按老账报 + 签收新账"。"""
+        """写另一份、读这一份：一次命令完成"按老账报 + 签收新账"。"""
+        old_base = self.tmp / "old.json"
+        new_base = self.tmp / "new.json"
+        _quiet(main, ["check", CASE2, "--firmware", DRIFT, "--write-baseline", str(old_base)])
+        code, _, err = _quiet(
+            main, ["check", CASE2, "--firmware", DRIFT,
+                   "--baseline", str(old_base), "--write-baseline", str(new_base)]
+        )
+        self.assertEqual(code, 0)
+        self.assertIn("压掉 2 条", err)
+        self.assertTrue(new_base.exists())
+
+    def test_same_path_write_and_read_does_not_swallow_itself(self):
+        """同一只文件既写又读会把刚记的账当场压掉：必须只写不读、照常报全量。
+
+        这条是评审实测出来的：写进 b.json 再读 b.json，2 条新账被自己压成 0 条、
+        exit 0，比不写基线还干净，人以为已经签收了，其实什么也没拦住。
+        """
         base = self.tmp / "b.json"
-        _quiet(main, ["check", CASE2, "--firmware", DRIFT, "--write-baseline", str(base)])
         code, _, err = _quiet(
             main, ["check", CASE2, "--firmware", DRIFT,
                    "--baseline", str(base), "--write-baseline", str(base)]
         )
-        self.assertEqual(code, 0)
-        self.assertIn("压掉 2 条", err)
+        self.assertEqual(code, 2)          # 全量照报，error 还在
+        self.assertNotIn("压掉", err)
+        self.assertIn("同一个文件", err)
+
+    def test_same_path_detected_through_different_spelling(self):
+        """同一只文件换个写法（多一段 ./）也要认出来，不能靠字符串相等。"""
+        base = self.tmp / "b.json"
+        odd = str(self.tmp) + "\\" + "." + "\\" + "b.json"
+        code, _, err = _quiet(
+            main, ["check", CASE2, "--firmware", DRIFT,
+                   "--baseline", odd, "--write-baseline", str(base)]
+        )
+        self.assertEqual(code, 2)
+        self.assertIn("同一个文件", err)
 
     def test_missing_baseline_file_errors(self):
         code, _, err = _quiet(main, ["check", CASE2, "--firmware", DRIFT,
@@ -302,5 +330,63 @@ class HtmlTest(unittest.TestCase):
                 self.assertGreater((tmp / name).stat().st_size, 2000)
 
 
+    def test_board_shows_alert_when_firmware_not_scanned(self):
+        """看板比终端更容易被当成"全绿"：没扫固件必须顶上一条红字。"""
+        doc = build_contract(load_snapshot(CASE2), RULES).to_dict()
+        page = report_html.render_html(
+            doc, version="0.0.0",
+            firmware="src", firmware_scanned=False, firmware_note="路径不存在")
+        self.assertIn("固件没有扫成功", page)
+        self.assertIn("路径不存在", page)
+
 if __name__ == "__main__":
     unittest.main()
+class ImpactScanFailureTest(unittest.TestCase):
+    """固件没扫成时不许说"没有新冲突"。
+
+    "0 条新增冲突" 和 "根本没扫" 输出长得一样，后果差一版板：
+    前者可以过 CI，后者过 CI 等于没检查。所以扫失败必须退出 1，
+    报告里也必须明写覆没覆盖固件侧。
+    """
+
+    def test_missing_firmware_exits_one_and_says_so(self):
+        code, out, err = _quiet(main, [
+            "impact", CASE1, CASE2, "--firmware", str(FIX / "no-such-dir")])
+        self.assertEqual(code, 1)
+        self.assertIn("固件没有扫成功", out)
+        self.assertIn("一条都没核对", out)
+        self.assertIn("FIRMWARE_PATH_MISSING", err)
+
+    def test_good_firmware_exits_two_on_new_error(self):
+        """对照组：扫成功时看到新错就退 2，别把扫失败的 1 混进来。"""
+        code, _, _ = _quiet(main, ["impact", CASE1, CASE2, "--firmware", DRIFT])
+        self.assertEqual(code, 2)
+
+    def test_no_firmware_says_not_checked(self):
+        code, out, _ = _quiet(main, ["impact", CASE1, CASE2])
+        self.assertEqual(code, 0)
+        self.assertIn("没有给固件目录", out)
+
+    def test_report_flags_carry_firmware_state(self):
+        rep = impact_mod.analyse(load_snapshot(CASE1), load_snapshot(CASE2), RULES,
+                                 firmware_scanned=False, firmware_note="扫不动")
+        self.assertFalse(rep.firmware_scanned)
+        self.assertEqual(rep.firmware_note, "扫不动")
+        self.assertFalse(rep.to_dict()["firmwareScanned"])
+
+    def test_summary_line_never_claims_zero_when_unscanned(self):
+        """摘要行会被复制进 issue/PR：没扫成功时不许出现"新增冲突 0 条"。"""
+        with tempfile.TemporaryDirectory() as d:
+            code, out, _ = _quiet(main, [
+                "impact", CASE1, CASE2, "--firmware", str(FIX / "no-such-dir"),
+                "--json", str(Path(d) / "r.json")])
+            self.assertEqual(code, 1)
+            self.assertIn("固件侧未核对", out)
+            self.assertNotIn("新增冲突 0 条", out)
+
+    def test_summary_line_marks_missing_firmware(self):
+        code, out, _ = _quiet(main, [
+            "impact", CASE1, CASE2, "--json", str(Path(tempfile.mkdtemp()) / "r.json")])
+        self.assertEqual(code, 0)
+        self.assertIn("未给固件", out)
+

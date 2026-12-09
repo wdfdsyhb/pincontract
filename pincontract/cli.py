@@ -642,14 +642,20 @@ def cmd_impact(args: argparse.Namespace) -> int:
     controllers = [d.strip() for d in (args.controller or "").split(",") if d.strip()] or None
 
     scanned = None
+    scan_failed = False
+    firmware_note: str | None = None
     if args.firmware:
         scanned = scan_firmware([args.firmware])
         if not scanned.ok:
-            print(f"固件没扫成功，只出图侧变更（{len(scanned.problems)} 个问题）：", file=sys.stderr)
+            # 扫不动就等于没看固件。这时候再说「没有新增冲突」是假的：
+            # 一句话是真的干净，一句话是根本没查，长得一样，后果差一版板。
+            scan_failed = True
+            firmware_note = "；".join(f"[{p.code}] {p.path}：{p.reason}" for p in scanned.problems) or "没读到任何宏"
+            print(f"固件没扫成功（{len(scanned.problems)} 个问题），下面的固件侧结论都不可信：", file=sys.stderr)
             for p in scanned.problems:
                 print(f"  [{p.code}] {p.path}：{p.reason}", file=sys.stderr)
-            if getattr(args, "strict", False):
-                return 1
+            for note in scanned.notes:
+                print(f"  注意 {note}", file=sys.stderr)
 
     report = impact_mod.analyse(
         old_snap, new_snap, rules,
@@ -657,6 +663,8 @@ def cmd_impact(args: argparse.Namespace) -> int:
         controller_designators=controllers,
         prefix=args.prefix,
         strict=bool(getattr(args, "strict", False)),
+        firmware_scanned=(False if scan_failed else None),
+        firmware_note=firmware_note,
     )
     data = report.to_dict()
 
@@ -684,6 +692,8 @@ def cmd_impact(args: argparse.Namespace) -> int:
             changes=[c.to_dict() for c in report.changes],
             impacts=[i.to_dict() for i in report.impacts],
             firmware=str(args.firmware) if args.firmware else None,
+            firmware_scanned=report.firmware_scanned,
+            firmware_note=report.firmware_note,
         )
         if not _write_text(args.html, page):
             return 1
@@ -691,8 +701,22 @@ def cmd_impact(args: argparse.Namespace) -> int:
         print(markdown)
     elif args.json and not args.markdown:
         s = data["summary"]
-        print("改版影响：变更 {} 条｜受影响宏 {} 个｜可自动修 {} 处｜新增冲突 {} 条｜改版前已有 {} 条".format(
-            s["changes"], s["affectedMacros"], s["autoFixable"], s["newConflicts"], s["preExisting"]))
+        line = "改版影响：变更 {} 条｜受影响宏 {} 个｜可自动修 {} 处".format(
+            s["changes"], s["affectedMacros"], s["autoFixable"])
+        if scan_failed:
+            # 摘要行是最容易被复制到 issue 里的一句，这里不许出现"新增冲突 0 条"。
+            line += "｜固件侧未核对（没扫成功）"
+        elif report.firmware_scanned is None:
+            line += "｜未给固件，只有图侧变更"
+        else:
+            line += "｜新增冲突 {} 条｜改版前已有 {} 条".format(s["newConflicts"], s["preExisting"])
+        print(line)
+
+    # 固件没扫成时先交代这一条：退出 1 表示"这份报告不完整"，
+    # 跟"扫了且干净"(0)、"扫了有新错"(2) 区分开，CI 才不会把没检查当通过。
+    if scan_failed:
+        print("这份报告只覆盖图侧变更，固件侧一条都没核对（退出码 1）。", file=sys.stderr)
+        return 1
 
     # 只看"这次改版引入的"：图没动就永远 0，不会因为历史欠债一直红。
     errors = sum(1 for c in report.new_conflicts if c.severity == "error")
@@ -752,6 +776,14 @@ def _baseline_args(sp: argparse.ArgumentParser) -> None:
                     help="把当前这批冲突写成基线文件（老工程接入时用一次）")
 
 
+def _same_path(a: str, b: str) -> bool:
+    """两条路径是不是同一只文件。写基线时用来拦「写这份又读这份」。"""
+    try:
+        return Path(a).resolve() == Path(b).resolve()
+    except OSError:
+        return str(a) == str(b)
+
+
 def _apply_baseline(
     conflicts: list, args: argparse.Namespace, source: dict
 ) -> tuple[list | None, dict | None]:
@@ -775,6 +807,15 @@ def _apply_baseline(
     # 这样一次命令就能"按老账报、同时把这批签收成新账"，是接入 CI 的常规用法。
     base_path = getattr(args, "baseline", None)
     base = None
+    if base_path and path and _same_path(base_path, path):
+        # 写进那份又读那份：读到的就是刚记下的账，等于自己把自己压掉，
+        # 报 0 条、exit 0，看着比不写基线还干净。这种组合一律只写不读。
+        print(
+            f"提示：--baseline 与 --write-baseline 指向同一个文件（{base_path}），"
+            "这次只写不读（照常报全量）。要按老账报，请换成另一份基线文件。",
+            file=sys.stderr,
+        )
+        base_path = None
     if base_path and not Path(base_path).exists() and written is not None:
         base = written
     elif base_path:
@@ -950,6 +991,9 @@ def _check_watch(args: argparse.Namespace) -> int:
     """
     from . import watch as watch_mod
 
+    if not getattr(args, "firmware", None):
+        print("--watch 需要 --firmware：没有监视目标就只会空等。", file=sys.stderr)
+        return 1
     targets = [str(args.firmware)]
     if getattr(args, "rules", None):
         targets.append(str(args.rules))
@@ -958,7 +1002,19 @@ def _check_watch(args: argparse.Namespace) -> int:
     interval = float(getattr(args, "watch_interval", 1.0) or 1.0)
 
     code = cmd_check(inner)
+    # 退出码 1 是"输入或扫描没过"（路径写错、空目录、快照读不了），这种错误
+    # 不会因为文件改动自己好起来，进循环就是永久空等——实测 timeout 124 挂死。
+    # 退出码 2 是"有冲突"，那正是要盯着的东西，继续监视。
+    if code == 1:
+        print("首轮就失败了（退出码 1），这是输入/扫描问题，不进监视循环。先修好再来。", file=sys.stderr)
+        return 1
     before = watch_mod.fingerprint(targets)
+    if not before:
+        print(
+            f"监视目标里一个源码文件都没有（{', '.join(targets)}），没有可等的变化。",
+            file=sys.stderr,
+        )
+        return 1
     round_no = 1
     try:
         while True:

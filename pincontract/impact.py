@@ -53,6 +53,11 @@ class ImpactReport:
     new_conflicts: list[Conflict] = field(default_factory=list)
     old_conflicts: list[Conflict] = field(default_factory=list)
     unresolved_patches: list[Patch] = field(default_factory=list)
+    # 固件到底扫没扫成。None = 没给固件；True = 扫了；False = 给了但一个宏都没读出来。
+    # 这个字段存在的唯一理由：没扫固件时不能说"没有新冲突"——那两句话长得一样，
+    # 意思差得远，一个是真的没问题，一个是压根没看。
+    firmware_scanned: bool | None = None
+    firmware_note: str | None = None
 
     def summary(self) -> dict[str, int]:
         return {
@@ -70,6 +75,8 @@ class ImpactReport:
             "impacts": [i.to_dict() for i in self.impacts],
             "newConflicts": [c.to_dict() for c in self.new_conflicts],
             "preExisting": [c.to_dict() for c in self.old_conflicts],
+            "firmwareScanned": self.firmware_scanned,
+            "firmwareNote": self.firmware_note,
             "summary": self.summary(),
         }
 
@@ -103,9 +110,19 @@ def analyse(
     controller_designators: list[str] | None = None,
     prefix: str = "BOARD_",
     strict: bool = False,
+    firmware_scanned: bool | None = None,
+    firmware_note: str | None = None,
 ) -> ImpactReport:
     changes = diff_snapshots(old_snap, new_snap)
-    report = ImpactReport(changes=changes)
+    report = ImpactReport(
+        changes=changes,
+        # firmware_pins 为 None 表示压根没给固件；非 None（空列表也算）表示扫过。
+        firmware_scanned=(
+            firmware_scanned if firmware_scanned is not None
+            else (True if firmware_pins is not None else None)
+        ),
+        firmware_note=firmware_note,
+    )
 
     old_contract = build_contract(old_snap, rules, controller_designators=controller_designators)
     new_contract = build_contract(new_snap, rules, controller_designators=controller_designators)
@@ -189,6 +206,15 @@ def render_markdown(report: ImpactReport, *, old_label: str = "旧快照",
     out.append(
         "- 图侧变更 {changes} 条；受影响宏 {affectedMacros} 个；可自动修 {autoFixable} 处".format(**s)
     )
+    if report.firmware_scanned is False:
+        # 没扫成的时候不能说"0 条新增冲突"——那和"真没问题"长得一模一样。
+        out.append("- **固件没有扫成功，这一份只覆盖图侧变更；固件侧的冲突一条都没核对。**")
+        if report.firmware_note:
+            out.append(f"- 原因：{report.firmware_note}")
+        out.append("")
+    elif report.firmware_scanned is None:
+        out.append("- 没有给固件目录，只出图侧变更（固件侧未核对）。")
+        out.append("")
     out.append(f"- 新增冲突 {s['newConflicts']} 条；改版前就有 {s['preExisting']} 条")
     out.append("")
 
@@ -240,6 +266,12 @@ def render_markdown(report: ImpactReport, *, old_label: str = "旧快照",
         out.append("")
 
     if s["newConflicts"] == 0 and report.changes:
-        out.append("改版没有引入新的固件冲突。")
+        # 没扫固件时不能说"没有新冲突"：这句话必须是"查过且干净"，不是"没查"。
+        if report.firmware_scanned is False:
+            out.append("固件侧没核对，所以不能下「没有新冲突」的结论。")
+        elif report.firmware_scanned is None:
+            out.append("只做了图侧比对，没有固件可比对。")
+        else:
+            out.append("改版没有引入新的固件冲突。")
         out.append("")
     return "\n".join(out)

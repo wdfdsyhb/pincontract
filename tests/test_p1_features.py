@@ -380,3 +380,34 @@ class RenderCliTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+class WatchCliTest(unittest.TestCase):
+    """--watch 的失败面：不能因为输入有问题就进死循环空等。
+
+    评审实测过：没给 --firmware 时先报一句错，然后进空指纹永久等待，
+    timeout 124 挂住整个 CI。这三种情况都必须在首轮失败后当场退出。
+    """
+
+    def _run(self, *args, timeout=60):
+        return subprocess.run(
+            [sys.executable, "-X", "utf8", "-m", "pincontract", *args],
+            cwd=str(ROOT), capture_output=True, text=True, encoding="utf-8",
+            timeout=timeout,
+        )
+
+    def test_watch_without_firmware_exits_one(self):
+        r = self._run("check", str(FIXTURES / "case1-esp32s3-clean.json"), "--watch")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("--watch 需要 --firmware", r.stderr)
+
+    def test_watch_with_missing_firmware_exits_one(self):
+        r = self._run("check", str(FIXTURES / "case1-esp32s3-clean.json"),
+                      "--firmware", str(FIXTURES / "no-such-dir"), "--watch")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("不进监视循环", r.stderr)
+
+    def test_watch_with_empty_directory_exits_one(self):
+        with tempfile.TemporaryDirectory() as d:
+            r = self._run("check", str(FIXTURES / "case1-esp32s3-clean.json"),
+                          "--firmware", d, "--watch")
+            self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+            self.assertIn("不进监视循环", r.stderr)

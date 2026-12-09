@@ -47,6 +47,7 @@ body{margin:0;background:var(--bg);color:var(--ink);
 h1{font-size:26px;margin:0 0 6px;letter-spacing:-.01em}
 h2{font-size:17px;margin:40px 0 14px;padding-bottom:8px;border-bottom:1px solid var(--line)}
 .sub{color:var(--mute);font-size:13px;margin:0}
+.alert{margin:10px 0;padding:10px 12px;border-left:3px solid #b3261e;background:#fdecea;color:#7a1c16;font-size:13px}
 .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:10px;margin:24px 0}
 .stat{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
 .stat b{display:block;font-size:24px;line-height:1.2;font-variant-numeric:tabular-nums}
@@ -224,6 +225,8 @@ def render_html(
     changes: list[dict[str, Any]] | None = None,
     impacts: list[dict[str, Any]] | None = None,
     firmware: str | None = None,
+    firmware_scanned: bool | None = None,
+    firmware_note: str | None = None,
 ) -> str:
     """把 gen --json 的契约渲染成一页 HTML。conflicts/changes 有就一起画。"""
     src = contract.get("source") or {}
@@ -249,6 +252,13 @@ def render_html(
     parts.append(f'<p class="sub">{escape(sub)}</p>')
     if firmware:
         parts.append(f'<p class="sub">固件：{escape(str(firmware))}</p>')
+    if firmware_scanned is False:
+        # 看板上最危险的一件事：这一页看着全绿，其实固件侧一条都没读。
+        note = f"（{escape(firmware_note)}）" if firmware_note else ""
+        parts.append(
+            '<p class="alert">固件没有扫成功，这一页只覆盖图侧变更；'
+            f'固件侧的冲突一条都没核对。{note}</p>'
+        )
 
     parts.append('<div class="stats">')
     parts.append(_stat(summary.get("controllers", len(controllers)), "主控"))
