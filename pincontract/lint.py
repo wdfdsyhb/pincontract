@@ -424,6 +424,7 @@ def check(
     prefix: str = DEFAULT_PREFIX,
     include_contract_issues: bool = True,
     strict: bool = False,
+    firmware_read: bool = True,
 ) -> list[Conflict]:
     doc = contract.to_dict()
     conflicts: list[Conflict] = []
@@ -761,7 +762,12 @@ def check(
             )
 
     # ---- 3) 原理图有信号但固件没接 ----
-    for net, _direction, pins in signal_nets:
+    # 这一段的前提是"固件读到了"。一个宏都没扫到时，每一条信号都会命中这里，
+    # 于是报告上冒出 4 条「固件里没有对应宏」——可这时候根本没人看过固件。
+    # 那是"没查"被写成了结论，比不报更误导，所以整段跳过。
+    # 跳过之后终端 / JSON / markdown / HTML 四种呈现自然是同一个 0 条，
+    # 不需要每个渲染器各自决定要不要藏（评审就是这么抓到各说各话的）。
+    for net, _direction, pins in (signal_nets if firmware_read else []):
         key = _norm(net)
         if key in covered_nets or key in locked_nets:
             continue

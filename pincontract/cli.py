@@ -297,7 +297,10 @@ def cmd_check(args: argparse.Namespace) -> int:
             print(f"  注意 {note}", file=sys.stderr)
         return 1
 
-    conflicts = lint_check(contract, scan.pins, prefix=args.prefix, strict=strict)
+    # firmware_read 让 lint 知道"到底有没有读到固件"：0 个宏时它不会把每条
+    # 信号都算成「固件里没有对应宏」——那是没查，不是结论。
+    conflicts = lint_check(contract, scan.pins, prefix=args.prefix, strict=strict,
+                           firmware_read=bool(scan.pins))
     # 第三层：快照带 PCB 实测网络（capture --with-pcb 生成）时，加一跳图↔板对账。
     conflicts = conflicts + compare_pcb(snap)
 
@@ -408,6 +411,14 @@ def cmd_fix(args: argparse.Namespace) -> int:
         print("fix 需要 --firmware（固件源码目录或文件）", file=sys.stderr)
         return 1
     scan = scan_firmware([args.firmware])
+    if scan.ok and not scan.pins:
+        # 目录指对了但一个宏都没认出来：跟 check / impact 同一个口径。
+        # 否则 fix 会照着空宏表算出"没有可修项"，再退 0——等于说"修好了"。
+        scan.problems.append(ScanProblem(
+            str(args.firmware),
+            "FIRMWARE_NO_PINS",
+            "扫到 0 个引脚宏（路径指对了但没有认得的 #define，检查宏名与写法）",
+        ))
     if scan.problems:
         print(f"固件没扫成功，未做修复（{len(scan.problems)} 个问题）：", file=sys.stderr)
         for p in scan.problems:
@@ -415,7 +426,8 @@ def cmd_fix(args: argparse.Namespace) -> int:
         return 1
 
     conflicts = lint_check(contract, scan.pins, prefix=args.prefix,
-                           strict=bool(getattr(args, "strict", False)))
+                           strict=bool(getattr(args, "strict", False)),
+                           firmware_read=bool(scan.pins))
     conflicts, baseline_info = _apply_baseline(
         conflicts,
         args,
@@ -473,7 +485,7 @@ def cmd_fix(args: argparse.Namespace) -> int:
 
     # 改完复验：写回成功不代表差异消失（比如同一只脚还有别的错）。
     rescan = scan_firmware([args.firmware])
-    after = lint_check(contract, rescan.pins, prefix=args.prefix,
+    after = lint_check(contract, rescan.pins, prefix=args.prefix, firmware_read=bool(rescan.pins),
                        strict=bool(getattr(args, "strict", False)))
     remaining = sum(1 for c in after if c.severity == "error")
     print(f"复验：剩余 {remaining} 条 error")
@@ -713,6 +725,9 @@ def cmd_impact(args: argparse.Namespace) -> int:
             rules_sha=_rules_sha(args.rules),
             version=__version__,
             conflicts=[c.to_dict() for c in report.new_conflicts],
+            # 只给新冲突的话，卡上会是绿色的 0，而下面 markdown 明明列着老账。
+            # 老账单独一张卡 + 一节表，别让"这次没新增"看起来像"整块板干净"。
+            old_conflicts=[c.to_dict() for c in report.old_conflicts],
             changes=[c.to_dict() for c in report.changes],
             impacts=[i.to_dict() for i in report.impacts],
             firmware=str(args.firmware) if args.firmware else None,

@@ -26,7 +26,7 @@ from pincontract import report_html  # noqa: E402
 from pincontract.cli import main  # noqa: E402
 from pincontract.contract import RuleSet, build_contract  # noqa: E402
 from pincontract.ingest import load_snapshot  # noqa: E402
-from pincontract.lint import Conflict  # noqa: E402
+from pincontract.lint import Conflict, check as lint_check, scan_firmware  # noqa: E402
 from pincontract.schdiff import Change  # noqa: E402
 
 FIX = ROOT / "fixtures"
@@ -34,6 +34,11 @@ CASE1 = str(FIX / "case1-esp32s3-clean.json")
 CASE2 = str(FIX / "case2-esp32s3-repin.json")
 DRIFT = str(FIX / "firmware" / "esp32s3-drift")
 RULES = RuleSet.load(FIX / "pin-rules.json")
+
+
+def scan_pins(path):
+    """只取宏列表，扫不动就当没扫到（测试里不关心 problems）。"""
+    return scan_firmware([path]).pins
 
 
 def _quiet(fn, *a, **kw):
@@ -470,7 +475,8 @@ class ImpactScanFailureTest(unittest.TestCase):
             page = Path(d, "b.html")
             _quiet(main, ["impact", CASE1, CASE2, "--firmware", DRIFT, "--html", str(page)])
             html = page.read_text(encoding="utf-8")
-        self.assertIn("固件冲突（error）</span>", html)
+        # 改版页的卡只算"这次新冒出来的"，所以标签是「新增冲突」而不是「固件冲突」。
+        self.assertIn("新增冲突（error）</span>", html)
         self.assertNotIn("未核对", html)
 
     def test_check_board_marks_unscanned_when_zero_macros(self):
@@ -498,6 +504,97 @@ class ImpactScanFailureTest(unittest.TestCase):
             "impact", CASE1, CASE2, "--json", str(Path(tempfile.mkdtemp()) / "r.json")])
         self.assertEqual(code, 0)
         self.assertIn("未给固件", out)
+
+class UnifiedRenderingTest(unittest.TestCase):
+    """同一份结果只许有一种说法。
+
+    判定散在四个渲染器里各写一遍时，最先出问题的不是数字错，而是四处说得不一样：
+    终端说"一条都没比对"，JSON 里却躺着 4 条。修法是把判定收到 lint 一处，
+    渲染器只负责画。这一组就是钉这个。
+    """
+
+    def test_lint_skips_signal_section_when_firmware_not_read(self):
+        doc = build_contract(load_snapshot(CASE1), RULES)
+        with_read = lint_check(doc, [], prefix="BOARD_", firmware_read=True)
+        without_read = lint_check(doc, [], prefix="BOARD_", firmware_read=False)
+        codes = {c.code for c in with_read}
+        self.assertIn("SIGNAL_MISSING_IN_FIRMWARE", codes)
+        self.assertEqual(without_read, [])
+
+    def test_zero_macro_run_says_zero_everywhere(self):
+        """终端 / JSON / MD / HTML 四路必须同一个 0，不许只有 MD 藏着。"""
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, "nopin.h").write_text("/* only a comment */\n", encoding="utf-8")
+            js, md, page = Path(d, "r.json"), Path(d, "r.md"), Path(d, "r.html")
+            code, out, _ = _quiet(main, [
+                "check", CASE1, "--firmware", d,
+                "--json", str(js), "--markdown", str(md), "--html", str(page)])
+            data = json.loads(js.read_text(encoding="utf-8"))
+            md_text = md.read_text(encoding="utf-8")
+            html = page.read_text(encoding="utf-8")
+        self.assertEqual(code, 1)
+        self.assertEqual(data["summary"]["info"], 0, data["summary"])
+        self.assertEqual(data["conflicts"], [])
+        self.assertNotIn("SIGNAL_MISSING_IN_FIRMWARE", out)
+        self.assertNotIn("SIGNAL_MISSING_IN_FIRMWARE", md_text)
+        self.assertNotIn("SIGNAL_MISSING_IN_FIRMWARE", html)
+
+    def test_impact_page_shows_preexisting_conflicts(self):
+        """只有老账时，页面不许是一张绿色的 0。"""
+        rep = impact_mod.analyse(load_snapshot(CASE2), load_snapshot(CASE1), RULES,
+                                 firmware_pins=scan_pins(DRIFT))
+        self.assertEqual(rep.new_conflicts, [])
+        self.assertTrue(rep.old_conflicts)
+        html = report_html.render_html(
+            build_contract(load_snapshot(CASE1), RULES).to_dict(),
+            version="0.0.0",
+            conflicts=[c.to_dict() for c in rep.new_conflicts],
+            old_conflicts=[c.to_dict() for c in rep.old_conflicts],
+            impacts=[i.to_dict() for i in rep.impacts],
+            firmware=DRIFT, firmware_scanned=rep.firmware_scanned)
+        self.assertIn("改版前已有", html)
+        self.assertIn("改版前就有的冲突", html)
+        self.assertIn("新增冲突（error）", html)
+
+    def test_check_board_keeps_plain_labels(self):
+        """对照组：非改版页不该出现「新增冲突」。"""
+        doc = build_contract(load_snapshot(CASE2), RULES).to_dict()
+        page = report_html.render_html(doc, version="0.0.0", conflicts=[],
+                                       firmware="src", firmware_scanned=True)
+        self.assertIn("固件冲突（error）", page)
+        self.assertNotIn("新增冲突（error）", page)
+
+    def test_fix_does_not_invent_missing_macros(self):
+        """fix 也走 lint：0 个宏时它不该凭"信号缺失"编出补丁。"""
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, "nopin.h").write_text("/* only a comment */\n", encoding="utf-8")
+            code, out, _ = _quiet(main, ["fix", CASE1, "--firmware", d])
+        self.assertEqual(code, 1)
+        self.assertNotIn("SIGNAL_MISSING_IN_FIRMWARE", out)
+
+    def test_fix_flags_zero_macros_like_check(self):
+        """0 个宏时 fix 也要像 check 一样退 1 并点出 FIRMWARE_NO_PINS——
+        否则它会算出"没有可修项"再退 0，读起来就是"已经修好了"。"""
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, "nopin.h").write_text("/* only a comment */\n", encoding="utf-8")
+            fix_code, fix_out, fix_err = _quiet(main, ["fix", CASE1, "--firmware", d])
+            chk_code, _, _ = _quiet(main, ["check", CASE1, "--firmware", d])
+        self.assertEqual(fix_code, 1)
+        self.assertEqual(chk_code, 1)
+        self.assertIn("FIRMWARE_NO_PINS", fix_out + fix_err)
+        self.assertNotIn("没有可自动修的引脚号", fix_out)
+
+    def test_impact_json_and_board_agree_on_preexisting(self):
+        """JSON 的 preExisting 与页面那张「改版前已有」卡必须是同一个数。"""
+        with tempfile.TemporaryDirectory() as d:
+            data_path, page = Path(d, "r.json"), Path(d, "r.html")
+            _quiet(main, ["impact", CASE2, CASE1, "--firmware", DRIFT,
+                          "--json", str(data_path), "--html", str(page)])
+            data = json.loads(data_path.read_text(encoding="utf-8"))
+            html = page.read_text(encoding="utf-8")
+        n_old = data["summary"]["preExisting"]
+        self.assertGreater(n_old, 0)
+        self.assertIn(f"<b>{n_old}</b><span>改版前已有</span>", html)
 
 if __name__ == "__main__":
     unittest.main()

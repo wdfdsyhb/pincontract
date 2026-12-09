@@ -128,8 +128,12 @@ def analyse(
     new_contract = build_contract(new_snap, rules, controller_designators=controller_designators)
 
     if firmware_pins:
-        before = lint_check(old_contract, firmware_pins, prefix=prefix, strict=strict)
-        after = lint_check(new_contract, firmware_pins, prefix=prefix, strict=strict)
+        # 扫到了宏才算"读过固件"。0 个宏时不能走这条路：它会把每条信号都算成
+        # 「改版新引入的缺失」，而事实是一个都没比对过。
+        before = lint_check(old_contract, firmware_pins, prefix=prefix, strict=strict,
+                            firmware_read=True)
+        after = lint_check(new_contract, firmware_pins, prefix=prefix, strict=strict,
+                           firmware_read=True)
         before_keys = {_key(c) for c in before}
         report.old_conflicts = [c for c in after if _key(c) in before_keys]
         report.new_conflicts = [c for c in after if _key(c) not in before_keys]

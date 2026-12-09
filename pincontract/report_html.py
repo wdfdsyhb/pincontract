@@ -232,6 +232,8 @@ def render_html(
     conflicts: list[dict[str, Any]] | None = None,
     changes: list[dict[str, Any]] | None = None,
     impacts: list[dict[str, Any]] | None = None,
+    old_conflicts: list[dict[str, Any]] | None = None,
+    diff_view: bool = False,
     firmware: str | None = None,
     firmware_scanned: bool | None = None,
     firmware_note: str | None = None,
@@ -250,6 +252,9 @@ def render_html(
     checked = firmware_scanned is True
     conflicts = list(conflicts or [])
     impacts = list(impacts or [])
+    old_conflicts = list(old_conflicts or [])
+    # 有 impacts 就说明这是改版页（gen / check 不会传），标签随之换口径。
+    diff_view = bool(diff_view or impacts)
     n_err = sum(1 for c in conflicts if c.get("severity") == "error")
     n_warn = sum(1 for c in conflicts if c.get("severity") == "warn")
 
@@ -284,13 +289,21 @@ def render_html(
     parts.append(_stat(summary.get("signals", len(signals)), "已接信号"))
     parts.append(_stat(summary.get("sparePins", 0), "空闲脚"))
     parts.append(_stat(len(unresolved), "未解析", "warn" if unresolved else ""))
+    # 改版页上这两张卡只算"这次新冒出来的"，标签就得说明白，否则
+    # 绿色的 0 会被读成"整块板干净"，而下面还列着改版前的老账。
+    err_label = "新增冲突（error）" if diff_view else "固件冲突（error）"
+    warn_label = "新增冲突（warn）" if diff_view else "固件冲突（warn）"
     if conflicts_given and checked:
-        parts.append(_stat(n_err, "固件冲突（error）", "bad" if n_err else "ok"))
-        parts.append(_stat(n_warn, "固件冲突（warn）", "warn" if n_warn else ""))
+        parts.append(_stat(n_err, err_label, "bad" if n_err else "ok"))
+        parts.append(_stat(n_warn, warn_label, "warn" if n_warn else ""))
     elif conflicts_given:
         # 没核对就别印数字：绿色的 0 会被读成"查过、干净"。
-        parts.append(_stat("未核对", "固件冲突（error）", "muted"))
-        parts.append(_stat("未核对", "固件冲突（warn）", "muted"))
+        parts.append(_stat("未核对", err_label, "muted"))
+        parts.append(_stat("未核对", warn_label, "muted"))
+    # 上面两张卡只算"这次改版新冒出来的"。改版前就有的那些如果只写在
+    # 下面表格里，卡上的绿色 0 还是会被读成"一整块板都干净"。
+    if old_conflicts:
+        parts.append(_stat(len(old_conflicts), "改版前已有", "warn"))
     parts.append("</div>")
 
     present: list[str] = []
@@ -346,6 +359,9 @@ def render_html(
     if conflicts:
         parts.append("<h2>固件 ↔ 原理图 差异</h2>")
         parts.append(_conflict_rows(conflicts))
+    if old_conflicts:
+        parts.append("<h2>改版前就有的冲突（与本次改动无关）</h2>")
+        parts.append(_conflict_rows(old_conflicts))
     if changes:
         parts.append("<h2>改版变更</h2>")
         parts.append(_change_rows(changes))
