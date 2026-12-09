@@ -296,8 +296,13 @@ def render_html(
     if conflicts_given and checked:
         parts.append(_stat(n_err, err_label, "bad" if n_err else "ok"))
         parts.append(_stat(n_warn, warn_label, "warn" if n_warn else ""))
+    elif conflicts_given and conflicts:
+        # 固件侧没核对，但这些冲突是真的有（图板对账靠 PCB 快照算，与固件无关）。
+        # 数字要印——不印就跟下面列着的那张表自相矛盾；标签必须写明它不是固件冲突。
+        parts.append(_stat(n_err, "图板冲突（error）", "bad" if n_err else "ok"))
+        parts.append(_stat(n_warn, "图板冲突（warn）", "warn" if n_warn else ""))
     elif conflicts_given:
-        # 没核对就别印数字：绿色的 0 会被读成"查过、干净"。
+        # 没核对、也确实一条都没有：这时候印 0 会被读成"查过、干净"。
         parts.append(_stat("未核对", err_label, "muted"))
         parts.append(_stat("未核对", warn_label, "muted"))
     # 上面两张卡只算"这次改版新冒出来的"。改版前就有的那些如果只写在

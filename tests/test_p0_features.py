@@ -32,6 +32,7 @@ from pincontract.schdiff import Change  # noqa: E402
 FIX = ROOT / "fixtures"
 CASE1 = str(FIX / "case1-esp32s3-clean.json")
 CASE2 = str(FIX / "case2-esp32s3-repin.json")
+CASE4_PCB = str(FIX / "case4-pcb-drift.json")
 DRIFT = str(FIX / "firmware" / "esp32s3-drift")
 RULES = RuleSet.load(FIX / "pin-rules.json")
 
@@ -556,6 +557,57 @@ class UnifiedRenderingTest(unittest.TestCase):
         self.assertIn("改版前就有的冲突", html)
         self.assertIn("新增冲突（error）", html)
 
+    def test_zero_macro_with_pcb_keeps_board_conflicts(self):
+        """空宏 + PCB 快照：图板对账靠 PCB 算，与固件无关，不能被"没扫到宏"连坐。
+
+        这是组合场景——单看空宏是 0 条，单看 PCB 是 3 条，凑一起时终端先说
+        「一条都没比对」再列 3 条，而 MD 因为 macros==0 提前 return 全藏了。
+        """
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, "nopin.h").write_text("/* only a comment */\n", encoding="utf-8")
+            js, md, page = Path(d, "r.json"), Path(d, "r.md"), Path(d, "r.html")
+            code, _, _ = _quiet(main, [
+                "check", CASE4_PCB, "--firmware", d,
+                "--json", str(js), "--markdown", str(md), "--html", str(page)])
+            data = json.loads(js.read_text(encoding="utf-8"))
+            md_text = md.read_text(encoding="utf-8")
+            html = page.read_text(encoding="utf-8")
+            # 给了 --json/--md/--html 时终端只剩「已写出」几行，终端语句要单独跑一次。
+            _, out, _ = _quiet(main, [
+                "check", CASE4_PCB, "--firmware", d])
+        board = [c for c in data["conflicts"] if c["code"].startswith("PCB_")]
+        self.assertEqual(code, 1)
+        self.assertGreaterEqual(len(board), 3, data["summary"])
+        # 四路都要带着这批图板冲突，不能只有 JSON 有。
+        self.assertIn("PCB_NET_MEMBER_MISMATCH", out)
+        self.assertIn("PCB_NET_MEMBER_MISMATCH", md_text)
+        self.assertIn("PCB_NET_MEMBER_MISMATCH", html)
+        # 也不许把它们说成固件冲突。
+        self.assertIn("图板", out)
+        self.assertIn("图板", md_text)
+        self.assertIn("图板冲突", html)
+        self.assertNotIn("SIGNAL_MISSING_IN_FIRMWARE", md_text)
+
+    def test_zero_change_impact_still_lists_preexisting(self):
+        """零变更 + 仅老账：MD 不许因为"图侧没动"提前 return 把老账吞了。"""
+        with tempfile.TemporaryDirectory() as d:
+            md, page = Path(d, "r.md"), Path(d, "r.html")
+            code, out, _ = _quiet(main, [
+                "impact", CASE1, CASE1, "--firmware", DRIFT,
+                "--markdown", str(md), "--html", str(page), "--json", str(Path(d, "r.json"))])
+            md_text = md.read_text(encoding="utf-8")
+            html = page.read_text(encoding="utf-8")
+            data = json.loads(Path(d, "r.json").read_text(encoding="utf-8"))
+        self.assertEqual(code, 0)
+        self.assertEqual(data["summary"]["changes"], 0)
+        self.assertGreater(data["summary"]["preExisting"], 0)
+        self.assertIn("图侧没有任何变更", md_text)
+        self.assertIn("改版前就有的冲突", md_text)
+        self.assertIn("改版前就有的冲突", html)
+        self.assertIn("改版前已有", html)
+        # 零变更时 impacts 为空，光靠它推不出"改版页"，卡片标签会退回"固件冲突"。
+        self.assertIn("新增冲突（error）", html)
+        self.assertNotIn("固件冲突（error）", html)
     def test_check_board_keeps_plain_labels(self):
         """对照组：非改版页不该出现「新增冲突」。"""
         doc = build_contract(load_snapshot(CASE2), RULES).to_dict()

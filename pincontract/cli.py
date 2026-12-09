@@ -338,8 +338,12 @@ def cmd_check(args: argparse.Namespace) -> int:
     else:
         if scan.pins:
             print(f"扫了 {len(scan.pins)} 个引脚宏，发现 {len(conflicts)} 条差异")
+        elif conflicts:
+            # 0 个宏的时候"发现 N 条差异"有一半是假的：固件一条都没比对。
+            # 但剩下的冲突是真的（图板对账靠 PCB 快照算），得说清是哪一类，
+            # 否则下一行突然冒出 3 条冲突，读起来像自相矛盾。
+            print(f"扫到 0 个引脚宏（固件侧没有核对）；另有 {len(conflicts)} 条图板对账差异")
         else:
-            # 0 个宏的时候"发现 0 条差异"是假的：一个都没比对。
             print("扫到 0 个引脚宏，这次一条差异都没比对")
         for c in conflicts:
             loc = f"{Path(c.file).name}:{c.line}" if c.file else "-"
@@ -502,18 +506,24 @@ def cmd_fix(args: argparse.Namespace) -> int:
 def _conflict_markdown(payload: dict) -> str:
     lines = ["# 固件-原理图 差异报告", ""]
     s = payload["summary"]
+    conflicts = payload["conflicts"]
     if not s["macros"]:
         # 一个宏都没读到时，"错误 0 / 警告 0"跟"查过且干净"长得一样。
+        # 但这时还剩下的冲突只有图板对账那一类——它们靠 PCB 快照算，与固件无关，
+        # 不能跟着"固件侧没核对"一起藏掉（前端终端与 JSON 都还列着）。
         lines.append("- **扫描宏 0 个：固件侧没有核对，下面不能当成「没有差异」。**")
         lines.append("")
-        lines.append("没有可比对的宏。")
+    else:
+        lines.append(f"- 扫描宏 {s['macros']} 个；错误 {s['errors']}，警告 {s['warnings']}，提示 {s['info']}")
+        lines.append("")
+    if not conflicts:
+        lines.append("没有可比对的宏。" if not s["macros"] else "没有发现差异。")
         lines.append("")
         return "\n".join(lines)
-    lines.append(f"- 扫描宏 {s['macros']} 个；错误 {s['errors']}，警告 {s['warnings']}，提示 {s['info']}")
-    lines.append("")
-    if not payload["conflicts"]:
-        lines.append("没有发现差异。")
     else:
+        if not s["macros"]:
+            lines.append("下面是图板对账的差异（靠 PCB 快照算出来，与固件无关）：")
+            lines.append("")
         lines.append("| 级别 | 代码 | 位置 | 宏 | 说明 | 修法 |")
         lines.append("|---|---|---|---|---|---|")
         for c in payload["conflicts"]:
@@ -730,6 +740,9 @@ def cmd_impact(args: argparse.Namespace) -> int:
             old_conflicts=[c.to_dict() for c in report.old_conflicts],
             changes=[c.to_dict() for c in report.changes],
             impacts=[i.to_dict() for i in report.impacts],
+            # 零变更时 impacts 是空的，光靠它推不出"这是改版页"，卡片标签会
+            # 退回"固件冲突"——可这一页明明只算新增。显式认领。
+            diff_view=True,
             firmware=str(args.firmware) if args.firmware else None,
             firmware_scanned=report.firmware_scanned,
             firmware_note=report.firmware_note,

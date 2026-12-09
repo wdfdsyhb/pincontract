@@ -228,18 +228,20 @@ def render_markdown(report: ImpactReport, *, old_label: str = "旧快照",
     out.append("")
 
     if not report.changes:
+        # 图侧没动，但固件侧照样可能挂着老账。提前 return 会把那一段吞掉，
+        # 于是"零变更"看着像"全都干净"——两份报告说的是同一份数据，不能两样。
         out.append("图侧没有任何变更（两份快照的器件与网络完全一致）。")
         out.append("")
-        return "\n".join(out)
 
-    out.append("## 图侧变更")
-    out.append("")
-    out.append("| 类型 | 位置 | 原来 | 现在 | 说明 |")
-    out.append("|---|---|---|---|---|")
-    for c in report.changes:
-        spot = c.designator + ("" if c.pin == "-" else "." + c.pin)
-        out.append(f"| {c.code} | {spot} | {c.old} | {c.new} | {c.message} |")
-    out.append("")
+    if report.changes:
+        out.append("## 图侧变更")
+        out.append("")
+        out.append("| 类型 | 位置 | 原来 | 现在 | 说明 |")
+        out.append("|---|---|---|---|---|")
+        for c in report.changes:
+            spot = c.designator + ("" if c.pin == "-" else "." + c.pin)
+            out.append(f"| {c.code} | {spot} | {c.old} | {c.new} | {c.message} |")
+        out.append("")
 
     if report.impacts:
         out.append("## 受影响宏与改法")
@@ -280,7 +282,7 @@ def render_markdown(report: ImpactReport, *, old_label: str = "旧快照",
             out.append(f"- [{c.severity}] {c.code} {c.macro or '-'}：{c.message}")
         out.append("")
 
-    if s["newConflicts"] == 0 and report.changes:
+    if s["newConflicts"] == 0 and (report.changes or report.old_conflicts):
         # 没扫固件时不能说"没有新冲突"：这句话必须是"查过且干净"，不是"没查"。
         if report.firmware_scanned is False:
             out.append("固件侧没核对，所以不能下「没有新冲突」的结论。")
