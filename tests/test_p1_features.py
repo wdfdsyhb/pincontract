@@ -378,8 +378,6 @@ class RenderCliTest(unittest.TestCase):
             self.assertIn("BOARD_U1_LED_CTRL 4", (fw / "app_pins.h").read_text(encoding="utf-8"))
 
 
-if __name__ == "__main__":
-    unittest.main()
 class WatchCliTest(unittest.TestCase):
     """--watch 的失败面：不能因为输入有问题就进死循环空等。
 
@@ -410,4 +408,7 @@ class WatchCliTest(unittest.TestCase):
             r = self._run("check", str(FIXTURES / "case1-esp32s3-clean.json"),
                           "--firmware", d, "--watch")
             self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
-            self.assertIn("不进监视循环", r.stderr)
+            self.assertIn("不进监视循环", r.stderr)
+
+if __name__ == "__main__":
+    unittest.main()

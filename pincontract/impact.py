@@ -242,7 +242,13 @@ def render_markdown(report: ImpactReport, *, old_label: str = "旧快照",
             out.append(f"### {where} — {ch.message}")
             out.append("")
             if not imp.conflicts:
-                out.append("- 固件里没有宏指向这条变更，无需改动。")
+                # "没有宏指向它" 是查过之后的结论；固件没扫成时只能承认不知道。
+                if report.firmware_scanned is False:
+                    out.append("- 固件侧没核对，这条变更影响哪些宏还不知道。")
+                elif report.firmware_scanned is None:
+                    out.append("- 没有给固件，这条变更影响哪些宏没有比对。")
+                else:
+                    out.append("- 固件里没有宏指向这条变更，无需改动。")
                 out.append("")
                 continue
             out.append("| 宏 | 现在写的 | 应改成 | 代码 | 级别 |")

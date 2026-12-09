@@ -165,7 +165,7 @@ def _change_rows(changes: list[dict[str, Any]]) -> str:
 _NEW_VALUE = re.compile(r"^\s*#\s*define\s+[A-Za-z_]\w*[ \t]+(\S+)")
 
 
-def _impact_rows(impacts: list[dict[str, Any]]) -> str:
+def _impact_rows(impacts: list[dict[str, Any]], firmware_scanned: bool | None = True) -> str:
     """「这次改版要改哪几行」——impact 报告的主表。
 
     每条变更挂一到多个宏：现在写的是什么、应该改成什么。应改成优先取补丁新行里的值，
@@ -180,10 +180,16 @@ def _impact_rows(impacts: list[dict[str, Any]]) -> str:
         patches = {p.get("macro"): p for p in (item.get("patches") or []) if p.get("macro")}
         conflicts = item.get("conflicts") or []
         if not conflicts:
+            if firmware_scanned is False:
+                tail = "固件侧没核对，这条变更影响哪些宏还不知道"
+            elif firmware_scanned is None:
+                tail = "没有给固件，这条变更影响哪些宏没有比对"
+            else:
+                tail = "固件里没有宏指向这条变更"
             rows.append(
                 "<tr>"
                 f'<td><code>{escape(where)}</code></td>'
-                f'<td colspan=3 class="mute">{escape(change.get("message") or "")}；固件里没有宏指向这条变更</td>'
+                f'<td colspan=3 class="mute">{escape(change.get("message") or "")}；{escape(tail)}</td>'
                 "<td></td>"
                 "</tr>"
             )
@@ -319,7 +325,7 @@ def render_html(
         parts.append('<p class="empty-note">没有任何信号接到主控。</p>')
 
     if impacts:
-        parts.append(_impact_rows(impacts))
+        parts.append(_impact_rows(impacts, firmware_scanned))
     if conflicts:
         parts.append("<h2>固件 ↔ 原理图 差异</h2>")
         parts.append(_conflict_rows(conflicts))

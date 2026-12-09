@@ -29,7 +29,7 @@ from .fix import render_unified as fix_render_unified
 from .fix import plan as fix_plan
 from .fix import render_diff as fix_render_diff
 from .lint import check as lint_check
-from .lint import scan_firmware
+from .lint import ScanProblem, scan_firmware
 from .pcbcheck import compare_pcb
 from .schdiff import diff_snapshots
 from . import baseline as baseline_mod
@@ -646,7 +646,16 @@ def cmd_impact(args: argparse.Namespace) -> int:
     firmware_note: str | None = None
     if args.firmware:
         scanned = scan_firmware([args.firmware])
-        if not scanned.ok:
+        # 扫成功但一个宏都没有（目录里有 .h 却全是注释/宏名不是引脚）：check 那边
+        # 已经判成失败，这里必须同口径——空列表会让 lint 一条冲突都产不出来，
+        # 报告上就变成"改版没有引入新的固件冲突"，比报错更骗人。
+        if scanned.ok and not scanned.pins:
+            scanned.problems.append(ScanProblem(
+                str(args.firmware),
+                "FIRMWARE_NO_PINS",
+                "扫到 0 个引脚宏（路径指对了但没有认得的 #define，检查宏名与写法）",
+            ))
+        if not scanned.ok or not scanned.pins:
             # 扫不动就等于没看固件。这时候再说「没有新增冲突」是假的：
             # 一句话是真的干净，一句话是根本没查，长得一样，后果差一版板。
             scan_failed = True

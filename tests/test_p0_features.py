@@ -310,6 +310,7 @@ class HtmlTest(unittest.TestCase):
             conflicts=[c.to_dict() for c in report.new_conflicts],
             changes=[c.to_dict() for c in report.changes],
             impacts=[i.to_dict() for i in report.impacts],
+            firmware_scanned=report.firmware_scanned,
         )
         self.assertIn("受影响的宏", page)
         self.assertIn("BOARD_U1_LED_CTRL", page)
@@ -340,8 +341,6 @@ class HtmlTest(unittest.TestCase):
         self.assertIn("固件没有扫成功", page)
         self.assertIn("路径不存在", page)
 
-if __name__ == "__main__":
-    unittest.main()
 class ImpactScanFailureTest(unittest.TestCase):
     """固件没扫成时不许说"没有新冲突"。
 
@@ -373,7 +372,7 @@ class ImpactScanFailureTest(unittest.TestCase):
                                  firmware_scanned=False, firmware_note="扫不动")
         self.assertFalse(rep.firmware_scanned)
         self.assertEqual(rep.firmware_note, "扫不动")
-        self.assertFalse(rep.to_dict()["firmwareScanned"])
+        self.assertFalse(rep.to_dict()["firmwareScanned"])
 
     def test_summary_line_never_claims_zero_when_unscanned(self):
         """摘要行会被复制进 issue/PR：没扫成功时不许出现"新增冲突 0 条"。"""
@@ -385,9 +384,48 @@ class ImpactScanFailureTest(unittest.TestCase):
             self.assertIn("固件侧未核对", out)
             self.assertNotIn("新增冲突 0 条", out)
 
+    def test_empty_firmware_exits_one_like_check_does(self):
+        """扫到 0 个宏不算扫成功：impact 必须和 check 一个口径（exit 1）。"""
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, "nopin.h").write_text("/* only a comment */\n", encoding="utf-8")
+            imp_code, imp_out, imp_err = _quiet(main, [
+                "impact", CASE1, CASE2, "--firmware", d])
+            chk_code, chk_out, _ = _quiet(main, [
+                "check", CASE2, "--firmware", d])
+        self.assertEqual(chk_code, 1, chk_out)
+        self.assertEqual(imp_code, 1, imp_out)
+        self.assertIn("FIRMWARE_NO_PINS", imp_err)
+        self.assertIn("不能下", imp_out)
+        self.assertNotIn("改版没有引入新的固件冲突", imp_out)
+
+    def test_empty_firmware_markdown_does_not_say_no_change_needed(self):
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, "nopin.h").write_text("/* only a comment */\n", encoding="utf-8")
+            md = Path(d, "r.md")
+            code, _, _ = _quiet(main, [
+                "impact", CASE1, CASE2, "--firmware", d, "--markdown", str(md)])
+            text = md.read_text(encoding="utf-8")
+        self.assertEqual(code, 1)
+        self.assertIn("固件侧没核对", text)
+        self.assertNotIn("无需改动", text)
+
+    def test_empty_firmware_board_shows_alert(self):
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, "nopin.h").write_text("/* only a comment */\n", encoding="utf-8")
+            page = Path(d, "b.html")
+            code, _, _ = _quiet(main, [
+                "impact", CASE1, CASE2, "--firmware", d, "--html", str(page)])
+            html = page.read_text(encoding="utf-8")
+        self.assertEqual(code, 1)
+        self.assertIn('class="alert"', html)
+        self.assertIn("固件侧没核对", html)
+        self.assertNotIn("无需改动", html)
+
     def test_summary_line_marks_missing_firmware(self):
         code, out, _ = _quiet(main, [
             "impact", CASE1, CASE2, "--json", str(Path(tempfile.mkdtemp()) / "r.json")])
         self.assertEqual(code, 0)
         self.assertIn("未给固件", out)
-
+
+if __name__ == "__main__":
+    unittest.main()
