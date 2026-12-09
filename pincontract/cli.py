@@ -31,6 +31,9 @@ from .lint import check as lint_check
 from .lint import scan_firmware
 from .pcbcheck import compare_pcb
 from .schdiff import diff_snapshots
+from . import baseline as baseline_mod
+from . import impact as impact_mod
+from . import report_html as html_mod
 from .model import IngestError
 
 # 规则表默认位置：优先仓库里的 fixtures（开发时改了立刻生效），
@@ -69,6 +72,12 @@ def _load_rules(path: str | None) -> RuleSet:
 def _rules_sha(path: str | None) -> str:
     p = _resolve_rules(path)
     return rule_sha256(str(p)) if p.exists() else "-"
+
+
+def _now_iso() -> str:
+    from datetime import datetime, timezone
+
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
 def _default_project(path: str) -> str:
@@ -185,6 +194,16 @@ def cmd_gen(args: argparse.Namespace) -> int:
     ):
         return 1
 
+    if args.html:
+        page = html_mod.render_html(
+            doc,
+            title=f"引脚契约 · {doc['source'].get('project') or '-'}",
+            rules_sha=_rules_sha(rules_path),
+            version=__version__,
+        )
+        if not _write_text(args.html, page):
+            return 1
+
     if args.family == "stm32" and args.hal:
         hal = render_stm32_hal(contract, prefix=args.prefix)
         if not _write_text(args.hal, hal):
@@ -267,6 +286,16 @@ def cmd_check(args: argparse.Namespace) -> int:
     # 第三层：快照带 PCB 实测网络（capture --with-pcb 生成）时，加一跳图↔板对账。
     conflicts = conflicts + compare_pcb(snap)
 
+    # 先落基线（如果要求写），再按基线过滤。写基线记的是"全量"，
+    # 不是"上次基线之外的那部分"——否则基线会一层套一层，永远收敛不了。
+    conflicts, baseline_info = _apply_baseline(
+        conflicts,
+        args,
+        {"project": snap.project, "page": snap.page, "firmware": str(args.firmware)},
+    )
+    if conflicts is None:
+        return 1
+
     payload = {
         "schemaVersion": 1,
         "firmwareFiles": args.firmware,
@@ -282,6 +311,8 @@ def cmd_check(args: argparse.Namespace) -> int:
             "info": sum(1 for c in conflicts if c.severity == "info"),
         },
     }
+    if baseline_info:
+        payload["baseline"] = baseline_info
 
     if args.json:
         if not _dump_json(payload, args.json):
@@ -297,6 +328,30 @@ def cmd_check(args: argparse.Namespace) -> int:
         print(f"  注意 {note}", file=sys.stderr)
     if args.markdown:
         if not _write_text(args.markdown, _conflict_markdown(payload)):
+            return 1
+    if args.html:
+        page = html_mod.render_html(
+            {
+                "source": {"project": snap.project, "page": snap.page},
+                "generatedAt": _now_iso(),
+                "controllers": [c.to_dict() for c in contract.controllers],
+                "signals": [s.to_dict() for s in contract.signals],
+                "issues": [i.to_dict() for i in contract.issues],
+                "unresolved": contract.unresolved,
+                "summary": {
+                    "controllers": len(contract.controllers),
+                    "assignablePins": sum(1 for c in contract.controllers for p in c.pins if p.assignable),
+                    "signals": len(contract.signals),
+                    "sparePins": sum(1 for c in contract.controllers for p in c.pins if p.spare),
+                },
+            },
+            title=f"引脚契约看板 · {snap.project or '-'}",
+            rules_sha=_rules_sha(args.rules),
+            version=__version__,
+            conflicts=payload["conflicts"],
+            firmware=str(args.firmware),
+        )
+        if not _write_text(args.html, page):
             return 1
 
     # 一个宏都没扫到 → 失败。空文件/二进制文件已经在上面的 problems 里挡掉，
@@ -338,6 +393,13 @@ def cmd_fix(args: argparse.Namespace) -> int:
 
     conflicts = lint_check(contract, scan.pins, prefix=args.prefix,
                            strict=bool(getattr(args, "strict", False)))
+    conflicts, baseline_info = _apply_baseline(
+        conflicts,
+        args,
+        {"project": snap.project, "page": snap.page, "firmware": str(args.firmware)},
+    )
+    if conflicts is None:
+        return 1
     patches = fix_plan(conflicts)
 
     if not patches:
@@ -472,6 +534,76 @@ def cmd_diff(args: argparse.Namespace) -> int:
     return 2
 
 
+def cmd_impact(args: argparse.Namespace) -> int:
+    rules = _load_rules(args.rules)
+    try:
+        old_snap = load_snapshot(args.snapshot_old, project=args.project or _default_project(args.snapshot_old),
+                                 page=args.page)
+        new_snap = load_snapshot(args.snapshot_new, project=args.project or _default_project(args.snapshot_new),
+                                 page=args.page)
+    except IngestError as exc:
+        print(f"[{exc.code}] {exc}", file=sys.stderr)
+        return 1
+
+    controllers = [d.strip() for d in (args.controller or "").split(",") if d.strip()] or None
+
+    scanned = None
+    if args.firmware:
+        scanned = scan_firmware([args.firmware])
+        if not scanned.ok:
+            print(f"固件没扫成功，只出图侧变更（{len(scanned.problems)} 个问题）：", file=sys.stderr)
+            for p in scanned.problems:
+                print(f"  [{p.code}] {p.path}：{p.reason}", file=sys.stderr)
+            if getattr(args, "strict", False):
+                return 1
+
+    report = impact_mod.analyse(
+        old_snap, new_snap, rules,
+        firmware_pins=scanned.pins if scanned else None,
+        controller_designators=controllers,
+        prefix=args.prefix,
+        strict=bool(getattr(args, "strict", False)),
+    )
+    data = report.to_dict()
+
+    if args.json:
+        if not _dump_json(data, args.json):
+            return 1
+    markdown = impact_mod.render_markdown(
+        report,
+        old_label=Path(args.snapshot_old).name,
+        new_label=Path(args.snapshot_new).name,
+        firmware=str(args.firmware) if args.firmware else None,
+    )
+    if args.markdown:
+        if not _write_text(args.markdown, markdown):
+            return 1
+    if args.html:
+        new_contract = build_contract(new_snap, rules, controller_designators=controllers)
+        doc = new_contract.to_dict()
+        page = html_mod.render_html(
+            doc,
+            title=f"改版影响 · {Path(args.snapshot_old).name} → {Path(args.snapshot_new).name}",
+            rules_sha=_rules_sha(args.rules),
+            version=__version__,
+            conflicts=[c.to_dict() for c in report.new_conflicts],
+            changes=[c.to_dict() for c in report.changes],
+            firmware=str(args.firmware) if args.firmware else None,
+        )
+        if not _write_text(args.html, page):
+            return 1
+    if not args.markdown and not args.json:
+        print(markdown)
+    elif args.json and not args.markdown:
+        s = data["summary"]
+        print("改版影响：变更 {} 条｜受影响宏 {} 个｜可自动修 {} 处｜新增冲突 {} 条｜改版前已有 {} 条".format(
+            s["changes"], s["affectedMacros"], s["autoFixable"], s["newConflicts"], s["preExisting"]))
+
+    # 只看"这次改版引入的"：图没动就永远 0，不会因为历史欠债一直红。
+    errors = sum(1 for c in report.new_conflicts if c.severity == "error")
+    return 2 if errors else 0
+
+
 def cmd_explain(args: argparse.Namespace) -> int:
     """把 check 报告交给指定厂商的模型逐条解释，输出存档供兼容性实测核对。"""
     try:
@@ -513,6 +645,81 @@ def cmd_explain(args: argparse.Namespace) -> int:
     return 0
 
 
+def _baseline_args(sp: argparse.ArgumentParser) -> None:
+    """基线相关开关，check 与 fix 共用。
+
+    两个开关的分工要清楚：--baseline 是「读，压掉历史」，
+    --write-baseline 是「写，把这批记成历史」。分开是因为写基线是
+    一次性的准入动作，之后每次 CI 都只读。
+    """
+    sp.add_argument("--baseline", help="基线文件（JSON）：其中记录的历史冲突不再报，只报新增")
+    sp.add_argument("--write-baseline", dest="write_baseline", metavar="PATH",
+                    help="把当前这批冲突写成基线文件（老工程接入时用一次）")
+
+
+def _apply_baseline(
+    conflicts: list, args: argparse.Namespace, source: dict
+) -> tuple[list | None, dict | None]:
+    """按 --write-baseline / --baseline 处理冲突，返回（剩下的冲突, payload 里的基线段）。
+
+    第一个返回值为 None 表示"基线这一步就没过"（文件不存在/读不了/写不进），
+    调用方直接 return 1。这里不 raise SystemExit：main() 是靠返回码交代结果的，
+    库调用方（测试、别的工具）不该被一记异常打断。
+    """
+    written: baseline_mod.Baseline | None = None
+    path = getattr(args, "write_baseline", None)
+    if path:
+        fresh = baseline_mod.build(conflicts, source=source, generated_at=_now_iso())
+        if not _dump_json(fresh.to_dict(), path):
+            return None, None
+        print(f"已把当前 {len(fresh)} 条冲突记成基线：{path}")
+        written = fresh
+
+    # 只写不读：这次照常报全量（人得看见记进去了哪些），不去压它。
+    # 两个开关同时给时，读的是磁盘上那份**旧**基线、写的是当前全量——
+    # 这样一次命令就能"按老账报、同时把这批签收成新账"，是接入 CI 的常规用法。
+    base_path = getattr(args, "baseline", None)
+    base = None
+    if base_path and not Path(base_path).exists() and written is not None:
+        base = written
+    elif base_path:
+        try:
+            base = baseline_mod.load(base_path)
+        except FileNotFoundError:
+            print(f"基线文件不存在：{base_path}（先跑一次 --write-baseline 生成）", file=sys.stderr)
+            return None, None
+        except (OSError, ValueError) as exc:
+            print(f"基线文件读不了：{base_path}：{exc}", file=sys.stderr)
+            return None, None
+    if base is None:
+        return list(conflicts), None
+
+    filtered = baseline_mod.filter_conflicts(list(conflicts), base)
+    info = {
+        "file": base_path or path,
+        "entries": len(base),
+        "suppressed": len(filtered.suppressed),
+        "suppressedErrors": sum(1 for c in filtered.suppressed if c.severity == "error"),
+        "suppressedWarnings": sum(1 for c in filtered.suppressed if c.severity == "warn"),
+        "stale": [e.to_dict() for e in filtered.stale],
+    }
+    # 压掉不等于没发生：数字照报，人知道柜子里还锁着多少欠条。
+    if filtered.suppressed:
+        print(
+            "基线压掉 {} 条历史冲突（其中 error {} 条）。这些仍然存在，只是这次不拦。".format(
+                len(filtered.suppressed), info["suppressedErrors"]
+            ),
+            file=sys.stderr,
+        )
+    if filtered.stale:
+        print(f"基线里有 {len(filtered.stale)} 条这次没再出现，可以删掉了：", file=sys.stderr)
+        for e in filtered.stale[:10]:
+            print(f"  {e.code} {e.macro or '-'}：{e.message[:60]}", file=sys.stderr)
+        if len(filtered.stale) > 10:
+            print(f"  ……还有 {len(filtered.stale) - 10} 条", file=sys.stderr)
+    return filtered.kept, info
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="pincontract",
@@ -536,6 +743,7 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--json", help="契约 JSON 输出路径")
     g.add_argument("--markdown", help="Markdown 引脚表输出路径")
     g.add_argument("--pio", help="PlatformIO 片段输出路径")
+    g.add_argument("--html", help="自包含 HTML 看板输出路径（双击就能看，不依赖网络）")
     g.add_argument("--pio-board", default="BOARD_ID", help="PlatformIO board 值")
     g.add_argument("--pio-env", default="app", help="PlatformIO env 名")
     g.add_argument("--prefix", default="BOARD_", help="宏前缀，默认 BOARD_")
@@ -551,6 +759,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="warn 也算失败，且把契约里的 warn（如悬空网络）一并报出")
     c.add_argument("--json", help="差异报告 JSON 输出路径")
     c.add_argument("--markdown", help="差异报告 Markdown 输出路径")
+    c.add_argument("--html", help="自包含 HTML 看板输出路径（含差异表）")
+    _baseline_args(c)
     c.set_defaults(func=cmd_check)
 
     x = sub.add_parser("fix", help="把引脚号写错的宏就地改对（默认只打印 diff）")
@@ -559,6 +769,7 @@ def build_parser() -> argparse.ArgumentParser:
     x.add_argument("--prefix", default="BOARD_", help="生成头文件时用的宏前缀，默认 BOARD_")
     x.add_argument("--strict", action="store_true", help="warn 也算失败")
     x.add_argument("--apply", action="store_true", help="真的写回文件；不加只打印 diff")
+    _baseline_args(x)
     x.set_defaults(func=cmd_fix)
 
     r = sub.add_parser("render", help="把已有契约 JSON 渲染成文档")
@@ -587,6 +798,21 @@ def build_parser() -> argparse.ArgumentParser:
     d2.add_argument("--json", help="变更清单 JSON 输出路径")
     d2.add_argument("--markdown", help="变更清单 Markdown 输出路径")
     d2.set_defaults(func=cmd_diff)
+
+    im = sub.add_parser("impact", help="改版影响报告：这次改版要动固件里哪几个宏")
+    im.add_argument("snapshot_old", help="改版前的快照 JSON")
+    im.add_argument("snapshot_new", help="改版后的快照 JSON")
+    im.add_argument("--firmware", help="固件源码目录或单个 .h/.c 文件；给了才能算受影响宏")
+    im.add_argument("--rules", help="引脚规则表（默认 fixtures/pin-rules.json）")
+    im.add_argument("--controller", help="只处理这些位号，逗号分隔，如 U1,U2")
+    im.add_argument("--project", help="覆盖两个快照里的工程名")
+    im.add_argument("--page", help="覆盖两个快照里的图页名")
+    im.add_argument("--prefix", default="BOARD_", help="宏前缀，默认 BOARD_")
+    im.add_argument("--strict", action="store_true", help="固件扫不动时也判失败")
+    im.add_argument("--json", help="影响报告 JSON 输出路径")
+    im.add_argument("--markdown", help="影响报告 Markdown 输出路径")
+    im.add_argument("--html", help="自包含 HTML 影响看板输出路径")
+    im.set_defaults(func=cmd_impact)
 
     e.set_defaults(func=cmd_explain)
     return p

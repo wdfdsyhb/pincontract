@@ -1,0 +1,296 @@
+"""自包含 HTML 看板：一页看清这颗主控的脚都接到哪儿去了。
+
+为什么要有它：Markdown 表在评审会上没法看。评审要的是"扫一眼就明白
+现在什么状态"——哪些脚接了东西、哪些空着、哪些脚名和网络对不上。
+表格三十行往下就没人读了。
+
+自包含的意思是一个 .html 文件双击就能开：不引 CDN、不拉字体、不发请求。
+评审环境可能没网，演讲机器可能连不上内网，都不能让看板变成白屏。
+所以 CSS 全内联，图形全用 div + flex，没有 canvas、没有 SVG 依赖。
+"""
+
+from __future__ import annotations
+
+from html import escape
+from typing import Any
+
+# 角色配色。不用红绿区分对错，而按"这只脚在电路里干什么"上色：
+# 电源/地/复位这些固定功能的脚不参与分配，看的颜色应该跟可分配脚分开；
+# 悬空和未解析用虚线边框标出来，因为它们才是需要人看一眼的。
+_ROLE_STYLE: dict[str, tuple[str, str]] = {
+    # role 的实际取值来自 roles.classify_pin：gpio / power / ground / reserved /
+    # spare（补上来之前 gpio 全落到 unknown 灰，整版看着像没上色）。
+    "gpio": ("#12457a", "#e7f0f9"),
+    "power": ("#8b1f1f", "#fdeaea"),
+    "ground": ("#2b2b2b", "#eeeeee"),
+    "reserved": ("#8a5a00", "#fff4dc"),
+    "spare": ("#14532d", "#e9f7ee"),
+    "unknown": ("#6b6b6b", "#f6f6f6"),
+}
+
+_ROLE_LABEL = {
+    "gpio": "通用 IO",
+    "power": "电源",
+    "ground": "地",
+    "reserved": "保留功能脚",
+    "spare": "空闲",
+    "unknown": "未判定",
+}
+
+_CSS = """
+:root{--bg:#fbfbfa;--ink:#141414;--mute:#6b6b6b;--line:#e2e2df;--card:#fff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans SC",sans-serif}
+.wrap{max-width:1180px;margin:0 auto;padding:40px 28px 80px}
+h1{font-size:26px;margin:0 0 6px;letter-spacing:-.01em}
+h2{font-size:17px;margin:40px 0 14px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+.sub{color:var(--mute);font-size:13px;margin:0}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:10px;margin:24px 0}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.stat b{display:block;font-size:24px;line-height:1.2;font-variant-numeric:tabular-nums}
+.stat span{font-size:12px;color:var(--mute)}
+.stat.bad b{color:#8b1f1f}.stat.warn b{color:#8a5a00}.stat.ok b{color:#14532d}
+table{width:100%;border-collapse:collapse;font-size:13.5px;background:var(--card)}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:600;font-size:12px;color:var(--mute);text-transform:uppercase;letter-spacing:.04em}
+tr:last-child td{border-bottom:0}
+code{font:12.5px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;
+  background:#f2f2ef;padding:1px 5px;border-radius:4px}
+.pins{display:grid;grid-template-columns:repeat(auto-fill,minmax(126px,1fr));gap:8px}
+.pin{border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:var(--card);
+  font-size:12px;position:relative}
+.pin .n{font:600 11px/1 ui-monospace,monospace;color:var(--mute)}
+.pin .pn{font:600 13px/1.35 ui-monospace,monospace;margin-top:3px;word-break:break-all}
+.pin .net{color:var(--mute);margin-top:3px;word-break:break-all}
+.pin .net.empty{font-style:italic}
+.pin.spare{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.legend{display:flex;flex-wrap:wrap;gap:14px;margin:10px 0 18px;font-size:12px;color:var(--mute)}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;
+  vertical-align:-1px;border:1px solid rgba(0,0,0,.15)}
+.tag{display:inline-block;font-size:11px;padding:1px 6px;border-radius:999px;
+  border:1px solid currentColor;margin-left:6px;vertical-align:1px}
+.sev-error{color:#8b1f1f}.sev-warn{color:#8a5a00}.sev-info{color:#12457a}
+details{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin:8px 0}
+summary{cursor:pointer;font-weight:600;font-size:13.5px}
+.empty-note{color:var(--mute);font-size:13px}
+footer{margin-top:48px;padding-top:14px;border-top:1px solid var(--line);
+  color:var(--mute);font-size:12px}
+"""
+
+
+def _role_style(role: str) -> tuple[str, str]:
+    return _ROLE_STYLE.get(role, _ROLE_STYLE["unknown"])
+
+
+def _pin_card(pin: dict[str, Any]) -> str:
+    fg, bg = _role_style(pin.get("role") or "unknown")
+    net = pin.get("net")
+    classes = ["pin"]
+    # 悬空、未解析的脚打虚线：这两类才是要人看一眼的，实线太容易被跳过
+    if not net:
+        classes.append("spare")
+    dash = "border-style:dashed;" if not net else ""
+    net_html = (
+        f'<div class="net">{escape(net)}</div>'
+        if net
+        else '<div class="net empty">悬空</div>'
+    )
+    badge = ""
+    if pin.get("spare"):
+        badge = '<span class="tag">空闲</span>'
+    elif pin.get("assignable"):
+        badge = '<span class="tag">可分配</span>'
+    return (
+        f'<div class="{" ".join(classes)}" style="border-color:{fg}33;{dash}background:{bg}">'
+        f'<div class="n">#{escape(str(pin.get("number")))}</div>'
+        f'<div class="pn">{escape(pin.get("name") or "-")}{badge}</div>'
+        f"{net_html}"
+        f"</div>"
+    )
+
+
+def _stat(value: Any, label: str, kind: str = "") -> str:
+    cls = f"stat {kind}".strip()
+    return f'<div class="{cls}"><b>{escape(str(value))}</b><span>{escape(label)}</span></div>'
+
+
+def _conflict_rows(conflicts: list[dict[str, Any]]) -> str:
+    if not conflicts:
+        return '<p class="empty-note">没有差异。</p>'
+    rows = []
+    for c in conflicts:
+        sev = c.get("severity") or "info"
+        loc = f'{c.get("file") or "-"}:{c.get("line") or "-"}'
+        rows.append(
+            "<tr>"
+            f'<td class="sev-{escape(sev)}">{escape(sev.upper())}</td>'
+            f'<td><code>{escape(c.get("code") or "-")}</code></td>'
+            f'<td><code>{escape(c.get("macro") or "-")}</code></td>'
+            f"<td>{escape(c.get('message') or '')}"
+            + (f'<br><span class="empty-note">修法：{escape(c.get("fix") or "")}</span>' if c.get("fix") else "")
+            + f"</td><td><code>{escape(loc)}</code></td></tr>"
+        )
+    return (
+        "<table><thead><tr><th>级别</th><th>代码</th><th>宏</th><th>说明</th><th>位置</th></tr></thead>"
+        "<tbody>" + "".join(rows) + "</tbody></table>"
+    )
+
+
+def _change_rows(changes: list[dict[str, Any]]) -> str:
+    if not changes:
+        return ""
+    rows = []
+    for c in changes:
+        where = c.get("designator") or "-"
+        if c.get("pin") and c.get("pin") != "-":
+            where += "." + str(c.get("pin"))
+        rows.append(
+            "<tr>"
+            f'<td><code>{escape(c.get("code") or "-")}</code></td>'
+            f"<td><code>{escape(where)}</code></td>"
+            f'<td>{escape(c.get("old") or "-")}</td>'
+            f'<td>{escape(c.get("new") or "-")}</td>'
+            f'<td>{escape(c.get("message") or "")}</td>'
+            "</tr>"
+        )
+    return (
+        "<table><thead><tr><th>类型</th><th>位置</th><th>原来</th><th>现在</th><th>说明</th></tr></thead>"
+        "<tbody>" + "".join(rows) + "</tbody></table>"
+    )
+
+
+def render_html(
+    contract: dict[str, Any],
+    *,
+    title: str = "引脚契约看板",
+    rules_sha: str = "-",
+    version: str = "-",
+    conflicts: list[dict[str, Any]] | None = None,
+    changes: list[dict[str, Any]] | None = None,
+    firmware: str | None = None,
+) -> str:
+    """把 gen --json 的契约渲染成一页 HTML。conflicts/changes 有就一起画。"""
+    src = contract.get("source") or {}
+    summary = contract.get("summary") or {}
+    controllers = contract.get("controllers") or []
+    signals = contract.get("signals") or []
+    issues = contract.get("issues") or []
+    unresolved = contract.get("unresolved") or []
+
+    conflicts = list(conflicts or [])
+    n_err = sum(1 for c in conflicts if c.get("severity") == "error")
+    n_warn = sum(1 for c in conflicts if c.get("severity") == "warn")
+
+    parts: list[str] = []
+    parts.append("<!doctype html><html lang=zh-CN><head><meta charset=utf-8>")
+    parts.append('<meta name="viewport" content="width=device-width,initial-scale=1">')
+    parts.append(f"<title>{escape(title)}</title><style>{_CSS}</style></head><body><div class=wrap>")
+    parts.append(f"<h1>{escape(title)}</h1>")
+    sub = "工程 {} · 图页 {} · 生成于 {}".format(
+        src.get("project") or "-", src.get("page") or "-", contract.get("generatedAt") or "-"
+    )
+    parts.append(f'<p class="sub">{escape(sub)}</p>')
+    if firmware:
+        parts.append(f'<p class="sub">固件：{escape(str(firmware))}</p>')
+
+    parts.append('<div class="stats">')
+    parts.append(_stat(summary.get("controllers", len(controllers)), "主控"))
+    parts.append(_stat(summary.get("assignablePins", 0), "可分配脚"))
+    parts.append(_stat(summary.get("signals", len(signals)), "已接信号"))
+    parts.append(_stat(summary.get("sparePins", 0), "空闲脚"))
+    parts.append(_stat(len(unresolved), "未解析", "warn" if unresolved else ""))
+    parts.append(_stat(n_err, "固件冲突（error）", "bad" if n_err else "ok"))
+    parts.append(_stat(n_warn, "固件冲突（warn）", "warn" if n_warn else ""))
+    parts.append("</div>")
+
+    present: list[str] = []
+    for ctrl in controllers:
+        for pin in ctrl.get("pins") or []:
+            role = pin.get("role") or "unknown"
+            if role not in present:
+                present.append(role)
+    if present:
+        parts.append('<div class="legend">')
+        for role in present:
+            fg, bg = _role_style(role)
+            label = _ROLE_LABEL.get(role, role)
+            parts.append(
+                f'<span><i style="background:{fg}"></i>'
+                f'<span style="color:var(--mute)">{escape(label)}</span></span>'
+            )
+        parts.append("</div>")
+
+    for ctrl in controllers:
+        name = ctrl.get("name") or "-"
+        parts.append(
+            f'<h2>{escape(ctrl.get("designator") or "-")} · {escape(name)}'
+            f' <span class="sub">{escape(ctrl.get("footprint") or "")}</span></h2>'
+        )
+        parts.append('<div class="pins">')
+        for pin in ctrl.get("pins") or []:
+            parts.append(_pin_card(pin))
+        parts.append("</div>")
+
+    parts.append("<h2>信号</h2>")
+    if signals:
+        rows = []
+        for s in signals:
+            eps = ", ".join(
+                f'{e.get("designator")}.{e.get("pin")}' for e in (s.get("controllers") or [])
+            ) or "-"
+            rows.append(
+                "<tr>"
+                f'<td><code>{escape(s.get("net") or "-")}</code></td>'
+                f'<td>{escape(s.get("direction") or "-")}</td>'
+                f"<td><code>{escape(eps)}</code></td></tr>"
+            )
+        parts.append(
+            "<table><thead><tr><th>网络</th><th>方向</th><th>主控脚</th></tr></thead><tbody>"
+            + "".join(rows) + "</tbody></table>"
+        )
+    else:
+        parts.append('<p class="empty-note">没有任何信号接到主控。</p>')
+
+    if conflicts:
+        parts.append("<h2>固件 ↔ 原理图 差异</h2>")
+        parts.append(_conflict_rows(conflicts))
+    if changes:
+        parts.append("<h2>改版变更</h2>")
+        parts.append(_change_rows(changes))
+    elif changes is not None:
+        parts.append("<h2>改版变更</h2>")
+        parts.append('<p class="empty-note">两份快照完全一致。</p>')
+
+    if issues or unresolved:
+        parts.append("<h2>待处理</h2>")
+        if issues:
+            rows = [
+                "<tr><td>{}</td><td><code>{}</code></td><td>{}</td></tr>".format(
+                    escape(i.get("severity") or "-"), escape(i.get("code") or "-"),
+                    escape(i.get("message") or ""))
+                for i in issues
+            ]
+            parts.append(
+                "<table><thead><tr><th>级别</th><th>代码</th><th>说明</th></tr></thead><tbody>"
+                + "".join(rows) + "</tbody></table>"
+            )
+        if unresolved:
+            parts.append("<details><summary>未解析的器件 / 引脚（{}）</summary><pre><code>{}</code></pre></details>".format(
+                len(unresolved), escape(_json_ish(unresolved))))
+
+    parts.append(
+        "<footer>pincontract {} · 规则表 sha256 {} · 本页自包含，无外部依赖</footer>".format(
+            escape(version), escape(rules_sha))
+    )
+    parts.append("</div></body></html>")
+    return "".join(parts)
+
+
+def _json_ish(obj: Any) -> str:
+    import json
+
+    try:
+        return json.dumps(obj, ensure_ascii=False, indent=2)
+    except (TypeError, ValueError):
+        return str(obj)

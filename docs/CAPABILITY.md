@@ -6,7 +6,7 @@
 
 ## 能力总览
 
-七个子命令加一个查询开关 = 八项可独立复用的能力，全部只依赖 Python 标准库：
+八个子命令加若干开关 = 十一项可独立复用的能力，全部只依赖 Python 标准库：
 
 | 能力 | 子命令 | 输入 | EDA 操作 | 输出 |
 |------|--------|------|---------|------|
@@ -14,6 +14,9 @@
 | 契约生成 | `gen` | 快照 JSON + 引脚规则表 | 只读快照，不再触 EDA | C 头文件 / PlatformIO 片段 / STM32 HAL 宏 / Markdown 引脚表，全部带溯源 banner |
 | 漂移检测 | `check` | 快照 JSON + 固件源码 | 同上 | 差异报告（JSON/Markdown/终端表），退出码 0/1/2 |
 | 就地修复 | `fix` | 快照 JSON + 固件源码 | 同上 | 默认打印 diff（退出码 3 = 有待改）；`--apply` 才写回，按行改、保编码、保换行、保原宏写法 |
+| 基线豁免 | `check/fix --baseline FILE`（`--write-baseline` 签收） | 快照 + 固件 + 基线文件 | 不触 EDA | 只剩新增冲突；压掉的条数与 error 数照打；基线里已修好的点名提示删 |
+| 改版影响 | `impact` | 新旧两份快照 + 可选固件 | 不触 EDA | 图侧变更 × 受影响宏 × 应改成什么；新冲突与改版前老账分开；退出码只看新增 |
+| 看板 | `gen/check/impact --html FILE` | 契约或差异报告 | 不触 EDA | 自包含单页：角色配色脚格子、悬空、未解析、本次变更 |
 | 契约回读渲染 | `render` | `gen` 写出的 contract.json | 不触 EDA | 从契约 JSON 重新渲染任意格式（c / markdown / pio / hal），换模板不用重抓快照 |
 | 改版变更清单 | `diff` | 两份快照 | 不触 EDA | 这次改版动了哪根线、加了哪个器件（COMP_ADDED / COMP_REMOVED / PIN_NET_CHANGED） |
 | LLM 解释 | `explain` | `check` 的差异报告 | 只读报告 | 指定厂商模型的逐条解释 Markdown（兼容性实测用） |

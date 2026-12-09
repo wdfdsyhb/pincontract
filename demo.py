@@ -7,11 +7,13 @@
 和"改版后的原理图"。要在真实工程上跑，把快照换成：
     python capture.py --project 你的工程 --out snapshot.json
 
-演示四幕（每幕都打印实际命令与实际输出，不预置结果）：
+演示六幕（每幕都打印实际命令与实际输出，不预置结果）：
   1. 正向：从 case1 快照生成 board_pins.h
   2. 校验：拿手写固件去对 case1 —— 干净
   3. 漂移：硬件把 LED 从 IO4 挪到 IO7（case2），固件没改 —— 报错
   4. 修复：pincontract fix --apply 改对，再校验 —— 干净
+  5. 改版影响：新旧快照一起看，只报这次改版引入的那条
+  6. 看板：把契约与冲突渲染成一页自包含 HTML
 """
 
 from __future__ import annotations
@@ -104,6 +106,25 @@ def main() -> int:
     )
     fixed = code == 0
 
+    act(5, "改版影响：这次改版要我改几行代码", "改完之后一堆红，但大部分是改版前就有的，混在一起没法判断")
+    code, out = run(
+        "impact", str(FIXTURES / "case1-esp32s3-clean.json"), str(FIXTURES / "case2-esp32s3-repin.json"),
+        "--firmware", str(FIXTURES / "firmware" / "esp32s3-drift"),
+        "--json", str(WORK / "impact.json"),
+    )
+    print(f"   -> 退出码 {code}（只看这次改版引入的冲突）")
+    impacted = "改版影响" in out and "新增冲突 1 条" in out
+
+    act(6, "看板：一页 HTML 说清引脚、冲突与本次变更", "评审和同事先看这个，不用读 JSON")
+    code, out = run(
+        "gen", str(FIXTURES / "case2-esp32s3-repin.json"),
+        "-o", str(WORK / "board_pins_case2.h"),
+        "--html", str(WORK / "board.html"),
+    )
+    page = WORK / "board.html"
+    self_contained = page.exists() and "http://" not in page.read_text(encoding="utf-8")
+    print(f"\n看板: {page}（{page.stat().st_size if page.exists() else 0} 字节，自包含无外链）")
+
     print("\n" + "=" * 74)
     print("结论")
     print("=" * 74)
@@ -112,6 +133,8 @@ def main() -> int:
         ("现有固件不误报", clean),
         ("改版后漂移被拦住", blocked),
         ("修复后回到干净", fixed),
+        ("改版影响只报新增", impacted),
+        ("看板自包含可离线打开", self_contained),
     ]
     for name, ok in rows:
         print(f"  [{'✓' if ok else '✗'}] {name}")
