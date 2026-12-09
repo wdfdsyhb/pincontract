@@ -215,7 +215,12 @@ def render_markdown(report: ImpactReport, *, old_label: str = "旧快照",
     elif report.firmware_scanned is None:
         out.append("- 没有给固件目录，只出图侧变更（固件侧未核对）。")
         out.append("")
-    out.append(f"- 新增冲突 {s['newConflicts']} 条；改版前就有 {s['preExisting']} 条")
+    if report.firmware_scanned is True:
+        out.append(f"- 新增冲突 {s['newConflicts']} 条；改版前就有 {s['preExisting']} 条")
+    else:
+        # 没扫成的时候这里的 0 是"没查"而不是"没有"。数字一印出来就会被当成结论，
+        # 所以整行藏起来，只留"未核对"三个字。
+        out.append("- 新增冲突：未核对；改版前就有：未核对")
     out.append("")
 
     if not report.changes:

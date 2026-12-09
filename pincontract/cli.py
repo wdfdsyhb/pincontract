@@ -333,7 +333,11 @@ def cmd_check(args: argparse.Namespace) -> int:
         if not _dump_json(payload, args.json):
             return 1
     else:
-        print(f"扫了 {len(scan.pins)} 个引脚宏，发现 {len(conflicts)} 条差异")
+        if scan.pins:
+            print(f"扫了 {len(scan.pins)} 个引脚宏，发现 {len(conflicts)} 条差异")
+        else:
+            # 0 个宏的时候"发现 0 条差异"是假的：一个都没比对。
+            print("扫到 0 个引脚宏，这次一条差异都没比对")
         for c in conflicts:
             loc = f"{Path(c.file).name}:{c.line}" if c.file else "-"
             print(f"  [{c.severity.upper():5}] {c.code:26} {loc:24} {c.message}")
@@ -365,6 +369,10 @@ def cmd_check(args: argparse.Namespace) -> int:
             version=__version__,
             conflicts=payload["conflicts"],
             firmware=str(args.firmware),
+            # 空宏判定在下面才 return 1，但页面可能已经写出去了；这里按
+            # "到底有没有真读到宏"标状态，别让 0 条冲突冒充"查过且干净"。
+            firmware_scanned=True if scan.pins else False,
+            firmware_note=None if scan.pins else "扫到 0 个引脚宏，固件侧没有核对",
         )
         if not _write_text(args.html, page):
             return 1
@@ -482,6 +490,13 @@ def cmd_fix(args: argparse.Namespace) -> int:
 def _conflict_markdown(payload: dict) -> str:
     lines = ["# 固件-原理图 差异报告", ""]
     s = payload["summary"]
+    if not s["macros"]:
+        # 一个宏都没读到时，"错误 0 / 警告 0"跟"查过且干净"长得一样。
+        lines.append("- **扫描宏 0 个：固件侧没有核对，下面不能当成「没有差异」。**")
+        lines.append("")
+        lines.append("没有可比对的宏。")
+        lines.append("")
+        return "\n".join(lines)
     lines.append(f"- 扫描宏 {s['macros']} 个；错误 {s['errors']}，警告 {s['warnings']}，提示 {s['info']}")
     lines.append("")
     if not payload["conflicts"]:

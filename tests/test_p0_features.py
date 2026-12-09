@@ -421,6 +421,78 @@ class ImpactScanFailureTest(unittest.TestCase):
         self.assertIn("固件侧没核对", html)
         self.assertNotIn("无需改动", html)
 
+    def test_markdown_hides_counts_when_unscanned(self):
+        """数字最容易被当结论：没扫成时不许印「新增冲突 0 条」。"""
+        with tempfile.TemporaryDirectory() as d:
+            md = Path(d, "r.md")
+            _quiet(main, ["impact", CASE1, CASE2, "--firmware", str(FIX / "no-such-dir"),
+                          "--markdown", str(md)])
+            text = md.read_text(encoding="utf-8")
+        self.assertIn("新增冲突：未核对", text)
+        self.assertNotIn("新增冲突 0 条", text)
+
+    def test_markdown_no_firmware_also_says_unchecked(self):
+        with tempfile.TemporaryDirectory() as d:
+            md = Path(d, "r.md")
+            _quiet(main, ["impact", CASE1, CASE2, "--markdown", str(md)])
+            text = md.read_text(encoding="utf-8")
+        self.assertIn("新增冲突：未核对", text)
+        self.assertNotIn("新增冲突 0 条", text)
+
+    def test_markdown_scanned_still_prints_counts(self):
+        """对照组：真扫过就得给数字，别把三态压成一律「未核对」。"""
+        with tempfile.TemporaryDirectory() as d:
+            md = Path(d, "r.md")
+            _quiet(main, ["impact", CASE1, CASE2, "--firmware", DRIFT, "--markdown", str(md)])
+            text = md.read_text(encoding="utf-8")
+        self.assertIn("新增冲突 1 条", text)
+
+    def test_board_hides_green_zero_when_unscanned(self):
+        """看板上的绿色 0 会被读成「查过、干净」，没核对就得写「未核对」。"""
+        with tempfile.TemporaryDirectory() as d:
+            page = Path(d, "b.html")
+            _quiet(main, ["impact", CASE1, CASE2, "--firmware", str(FIX / "no-such-dir"),
+                          "--html", str(page)])
+            html = page.read_text(encoding="utf-8")
+        self.assertIn("未核对", html)
+        self.assertNotIn('<div class="stat ok"><b>0</b><span>固件冲突（error）</span>', html)
+
+    def test_board_without_firmware_says_not_checked(self):
+        with tempfile.TemporaryDirectory() as d:
+            page = Path(d, "b.html")
+            _quiet(main, ["impact", CASE1, CASE2, "--html", str(page)])
+            html = page.read_text(encoding="utf-8")
+        self.assertIn("这一页没有接固件", html)
+        self.assertIn("未核对", html)
+
+    def test_board_scanned_keeps_numbers(self):
+        with tempfile.TemporaryDirectory() as d:
+            page = Path(d, "b.html")
+            _quiet(main, ["impact", CASE1, CASE2, "--firmware", DRIFT, "--html", str(page)])
+            html = page.read_text(encoding="utf-8")
+        self.assertIn("固件冲突（error）</span>", html)
+        self.assertNotIn("未核对", html)
+
+    def test_check_board_marks_unscanned_when_zero_macros(self):
+        """check 空宏时页面已经写出去了，那一页也不能显示绿色 0。"""
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, "nopin.h").write_text("/* only a comment */\n", encoding="utf-8")
+            page = Path(d, "b.html")
+            code, out, _ = _quiet(main, ["check", CASE2, "--firmware", d, "--html", str(page)])
+            html = page.read_text(encoding="utf-8")
+        self.assertEqual(code, 1)
+        self.assertIn("一条差异都没比对", out)
+        self.assertIn("未核对", html)
+
+    def test_check_markdown_when_zero_macros_says_no_comparison(self):
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, "nopin.h").write_text("/* only a comment */\n", encoding="utf-8")
+            md = Path(d, "r.md")
+            _quiet(main, ["check", CASE2, "--firmware", d, "--markdown", str(md)])
+            text = md.read_text(encoding="utf-8")
+        self.assertIn("固件侧没有核对", text)
+        self.assertNotIn("没有发现差异。", text)
+
     def test_summary_line_marks_missing_firmware(self):
         code, out, _ = _quiet(main, [
             "impact", CASE1, CASE2, "--json", str(Path(tempfile.mkdtemp()) / "r.json")])

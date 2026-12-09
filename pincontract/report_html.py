@@ -53,6 +53,8 @@ h2{font-size:17px;margin:40px 0 14px;padding-bottom:8px;border-bottom:1px solid 
 .stat b{display:block;font-size:24px;line-height:1.2;font-variant-numeric:tabular-nums}
 .stat span{font-size:12px;color:var(--mute)}
 .stat.bad b{color:#8b1f1f}.stat.warn b{color:#8a5a00}.stat.ok b{color:#14532d}
+.stat.muted b{color:var(--mute);font-size:17px}
+.note{margin:10px 0;padding:10px 12px;border-left:3px solid #b9b9b4;background:#f4f4f1;color:#4a4a46;font-size:13px}
 table{width:100%;border-collapse:collapse;font-size:13.5px;background:var(--card)}
 th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
 th{font-weight:600;font-size:12px;color:var(--mute);text-transform:uppercase;letter-spacing:.04em}
@@ -242,6 +244,10 @@ def render_html(
     issues = contract.get("issues") or []
     unresolved = contract.get("unresolved") or []
 
+    # 这一页到底核对过固件没有：True 已核对 / False 给了但没扫成 / None 没给。
+    # 三种状态在数字卡上必须长得不一样，否则「0 条冲突」会被读出两种意思。
+    conflicts_given = conflicts is not None
+    checked = firmware_scanned is True
     conflicts = list(conflicts or [])
     impacts = list(impacts or [])
     n_err = sum(1 for c in conflicts if c.get("severity") == "error")
@@ -265,6 +271,12 @@ def render_html(
             '<p class="alert">固件没有扫成功，这一页只覆盖图侧变更；'
             f'固件侧的冲突一条都没核对。{note}</p>'
         )
+    elif firmware_scanned is None and conflicts_given:
+        # 没接固件也不能让 0 冒充"查过了"。这一条比红字轻，但必须说。
+        parts.append(
+            '<p class="note">这一页没有接固件：冲突一栏未核对，'
+            "不能当成「没有冲突」。</p>"
+        )
 
     parts.append('<div class="stats">')
     parts.append(_stat(summary.get("controllers", len(controllers)), "主控"))
@@ -272,8 +284,13 @@ def render_html(
     parts.append(_stat(summary.get("signals", len(signals)), "已接信号"))
     parts.append(_stat(summary.get("sparePins", 0), "空闲脚"))
     parts.append(_stat(len(unresolved), "未解析", "warn" if unresolved else ""))
-    parts.append(_stat(n_err, "固件冲突（error）", "bad" if n_err else "ok"))
-    parts.append(_stat(n_warn, "固件冲突（warn）", "warn" if n_warn else ""))
+    if conflicts_given and checked:
+        parts.append(_stat(n_err, "固件冲突（error）", "bad" if n_err else "ok"))
+        parts.append(_stat(n_warn, "固件冲突（warn）", "warn" if n_warn else ""))
+    elif conflicts_given:
+        # 没核对就别印数字：绿色的 0 会被读成"查过、干净"。
+        parts.append(_stat("未核对", "固件冲突（error）", "muted"))
+        parts.append(_stat("未核对", "固件冲突（warn）", "muted"))
     parts.append("</div>")
 
     present: list[str] = []
