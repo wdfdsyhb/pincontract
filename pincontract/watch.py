@@ -17,6 +17,19 @@ from pathlib import Path
 _SOURCE_SUFFIXES = {".h", ".hh", ".hpp", ".c", ".cc", ".cpp", ".inc"}
 
 
+def _norm(p: Path) -> str:
+    """统一成绝对路径当键。
+
+    同一个文件在不同轮里可能写成 `src`、`src/`、`./src`，用原样的字符串当键会
+    把同一只文件算成两个，整轮判定成"全变了"。Windows 上 resolve 还会把 8.3
+    短名（RUNNER~1）展开成长名，两轮写法一致但底层名不一致时也能对上。
+    """
+    try:
+        return str(p.resolve())
+    except OSError:
+        return str(p)
+
+
 def _iter_files(targets: list[str]) -> list[Path]:
     out: list[Path] = []
     for t in targets:
@@ -39,7 +52,7 @@ def fingerprint(targets: list[str]) -> dict[str, tuple[int, int]]:
             st = f.stat()
         except OSError:
             continue
-        out[str(f)] = (st.st_mtime_ns, st.st_size)
+        out[_norm(f)] = (st.st_mtime_ns, st.st_size)
     return out
 
 

@@ -102,9 +102,10 @@ watchdog，要么自己写一堆平台分支；全项目承诺零依赖（评委
   灯不亮，比报错难查得多；Arduino 的引脚编号在 esp32 / stm32duino / nRF52 core 上含义
   不同，生成物头部明确写了"这是芯片脚号，跨 core 前先核 variant.h"。
 
-测试 251 → 283（P1 四项 29 条：同秒保存靠 size 识别、diff 保留 CR、备份+写后自检、
+测试 251 → 284（P1 四项 30 条：同秒保存靠 size 识别、diff 保留 CR、备份+写后自检、
 坏正则报错、重复 id 报 warn、覆盖率口径、草案不覆盖已有前缀、P1.02 落 needs-manual、
-四种脚名解析、overlay 只导信号脚、带 _N 的给 ACTIVE_LOW、arduino 不可解析只出注释）。
+四种脚名解析、overlay 只导信号脚、带 _N 的给 ACTIVE_LOW、arduino 不可解析只出注释、
+同一只文件换写法不算变化）。
 
 
 ## 第十五轮评审加固（已发版 v0.3.13，commit 1f0b241）
@@ -383,7 +384,7 @@ pcbcheck 直接 import 并复用 is_mcu，主控清单与契约、--list-control
   新增 ruff lint job；矩阵扩到 ubuntu/windows × 3.10–3.13；覆盖率门禁 85%（当前 88.75%）。
 
 新增回归用例在 `tests/test_robustness.py`（33 条）与 `tests/test_ingest_edges.py`（29 条），
-每条对应评审里的一项。文档口径（版本 0.5.0 / 当前测试数 283 / 覆盖率 86% / 成片 15 幕 192 秒）已统一；上文各历史段落保留当时实测数。
+每条对应评审里的一项。文档口径（版本 0.5.0 / 当前测试数 284 / 覆盖率 86% / 成片 15 幕 192 秒）已统一；上文各历史段落保留当时实测数。
 
 ## 视频已重录并上线（当时 main = 2373b39，CI 两条 success）
 

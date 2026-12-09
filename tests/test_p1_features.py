@@ -63,6 +63,16 @@ class WatchTest(unittest.TestCase):
             self.assertNotEqual(before, after)
             self.assertEqual(watch.changed(before, after), [str(f.resolve())])
 
+    def test_relative_and_absolute_paths_are_the_same_file(self):
+        """同一只文件换个写法（相对 / 绝对）不能算成两只，否则 --watch 会误报全变。"""
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "a.h"
+            f.write_text("#define A 1\n", encoding="utf-8")
+            abs_fp = watch.fingerprint([str(f)])
+            # 换个写法：/ 与 \ 混用、中间多一个 .\，指的仍是同一只文件
+            odd = str(f).replace("\\", "/").replace("/a.h", "/./a.h")
+            odd_fp = watch.fingerprint([odd])
+            self.assertEqual(watch.changed(abs_fp, odd_fp), [])
     def test_no_change_reports_empty(self):
         with tempfile.TemporaryDirectory() as d:
             f = Path(d) / "a.c"
