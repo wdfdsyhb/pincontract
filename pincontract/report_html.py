@@ -308,11 +308,11 @@ def render_html(
     else:
         parts.append('<p class="empty-note">没有任何信号接到主控。</p>')
 
+    if impacts:
+        parts.append(_impact_rows(impacts))
     if conflicts:
         parts.append("<h2>固件 ↔ 原理图 差异</h2>")
         parts.append(_conflict_rows(conflicts))
-    if impacts:
-        parts.append(_impact_rows(impacts))
     if changes:
         parts.append("<h2>改版变更</h2>")
         parts.append(_change_rows(changes))
