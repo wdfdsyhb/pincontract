@@ -1,6 +1,6 @@
 # 当前状态（2026-12-09 更新，含第十三轮加固）
 
-## 第十三轮评审加固（本轮，待发版）
+## 第十三轮评审加固（已发版 v0.3.11，commit 7c92772）
 
 第十二轮挡住开发板（名字含 board/kit/dk），但调试器这一类漏了：ST-Link、CMSIS-DAP、
 J-Link、DAPLink、ULINK、PICkit 这些名字里带 STM32/CMSIS 强词，又不含 board/kit，
