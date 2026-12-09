@@ -65,6 +65,25 @@ DEBUGGERS = [
     ("ST-Link-V3", "ST-Link-V3"),
     ("CMSIS-DAP", "CMSIS-DAP"),
     ("ESP-Prog", "ESP-Prog"),
+    # 第 14 轮：probe 关键词补齐（probe 早就在正则里，但表里没有实例）
+    ("STM32-Probe", "STM32-Probe"),
+    ("CMSIS-Probe", "CMSIS-Probe"),
+    ("ST-Link-Probe", "ST-Link-Probe"),
+]
+
+# 探针座 / 压接排线（第 14 轮）：TC2050、Tag-Connect、SWD 排线。
+# 它们本身只是"焊盘/弹簧针 → 排线"的转接件，名字里照样能带 STM32。
+# 和调试器区别在于名字不含 link/dap/prog，靠 tc2050 / tag-connect / swd 挡住。
+PROBES = [
+    ("TC2050-STM32", "TC2050-STM32"),
+    ("Tag-Connect-STM32", "Tag-Connect-STM32"),
+    ("TC2050", "TC2050"),
+    ("Tag-Connect-6", "Tag-Connect-6"),
+    ("TC2050-ARM20", "TC2050-ARM20"),
+    ("SWD-10", "SWD-10"),
+    ("SWD-20", "SWD-20"),
+    ("J-Link-SWD", "J-Link-SWD"),
+    ("CMSIS-DAP-SWD", "CMSIS-DAP-SWD"),
 ]
 
 
@@ -184,6 +203,11 @@ class ControllerMatrixTest(unittest.TestCase):
     NOT_MCU += [("调试器 " + tag, "U9", "part", "XH", name, [NUM] * 10)
                 for tag, name in DEBUGGERS]
 
+    # 第 14 轮：探针座 / 压接排线。封装给 DIP-10（不是连接器系列），
+    # 这样第 1 级封装否决不生效，考的就是名字判据本身。
+    NOT_MCU += [("探针座 " + tag, "U10", "part", "DIP-10", name, [NUM] * 10)
+                for tag, name in PROBES]
+
     def test_real_mcus_recognized(self):
         for tag, desig, ctype, fp, name, pins in self.REAL_MCU:
             with self.subTest(case=tag):
@@ -255,6 +279,49 @@ class ControllerMatrixTest(unittest.TestCase):
                 self.assertFalse(
                     is_mcu(mk("U1", "part", "XH", name, IO6)), tag)
 
+    def test_probe_with_io_pins_is_mcu(self):
+        """探针座名字 + IO 命名脚 = 名字里的芯片型号本身，不是整板。
+
+        与调试器同一条判据：io_like > 0 时名字判断一律不生效。
+        """
+        for tag, name in PROBES:
+            with self.subTest(case=tag):
+                self.assertTrue(
+                    is_mcu(mk("U1", "part", "LQFP-48", name, IO6)), tag)
+
+    def test_probe_and_real_mcu_coexist_no_multi(self):
+        """探针座与真 MCU 同板：只能认一个主控，不报 MULTI。
+
+        这是第 14 轮的原始故障现场 —— TC2050-STM32 与 STM32F103C8T6 同板，
+        两条 SWD 网络被判成两个主控抢同一根线，报 2 条 MULTI、exit 2。
+        """
+        for tag, name in PROBES:
+            with self.subTest(case=tag):
+                comps = [
+                    {"designator": "U1", "primitiveId": "a",
+                     "componentType": "part", "name": "STM32F103C8T6",
+                     "footprint": "Package_QFP:LQFP-48",
+                     "pins": [{"number": str(i + 1), "name": n, "net": None}
+                              for i, n in enumerate(STM32_12)]},
+                    {"designator": "U10", "primitiveId": "b",
+                     "componentType": "part", "name": name, "footprint": "TC2050",
+                     "pins": [{"number": str(i + 1), "name": str(i + 1),
+                               "net": None} for i in range(10)]},
+                ]
+                nets = [
+                    {"net": "SWDIO", "pins": ["U1.6", "U10.3"], "degree": 2,
+                     "isGlobal": False},
+                    {"net": "SWCLK", "pins": ["U1.7", "U10.4"], "degree": 2,
+                     "isGlobal": False},
+                ]
+                snap = parse_snapshot({"result": {
+                    "netlistAvailable": True, "components": comps, "nets": nets}})
+                con = build_contract(snap, RULES)
+                self.assertEqual(
+                    [c.designator for c in con.controllers], ["U1"], tag)
+                self.assertFalse(
+                    any(i.code == "MULTI_CONTROLLER_PIN_ON_NET" for i in con.issues),
+                    tag)
     def test_debugger_and_real_mcu_coexist_no_multi(self):
         """调试器排针与真 MCU 同板：只能认一个主控，不报 MULTI。"""
         for tag, name in DEBUGGERS:
