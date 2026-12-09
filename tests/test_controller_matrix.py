@@ -52,6 +52,21 @@ DEV_BOARDS = [
     ("Arduino-Uno", "Arduino-Uno"),
 ]
 
+# 调试器/烧录器：把 MCU 引到排针再转 USB 的小板，名字常带 STM32/CMSIS 强词。
+# 这些名字里没有 board/kit 那类词，靠单独的调试器表挡（第十三轮）。
+DEBUGGERS = [
+    ("STM32-ST-Link", "STM32-ST-Link"),
+    ("CMSIS-DAP-STM32", "CMSIS-DAP-STM32"),
+    ("J-Link-STM32", "J-Link-STM32"),
+    ("DAPLink-STM32", "DAPLink-STM32"),
+    ("PICkit3-STM32", "PICkit3-STM32"),
+    ("ULINK2-STM32", "ULINK2-STM32"),
+    ("ST-Link", "ST-Link"),
+    ("ST-Link-V3", "ST-Link-V3"),
+    ("CMSIS-DAP", "CMSIS-DAP"),
+    ("ESP-Prog", "ESP-Prog"),
+]
+
 
 def mk(desig, ctype, fp, name, pin_names):
     """按脚名规格造一份单器件快照。NUM 展开成 1..k 的序号脚。"""
@@ -165,6 +180,10 @@ class ControllerMatrixTest(unittest.TestCase):
     NOT_MCU += [("开发板 " + tag, "U9", "part", "XH", name, [NUM] * 14)
                 for tag, name in DEV_BOARDS]
 
+    # 第 13 轮：调试器/烧录器（名字带 STM32/CMSIS 强词，同样是排针马甲）
+    NOT_MCU += [("调试器 " + tag, "U9", "part", "XH", name, [NUM] * 10)
+                for tag, name in DEBUGGERS]
+
     def test_real_mcus_recognized(self):
         for tag, desig, ctype, fp, name, pins in self.REAL_MCU:
             with self.subTest(case=tag):
@@ -182,7 +201,7 @@ class ControllerMatrixTest(unittest.TestCase):
         """
         for tag, name in DEV_BOARDS:
             with self.subTest(case=tag):
-                self.assertTrue(is_mcu(mk("U1", "part", "XH", name, IO6)), tag)
+                self.assertTrue(is_mcu(mk("U1", "part", "LQFP-48", name, IO6)), tag)
 
     def test_dev_board_and_real_mcu_coexist_no_multi(self):
         """开发板排针与真 MCU 同板：只能认一个主控，不报 MULTI。"""
@@ -209,6 +228,59 @@ class ControllerMatrixTest(unittest.TestCase):
                     "netlistAvailable": True, "components": comps, "nets": nets}})
                 con = build_contract(snap, RULES)
                 self.assertEqual([c.designator for c in con.controllers], ["U1"], tag)
+                self.assertFalse(
+                    any(i.code == "MULTI_CONTROLLER_PIN_ON_NET" for i in con.issues),
+                    tag)
+
+
+    def test_debugger_with_io_pins_is_mcu(self):
+        """调试器名字 + IO 命名脚 = 名字里的芯片型号本身，不是整板。
+
+        判据排在硬证据之后，所以脚名带 IO 的不受影响。封装要用真实 IC
+        封装：XH 本身是连接器系列，第 1 级就会否掉（见下一条）。
+        """
+        for tag, name in DEBUGGERS:
+            with self.subTest(case=tag):
+                self.assertTrue(
+                    is_mcu(mk("U1", "part", "LQFP-48", name, IO6)), tag)
+
+    def test_connector_footprint_vetoes_before_name(self):
+        """封装是连接器系列（XH/JST/PinHeader）时，名字再像芯片也否。
+
+        第十三轮补的 XH 系列：XH 是 JST 的线对板连接器，不是芯片封装。
+        真实工程里不会给 MCU 选 XH 封装，所以这里判否是对的。
+        """
+        for tag, name in DEBUGGERS + DEV_BOARDS:
+            with self.subTest(case=tag):
+                self.assertFalse(
+                    is_mcu(mk("U1", "part", "XH", name, IO6)), tag)
+
+    def test_debugger_and_real_mcu_coexist_no_multi(self):
+        """调试器排针与真 MCU 同板：只能认一个主控，不报 MULTI。"""
+        for tag, name in DEBUGGERS:
+            with self.subTest(case=tag):
+                comps = [
+                    {"designator": "U1", "primitiveId": "a",
+                     "componentType": "part", "name": "STM32F103C8T6",
+                     "footprint": "Package_QFP:LQFP-48",
+                     "pins": [{"number": str(i + 1), "name": n, "net": None}
+                              for i, n in enumerate(STM32_12)]},
+                    {"designator": "U9", "primitiveId": "b",
+                     "componentType": "part", "name": name, "footprint": "XH",
+                     "pins": [{"number": str(i + 1), "name": str(i + 1),
+                               "net": None} for i in range(10)]},
+                ]
+                nets = [
+                    {"net": "SWDIO", "pins": ["U1.6", "U9.3"], "degree": 2,
+                     "isGlobal": False},
+                    {"net": "SWCLK", "pins": ["U1.7", "U9.4"], "degree": 2,
+                     "isGlobal": False},
+                ]
+                snap = parse_snapshot({"result": {
+                    "netlistAvailable": True, "components": comps, "nets": nets}})
+                con = build_contract(snap, RULES)
+                self.assertEqual(
+                    [c.designator for c in con.controllers], ["U1"], tag)
                 self.assertFalse(
                     any(i.code == "MULTI_CONTROLLER_PIN_ON_NET" for i in con.issues),
                     tag)

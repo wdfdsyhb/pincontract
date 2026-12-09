@@ -103,7 +103,9 @@ _CONNECTOR_TYPE_RE = re.compile(
     r"connector|header|socket|receptacle|plug|terminal|testpoint", re.IGNORECASE
 )
 _CONNECTOR_FOOTPRINT_RE = re.compile(
-    r"pin[_-]?header|socket[_-]?(?:strip|header)|conn[_-]|jst|terminalblock|testpoint", re.IGNORECASE
+    r"pin[_-]?header|socket[_-]?(?:strip|header)|conn[_-]|jst|terminalblock|testpoint"
+    r"|molex|dupont|\bxh\b|\bph\d|\bzh\d|\bght\b",
+    re.IGNORECASE
 )
 _CONNECTOR_NAME_RE = re.compile(
     r"jtag|isp|breakout|header|connector|conn[_-]|排针|烧录|下载|debugger|programmer|swd"
@@ -130,6 +132,17 @@ _DEV_BOARD_NAME_RE = re.compile(
     r"|eval(?:uation)?|evb|board|kit|pico)(?:$|[_\-\s\d])"
     r"|^pico(?:$|[_\-\s])"
     r"|^arduino|^micro:?bit|^beagle|^raspberry|^jetson|^teensy",
+    re.IGNORECASE,
+)
+
+
+# 调试器/烧录器：ST-Link、J-Link、CMSIS-DAP、DAPLink、ULINK、PICkit、ESP-Prog。
+# 这些是"把 MCU 引到排针上再转 USB"的小板，名字里常带 STM32 / CMSIS 这类强词
+# （第十三轮）。它们和开发板一样是整板引排针，但名字不含 board/kit 那类词，
+# 单独列一张表。
+_DEBUGGER_NAME_RE = re.compile(
+    r"st[_-]?link|j[_-]?link|cmsis[_-]?dap|\bdap\b|daplink|ulink|pickit"
+    r"|esp[_-]?prog|wch[_-]?link|openocd|jtagice|\bprobe\b|debugger|programmer",
     re.IGNORECASE,
 )
 
@@ -234,6 +247,9 @@ def is_mcu(component) -> bool:
        排针脚名是纯数字序号，进不了这一条；占位符 + 真实封装 + IO 脚名也进得来，
        所以不再靠「脚数 ≥ 20」卡小脚数 MCU；
     4) 正向硬证据 B：真实 IC 封装 + ≥20 脚 + 至少 2 个 IO 脚名 → 是；
+    2b) 调试器/烧录器硬否：名字是 ST-Link / CMSIS-DAP / J-Link / DAPLink /
+        ULINK / PICkit / ESP-Prog 这类，且一个 IO 语义脚名都没有 → 否。
+        名字里的 STM32/CMSIS 是它伺候谁，不是它自己是谁；
     5) 开发板/评估板硬否：名字是整板型号（nRF52-DK、ESP32-DevKitC、Pico、
        Nucleo、LaunchPad…）且一个 IO 语义脚名都没有 → 否。排在硬证据之后，
        所以「开发板名字 + IO 脚名」的板上芯片仍判是；
@@ -256,12 +272,19 @@ def is_mcu(component) -> bool:
     if _PLACEHOLDER_OR_HEADER_NAME_RE.match(name):
         return False
 
+    # 2b) 名字是调试器/烧录器：整板引排针，一个 IO 语义脚名都没有 → 否。
+    # 名字里的 STM32/CMSIS 是它"伺候谁"，不是它自己是谁（第十三轮）。
+    # 真芯片若脚名是 IO0/PA5，io_like 会 >0，走不到这条。
+    #
     # GPn 是 Microchip PIC 的 GPIO 命名，Pn.m 是 TI MSP430 的端口命名，
     # 两种都不是 P[A-K]n 那一套，得单列，否则小脚数 MCU 会被当排针漏掉。
     io_like = sum(
         1 for p in component.pins
         if re.match(r"^(?:IO|GPIO|GP\d|P[A-K]\d{1,2}\b|P\d\.\d|PA\d)", p.name, re.IGNORECASE)
     )
+    if io_like == 0 and _DEBUGGER_NAME_RE.search(name):
+        return False
+
     has_real_fp = (
         bool(fp)
         and not _CONNECTOR_FOOTPRINT_RE.search(fp)

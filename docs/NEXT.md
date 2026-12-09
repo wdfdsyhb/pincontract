@@ -1,6 +1,23 @@
-# 当前状态（2026-12-08 更新，含第十二轮加固）
+# 当前状态（2026-12-09 更新，含第十三轮加固）
 
-## 第十二轮评审加固（本轮，待发版）
+## 第十三轮评审加固（本轮，待发版）
+
+第十二轮挡住开发板（名字含 board/kit/dk），但调试器这一类漏了：ST-Link、CMSIS-DAP、
+J-Link、DAPLink、ULINK、PICkit 这些名字里带 STM32/CMSIS 强词，又不含 board/kit，
+part + XH + 数字脚名时被强词直接放行，与真 STM32 同板报 2 条 MULTI。
+
+- 调试器硬否：新增 `_DEBUGGER_NAME_RE`（st-link / j-link / cmsis-dap / dap / daplink /
+  ulink / pickit / esp-prog / wch-link / openocd / jtagice / probe / debugger /
+  programmer），排在硬证据 A/B 之后、强词之前，一个 IO 语义脚名都没有就否。
+  名字里的 STM32/CMSIS 是它「伺候谁」，不是它自己是谁。
+- 连接器封装补 XH 系列：`_CONNECTOR_FOOTPRINT_RE` 加 `\bxh\b|\bph\d|\bzh\d|\bght\b|molex|dupont`。
+  XH 是 JST 线对板连接器，不是芯片封装，第 1 级反向证据就会否；这对调试器/开发板
+  那些「part + XH」的排针马甲是决定性的一刀。
+- 矩阵扩容：`tests/test_controller_matrix.py` 加 DEBUGGERS 表（10 种调试器）进非主控行，
+  加三组用例（调试器带 IO 脚仍判是、XH 封装先于名字否决、调试器与真 MCU 同板不报 MULTI）。
+- 测试 217 → 220（矩阵 8 条，164 组 subTest）。
+
+## 第十二轮评审加固（已提交 da8c9d1，发版 v0.3.10）
 
 第十一轮把判定顺序换对了，但缺硬证据时还有缝：开发板排针（整块板引到排针，
 脚名是序号）在 componentType=part、封装写成 XH、名字是 nRF52-DK / ESP32-DevKitC /
@@ -224,7 +241,7 @@ pcbcheck 直接 import 并复用 is_mcu，主控清单与契约、--list-control
   新增 ruff lint job；矩阵扩到 ubuntu/windows × 3.10–3.13；覆盖率门禁 85%（当前 88.75%）。
 
 新增回归用例在 `tests/test_robustness.py`（33 条）与 `tests/test_ingest_edges.py`（29 条），
-每条对应评审里的一项。文档口径（版本 0.3.10 / 当前测试数 217 / 覆盖率 89% / 成片 15 幕 192 秒）已统一；上文各历史段落保留当时实测数。
+每条对应评审里的一项。文档口径（版本 0.3.11 / 当前测试数 220 / 覆盖率 89% / 成片 15 幕 192 秒）已统一；上文各历史段落保留当时实测数。
 
 ## 视频已重录并上线（当时 main = 2373b39，CI 两条 success）
 
