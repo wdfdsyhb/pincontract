@@ -24,7 +24,7 @@ inputs:
     required: false
     default: ""
   install-ref:
-    description: "安装 pincontract 用的 git ref（tag/分支/commit）。生产建议钉死 tag，例如 v0.6.0。只认 tag 与 40 位 commit，其它形状一律报错——ref 不经转义直接进 pip 参数，别把自由文本传进来"
+    description: "安装 pincontract 用的 git ref（tag/分支/commit）。生产建议钉死 tag，例如 v0.6.0。只认 vX.Y.Z tag 与 40 位 commit，其它形状一律报错。值经 env 进入 bash（不是 ${{ }} 文本替换，$(...) 不会先执行），再按白名单放行"
     required: false
     default: ""
 
@@ -33,17 +33,20 @@ runs:
   steps:
     - name: Install pincontract
       shell: bash
+      env:
+        PC_INSTALL_REF: ${{ inputs.install-ref }}
       run: |
         set -euo pipefail
-        # install-ref 原样进 shell 命令，没有转义可用，只放行无注入面的形状：
-        # v 开头的 tag（v0.6.0）或 40 位 commit。
-        if [ -n "${{ inputs.install-ref }}" ]; then
-          REF="${{ inputs.install-ref }}"
-          if ! printf '%s' "$REF" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$|^[0-9a-f]{40}$'; then
-            echo "install-ref 只支持 vX.Y.Z 形式的 tag 或 40 位 commit，拿到的是：$REF" >&2
+        # install-ref 必须经 env 进来。${{ }} 是 GitHub 在 bash 解析之前做的文本
+        # 替换：把输入直接内联进 run 块时，$(touch x)v0.6.1 这样的
+        # 值会先执行命令替换再进白名单——白名单看到的已经是执行后的字符串。
+        # env 值是字面量，$PC_INSTALL_REF 引用时不会执行任何东西，白名单拦得住。
+        if [ -n "$PC_INSTALL_REF" ]; then
+          if ! printf '%s' "$PC_INSTALL_REF" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$|^[0-9a-f]{40}$'; then
+            echo "install-ref 只支持 vX.Y.Z 形式的 tag 或 40 位 commit，拿到的是：$PC_INSTALL_REF" >&2
             exit 1
           fi
-          python -m pip install "pincontract @ git+https://github.com/wdfdsyhb/pincontract.git@$REF"
+          python -m pip install "pincontract @ git+https://github.com/wdfdsyhb/pincontract.git@$PC_INSTALL_REF"
         else
           python -m pip install "pincontract @ git+https://github.com/wdfdsyhb/pincontract.git"
         fi
@@ -62,5 +65,5 @@ runs:
         [ -n "$PC_RULES" ] && ARGS+=(--rules "$PC_RULES")
         [ -n "$PC_BASELINE" ] && ARGS+=(--baseline "$PC_BASELINE")
         # 退出码约定：0 干净 / 1 固件没扫成（输入错误）/ 2 有真冲突。两条都会让这一步红。
-        echo "pincontract check *" "$@"
+        echo "pincontract check ${ARGS[*]}"
         pincontract check "${ARGS[@]}"
