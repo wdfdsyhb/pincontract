@@ -4,6 +4,35 @@
 
 话题：#嘉立创EDA AI生态热身赛
 
+[![CI](https://github.com/wdfdsyhb/pincontract/actions/workflows/pin-contract.yml/badge.svg)](https://github.com/wdfdsyhb/pincontract/actions/workflows/pin-contract.yml)
+[![Python](https://img.shields.io/badge/python-3.10--3.13-blue)](https://www.python.org/)
+[![Version](https://img.shields.io/badge/version-v0.6.0-green)](https://github.com/wdfdsyhb/pincontract/releases)
+[![License](https://img.shields.io/badge/license-MIT-lightgrey)](LICENSE)
+
+17 秒看懂它干什么：改版把 LED 从一个脚挪到另一个脚，固件里旧编号被当场拦下，`fix` 一条命令改对——
+
+![改版漂移被拦住，fix 一条命令改对](docs/images/highlight.gif)
+
+生成出来的契约还可以开成一张可筛选的看板（按角色上色、支持深色、可打印）：
+
+![HTML 看板](docs/images/dashboard.png)
+
+## 目录
+
+- [一、要解决的问题](#一要解决的问题)
+- [二、怎么解](#二怎么解)
+- [三、跑起来](#三跑起来)
+- [四、接进真实的嘉立创EDA](#四接进真实的嘉立创eda)
+- [五、日常怎么用：基线、改版影响、看板、边改边查](#五日常怎么用基线改版影响看板边改边查)
+- [六、导到别的生态](#六导到别的生态)
+- [七、接进 CI / pre-commit](#七接进-ci--pre-commit)
+- [八、三个测试案例](#八三个测试案例)
+- [九、判据都带理由](#九判据都带理由)
+- [十、目标验收表](#十目标验收表)
+- [十一、当前状态与边界](#十一当前状态与边界)
+- [十二、演示视频](#十二演示视频)
+- [十三、为什么值得做](#十三为什么值得做)
+
 从画好的 EDA 原理图**反向生成**固件侧引脚定义头文件，再把固件里已有的引脚宏**正向反查**回原理图，抓出两边的漂移。
 
 一句话说清它解决的事：**板子和代码之间那张靠 Excel 和聊天记录传递的引脚对照表，从此不靠人记。**
@@ -75,7 +104,7 @@ cd pincontract
 # 一键演示六幕：生成 → 校验 → 改版报错 → 修复回归 → 改版影响 → 看板
 python demo.py
 
-# 单元测试（317 条，纯标准库，不需要装 pytest）
+# 单元测试（318 条，纯标准库，不需要装 pytest）
 python -m unittest discover -s tests -v
 
 # 也可以装成命令用（可选）
@@ -268,6 +297,46 @@ python -m pincontract check fixtures/case2-esp32s3-repin.json --firmware fixture
 
 本仓库的 CI 不靠「有没有 snapshot.json」来决定跑不跑：它固定拿 `fixtures/` 里的快照跑三条断言——生成的头文件必须过自己的 check、漂移的固件必须被判红、坏输入必须失败。任何一条不成立就红。
 
+### 别的仓库怎么接（GitHub Action）
+
+仓库带了一个 composite action（`action.yml`），任何 GitHub 仓库一行接入，快照 + 固件目录传进去即可：
+
+```yaml
+# 你的仓库 .github/workflows/pin-guard.yml
+name: pin-guard
+on: [push, pull_request]
+jobs:
+  pins:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - uses: wdfdsyhb/pincontract@v0.6.0
+        with:
+          snapshot: docs/snapshot.json   # capture.py 产物（或同构 fixture）
+          firmware: firmware/            # 固件源码目录
+          install-ref: v0.6.0            # 生产建议钉 tag
+```
+
+有 error 就红，报告全文在 log 里。可选开关：`rules`（自定义规则表）、`prefix`（宏前缀）、`baseline`（历史冲突基线，老工程接入不一夜全红）。
+
+### pre-commit
+
+`.pre-commit-hooks.yaml` 也带上了：
+
+```yaml
+# 你的仓库 .pre-commit-config.yaml
+repos:
+  - repo: https://github.com/wdfdsyhb/pincontract
+    rev: v0.6.0
+    hooks:
+      - id: pincontract-check
+        args: ["docs/snapshot.json", "--firmware", "firmware/app"]
+```
+
+提交前当场对账，漂移的宏到不了远端。
+
 ### 工具能力与案例包
 
 工具能力按「输入 / EDA 操作 / 输出 / 验收方法」四要素拆解见
@@ -303,7 +372,7 @@ DeepSeek `deepseek-flash`、通义 `qwen-plus`、豆包 `doubao-seed-2-1-pro-260
 | 8 | 能就地修复且不改风格 | `pincontract fix --apply` 保留 `GPIO_NUM_n` / `"PA5"` 原写法 | ✅ `pincontract/fix.py` |
 | 9 | 网表静音时拒绝出结论 | `case3-netlist-muted.json` 抛 `NETLIST_MUTED` | ✅ `test_muted_netlist_is_an_error` |
 | 10 | 至少 3 个可运行测试案例 | 见第七节，全部实跑 | ✅ |
-| 11 | 自动化测试 | `python -m unittest discover -s tests` | ✅ 317 tests OK（含 explain/PCB 对账/diff/STM32 HAL/多页合并/脚名归一化/生成物自洽/坏输入与写回安全/真实 3 页与 5 页工程用例） |
+| 11 | 自动化测试 | `python -m unittest discover -s tests` | ✅ 318 tests OK（含 explain/PCB 对账/diff/STM32 HAL/多页合并/脚名归一化/生成物自洽/坏输入与写回安全/真实 3 页与 5 页工程用例） |
 | 12 | 零依赖、评委机器直接跑 | 只用标准库 | ✅ |
 | 13 | 能进 CI | 退出码 0/1/2 语义 + 自带 workflow | ✅ |
 | 14 | 老工程能渐进接入，不被历史问题一夜卡死 | `check --write-baseline` 签收一次，之后 `--baseline` 只报新增，压掉的条数照打 | ✅ 压 2 条报 0 条，退出码 0 |
@@ -313,6 +382,8 @@ DeepSeek `deepseek-flash`、通义 `qwen-plus`、豆包 `doubao-seed-2-1-pro-260
 | 18 | 不敢让工具直接改文件时也有办法 | `fix ... --patch fix.patch` 出标准 unified diff，`git apply` 生效；`--backup-dir` 先备份，写完重读对账 | ✅ 补丁含 `-4`/`+7` 两行，源码在打补丁前未被改动 |
 | 19 | 规则表本身能被检查，缺口能补 | `rules` 查正则/重复 id/字段/覆盖率；`rules --snapshot X --init -o draft.json` 出草案 | ✅ case1 / case5 用内置表均 100% 覆盖、提示无需补规则；换一张只剩 IO 规则的薄表 + case5 才生成 `auto-pa`/`auto-pb` 两条（实测） |
 | 20 | 同一份契约能导到别的生态 | `gen ... --zephyr board.overlay --arduino pins_arduino.h` | ✅ ESP32 出 `<&gpio0 4 ...>`，STM32 出 `<&gpioa 5 ...>`，解析不出只写注释 |
+| 21 | 别的仓库能把「引脚对不上」接进 CI | `uses: wdfdsyhb/pincontract@v0.6.0` + `snapshot`/`firmware` 两个入参 | ✅ composite action（`action.yml`），本仓库 CI 用同一退出码约定 |
+| 22 | 结果页要能看、能搜、能打印 | `gen ... --html board.html`：深色跟随系统、`@media print`、页内筛选框、窄屏横滚 | ✅ `prefers-color-scheme:dark` + `pc-filter` + `.tbl-box`（回归测试锁死） |
 
 ## 十一、当前状态与边界
 
@@ -336,7 +407,7 @@ DeepSeek `deepseek-flash`、通义 `qwen-plus`、豆包 `doubao-seed-2-1-pro-260
 
 `tests/test_pincontract.py::TestRealEdaSnapshot` 里 5 条用例直接读这份真实快照，快照不存在时整组 skip —— CI 无 EDA 环境照样绿，有快照就自动升级成真数据校验。
 
-**已验证**：真实 EDA 采集、解析、契约生成、头文件/表格/PlatformIO 输出、反向校验、自动修复、317 个单元测试（含 5 条单页 + 5 条真实 3 页 + 6 条真实 5 页工程用例，以及一组专门盯「工具假装成功」的坏输入用例）、一键演示、CI workflow（Windows + Linux × Python 3.10–3.13，覆盖率门禁 85%）。全部实跑，跑法与输出见上。`out/` 是自行生成的目录，不入库。
+**已验证**：真实 EDA 采集、解析、契约生成、头文件/表格/PlatformIO 输出、反向校验、自动修复、318 个单元测试（含 5 条单页 + 5 条真实 3 页 + 6 条真实 5 页工程用例，以及一组专门盯「工具假装成功」的坏输入用例）、一键演示、CI workflow（Windows + Linux × Python 3.10–3.13，覆盖率门禁 85%）。全部实跑，跑法与输出见上。`out/` 是自行生成的目录，不入库。
 
 **真机三层校验**：在 3 页原理图 + 已布线 PCB 的 `esp32s3-ai-module-board` 上跑通「图 → 固件 → 板」三层对账，原理图侧与 PCB 侧都是 46 器件 / 32 网络，`PCB_NET_*` 冲突 0 条。命令与完整输出见 [docs/CASES.md](docs/CASES.md) 的 C7。
 

@@ -1,4 +1,4 @@
-# 当前状态（2026-12-10 更新，含 P0 三项、P1 四项功能，冲突来源分流 v0.5.6）
+# 当前状态（2026-12-10 更新，含 P0/P1 全部功能 + 展示与 CI 三件套 v0.6.0）
 
 ## P0 功能：基线 / 改版影响 / HTML 看板（v0.4.0）
 
@@ -127,6 +127,34 @@ watchdog，要么自己写一堆平台分支；全项目承诺零依赖（评委
   `error: b/app_pins.h: No such file or directory`，a/ b/ 前缀就是 -p1）；
   case5 用内置规则表已经 100% 覆盖、不会生成草案，`auto-pa`/`auto-pb` 得换一张薄表才出。
 
+## 展示与 CI 三件套（v0.6.0 新增）
+
+按评审建议挑的三件：README 首屏、看板 v2、GitHub Action。一个抓第一印象，
+一个抓演示效果，一个证明真能落地。
+
+### README 首屏
+
+徽章行（CI / Python 3.10–3.13 / 版本 / MIT）+ 17 秒高光 GIF（从十六幕演示视频
+145.5–163s 剪出「改版漂移被拦住 → fix 改对」全流程，palettegen 两遍法压到
+231 KB）+ 看板截图（浅色上半页）+ 目录。顺带修正 Pages 数据（16 幕 /
+3 分 27 秒 / 6.1 MB）。
+
+### 看板 v2
+
+四件事：深色跟随系统（`prefers-color-scheme:dark` 全套变量）、打印样式
+（`@media print`）、页内筛选框（输入 LED / GND / PA5 即时过滤脚卡片与表格行，
+无命中时提示）、窄屏横向滚动 + 桌面（≥900px）表头吸顶。颜色从内联 style 换成
+`.pin-role-*` 类，浅深两套。仍然单文件零外链——筛选脚本是内联的，断链风险为零。
+
+### GitHub Action + pre-commit
+
+`action.yml`（composite）：`uses: wdfdsyhb/pincontract@v0.6.0`，入参
+`snapshot` / `firmware` 必填，`rules` / `prefix` / `baseline` / `install-ref` 可选；
+退出码 0/1/2 都红，报告全文进 log。`.pre-commit-hooks.yaml`：`pincontract-check`，
+提交前当场对账。两处的接入示例都写在 README 第九节。
+
+回归 +2：`test_dashboard_v2_dark_print_filter_scroll`（深色 / 打印 / 筛选 / 横滚 /
+角色类）与 `test_self_contained` 收紧（内联 `<script>` 放行、外链引用仍禁）。
 ## 冲突来源分流（v0.5.6 修）
 
 v0.5.5 把组合场景的呈现修对了，但分流时只认了「PCB 与非 PCB」一刀：空宏场景下
@@ -540,7 +568,7 @@ pcbcheck 直接 import 并复用 is_mcu，主控清单与契约、--list-control
   新增 ruff lint job；矩阵扩到 ubuntu/windows × 3.10–3.13；覆盖率门禁 85%（当前 88.75%）。
 
 新增回归用例在 `tests/test_robustness.py`（33 条）与 `tests/test_ingest_edges.py`（29 条），
-每条对应评审里的一项。文档口径（版本 0.5.6 / 当前测试数 317 / 覆盖率 87% / 成片 15 幕 192 秒）已统一；上文各历史段落保留当时实测数。
+每条对应评审里的一项。文档口径（版本 0.6.0 / 当前测试数见下 / 覆盖率 87% / 成片 16 幕 3 分 27 秒）已统一；上文各历史段落保留当时实测数。
 
 ## 视频已重录并上线（当时 main = 2373b39，CI 两条 success）
 

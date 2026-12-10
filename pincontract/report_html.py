@@ -6,7 +6,13 @@
 
 自包含的意思是一个 .html 文件双击就能开：不引 CDN、不拉字体、不发请求。
 评审环境可能没网，演讲机器可能连不上内网，都不能让看板变成白屏。
-所以 CSS 全内联，图形全用 div + flex，没有 canvas、没有 SVG 依赖。
+所以 CSS 和筛选脚本全内联，图形全用 div + flex，没有 canvas、没有 SVG 依赖。
+
+v2 的四件事，同样只为「扫一眼就明白」服务：
+- 深色样式跟随系统（prefers-color-scheme），夜间评审会不刺眼；
+- 打印样式保证纸上也能读（筛选框隐藏、卡片不跨页断开）；
+- 表头吸顶 + 窄屏横向滚动，宽表在手机上不再挤成一团；
+- 内联筛选：一个输入框按脚名/网络/宏过滤卡片与表格行，原生 JS。
 """
 
 from __future__ import annotations
@@ -41,14 +47,23 @@ _ROLE_LABEL = {
 }
 
 _CSS = """
-:root{--bg:#fbfbfa;--ink:#141414;--mute:#6b6b6b;--line:#e2e2df;--card:#fff}
+:root{--bg:#fbfbfa;--ink:#141414;--mute:#6b6b6b;--line:#e2e2df;--card:#fff;--code-bg:#f2f2ef}
+@media (prefers-color-scheme:dark){
+  :root{--bg:#15171a;--ink:#e8e8e6;--mute:#9a9a96;--line:#2c2f33;--card:#1d2024;--code-bg:#26292e}
+}
 *{box-sizing:border-box}
+[hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);
   font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans SC",sans-serif}
 .wrap{max-width:1180px;margin:0 auto;padding:40px 28px 80px}
+@media (max-width:640px){.wrap{padding:24px 14px 60px}}
 h1{font-size:26px;margin:0 0 6px;letter-spacing:-.01em}
 h2{font-size:17px;margin:40px 0 14px;padding-bottom:8px;border-bottom:1px solid var(--line)}
 .sub{color:var(--mute);font-size:13px;margin:0}
+.filter{margin:18px 0 4px}
+.filter input{width:100%;max-width:420px;padding:8px 12px;font:14px/1.4 inherit;
+  color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;outline:none}
+.filter input:focus{border-color:var(--mute)}
 .alert{margin:10px 0;padding:10px 12px;border-left:3px solid #b3261e;background:#fdecea;color:#7a1c16;font-size:13px}
 .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:10px;margin:24px 0}
 .stat{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
@@ -56,32 +71,71 @@ h2{font-size:17px;margin:40px 0 14px;padding-bottom:8px;border-bottom:1px solid 
 .stat span{font-size:12px;color:var(--mute)}
 .stat.bad b{color:#8b1f1f}.stat.warn b{color:#8a5a00}.stat.ok b{color:#14532d}
 .stat.muted b{color:var(--mute);font-size:17px}
+@media (prefers-color-scheme:dark){
+  .stat.bad b{color:#e0938f}.stat.warn b{color:#d4b06a}.stat.ok b{color:#8fc9a8}.stat.muted b{color:var(--mute)}
+}
 .note{margin:10px 0;padding:10px 12px;border-left:3px solid #b9b9b4;background:#f4f4f1;color:#4a4a46;font-size:13px}
-table{width:100%;border-collapse:collapse;font-size:13.5px;background:var(--card)}
+@media (prefers-color-scheme:dark){.note{background:#232629;border-left-color:#55584f;color:#b6b6b1}}
+@media (prefers-color-scheme:dark){.alert{background:#3a2224;border-left-color:#c4524c;color:#e8b0ac}}
+.tbl-box{overflow-x:auto}
+table{width:100%;min-width:520px;border-collapse:collapse;font-size:13.5px;background:var(--card)}
 th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
-th{font-weight:600;font-size:12px;color:var(--mute);text-transform:uppercase;letter-spacing:.04em}
+th{font-weight:600;font-size:12px;color:var(--mute);text-transform:uppercase;letter-spacing:.04em;
+  position:sticky;top:0;background:var(--card);z-index:2;box-shadow:0 1px 0 var(--line)}
+@media (min-width:900px){.tbl-box{overflow:visible}}
 tr:last-child td{border-bottom:0}
+tr[hidden]{display:none}
 code{font:12.5px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;
-  background:#f2f2ef;padding:1px 5px;border-radius:4px}
+  background:var(--code-bg);padding:1px 5px;border-radius:4px}
 .pins{display:grid;grid-template-columns:repeat(auto-fill,minmax(126px,1fr));gap:8px}
-.pin{border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:var(--card);
-  font-size:12px;position:relative}
+.pin{border:1px solid var(--pfg,var(--line));border-radius:8px;padding:8px 10px;
+  background:var(--pbg,var(--card));font-size:12px;position:relative;
+  border-style:solid;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.pin.dashed{border-style:dashed}
+/* 角色配色成对给浅色/深色两套，媒体查询切到深色时变量整体覆盖。
+   红绿只用来区分「这只脚在电路里干什么」，不表示对错。 */
+.pin-role-gpio{--pfg:#12457a;--pbg:#e7f0f9}
+.pin-role-power{--pfg:#8b1f1f;--pbg:#fdeaea}
+.pin-role-ground{--pfg:#2b2b2b;--pbg:#eeeeee}
+.pin-role-reserved{--pfg:#8a5a00;--pbg:#fff4dc}
+.pin-role-spare{--pfg:#14532d;--pbg:#e9f7ee}
+.pin-role-unknown{--pfg:#6b6b6b;--pbg:#f6f6f6}
+@media (prefers-color-scheme:dark){
+  .pin-role-gpio{--pfg:#7fb0e0;--pbg:#1b2a3c}
+  .pin-role-power{--pfg:#e0938f;--pbg:#3a2224}
+  .pin-role-ground{--pfg:#a8a8a4;--pbg:#24272b}
+  .pin-role-reserved{--pfg:#d4b06a;--pbg:#332b1c}
+  .pin-role-spare{--pfg:#8fc9a8;--pbg:#1e3328}
+  .pin-role-unknown{--pfg:#8a8a86;--pbg:#232629}
+}
 .pin .n{font:600 11px/1 ui-monospace,monospace;color:var(--mute)}
 .pin .pn{font:600 13px/1.35 ui-monospace,monospace;margin-top:3px;word-break:break-all}
 .pin .net{color:var(--mute);margin-top:3px;word-break:break-all}
 .pin .net.empty{font-style:italic}
-.pin.spare{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .legend{display:flex;flex-wrap:wrap;gap:14px;margin:10px 0 18px;font-size:12px;color:var(--mute)}
 .legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;
-  vertical-align:-1px;border:1px solid rgba(0,0,0,.15)}
+  vertical-align:-1px;background:var(--pfg,var(--line));border:1px solid rgba(0,0,0,.15);
+  -webkit-print-color-adjust:exact;print-color-adjust:exact}
 .tag{display:inline-block;font-size:11px;padding:1px 6px;border-radius:999px;
   border:1px solid currentColor;margin-left:6px;vertical-align:1px}
-.sev-error{color:#8b1f1f}.sev-warn{color:#8a5a00}.sev-info{color:#12457a}
+.sev-error{color:#8b1f1f;font-weight:600}.sev-warn{color:#8a5a00;font-weight:600}.sev-info{color:#12457a}
+@media (prefers-color-scheme:dark){
+  .sev-error{color:#e0938f}.sev-warn{color:#d4b06a}.sev-info{color:#7fb0e0}
+}
 details{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin:8px 0}
 summary{cursor:pointer;font-weight:600;font-size:13.5px}
 .empty-note{color:var(--mute);font-size:13px}
 footer{margin-top:48px;padding-top:14px;border-top:1px solid var(--line);
   color:var(--mute);font-size:12px}
+@media print{
+  body{background:#fff;color:#000}
+  .wrap{max-width:none;padding:0 8px}
+  .filter{display:none}
+  th{position:static;box-shadow:none}
+  .tbl-box{overflow:visible}
+  .pin,.stat,details,tr{break-inside:avoid}
+  h2{break-after:avoid}
+}
 """
 
 
@@ -90,13 +144,12 @@ def _role_style(role: str) -> tuple[str, str]:
 
 
 def _pin_card(pin: dict[str, Any]) -> str:
-    fg, bg = _role_style(pin.get("role") or "unknown")
+    role = pin.get("role") or "unknown"
     net = pin.get("net")
-    classes = ["pin"]
+    classes = ["pin", "pin-role-" + str(role)]
     # 悬空、未解析的脚打虚线：这两类才是要人看一眼的，实线太容易被跳过
     if not net:
-        classes.append("spare")
-    dash = "border-style:dashed;" if not net else ""
+        classes.append("dashed")
     net_html = (
         f'<div class="net">{escape(net)}</div>'
         if net
@@ -107,14 +160,22 @@ def _pin_card(pin: dict[str, Any]) -> str:
         badge = '<span class="tag">空闲</span>'
     elif pin.get("assignable"):
         badge = '<span class="tag">可分配</span>'
+    # data-k 是筛选框的可搜文本：脚号 / 脚名 / 网络，全部小写。
+    key = " ".join(str(pin.get(k) or "") for k in ("number", "name", "net")).lower()
     return (
-        f'<div class="{" ".join(classes)}" style="border-color:{fg}33;{dash}background:{bg}">'
+        f'<div class="{" ".join(classes)}" data-k="{escape(key)}">'
         f'<div class="n">#{escape(str(pin.get("number")))}</div>'
         f'<div class="pn">{escape(pin.get("name") or "-")}{badge}</div>'
         f"{net_html}"
         f"</div>"
     )
 
+
+def _boxed(table_html: str) -> str:
+    """窄屏时表格横向滚动（.tbl-box）；桌面 ≥900px 时恢复 visible，表头
+    sticky 才相对视口吸顶。overflow 容器里的 sticky 只相对容器生效，
+    纵向不滚的容器等于没吸。"""
+    return f'<div class="tbl-box">{table_html}</div>'
 
 def _stat(value: Any, label: str, kind: str = "") -> str:
     cls = f"stat {kind}".strip()
@@ -128,8 +189,9 @@ def _conflict_rows(conflicts: list[dict[str, Any]]) -> str:
     for c in conflicts:
         sev = c.get("severity") or "info"
         loc = f'{c.get("file") or "-"}:{c.get("line") or "-"}'
+        key = " ".join(str(c.get(k) or "") for k in ("code", "macro", "message", "file")).lower()
         rows.append(
-            "<tr>"
+            f"<tr data-k=\"{escape(key)}\">"
             f'<td class="sev-{escape(sev)}">{escape(sev.upper())}</td>'
             f'<td><code>{escape(c.get("code") or "-")}</code></td>'
             f'<td><code>{escape(c.get("macro") or "-")}</code></td>'
@@ -137,7 +199,7 @@ def _conflict_rows(conflicts: list[dict[str, Any]]) -> str:
             + (f'<br><span class="empty-note">修法：{escape(c.get("fix") or "")}</span>' if c.get("fix") else "")
             + f"</td><td><code>{escape(loc)}</code></td></tr>"
         )
-    return (
+    return _boxed(
         "<table><thead><tr><th>级别</th><th>代码</th><th>宏</th><th>说明</th><th>位置</th></tr></thead>"
         "<tbody>" + "".join(rows) + "</tbody></table>"
     )
@@ -151,8 +213,9 @@ def _change_rows(changes: list[dict[str, Any]]) -> str:
         where = c.get("designator") or "-"
         if c.get("pin") and c.get("pin") != "-":
             where += "." + str(c.get("pin"))
+        key = " ".join(str(c.get(k) or "") for k in ("code", "old", "new", "message")).lower()
         rows.append(
-            "<tr>"
+            f"<tr data-k=\"{escape(where)} {escape(key)}\">"
             f'<td><code>{escape(c.get("code") or "-")}</code></td>'
             f"<td><code>{escape(where)}</code></td>"
             f'<td>{escape(c.get("old") or "-")}</td>'
@@ -160,7 +223,7 @@ def _change_rows(changes: list[dict[str, Any]]) -> str:
             f'<td>{escape(c.get("message") or "")}</td>'
             "</tr>"
         )
-    return (
+    return _boxed(
         "<table><thead><tr><th>类型</th><th>位置</th><th>原来</th><th>现在</th><th>说明</th></tr></thead>"
         "<tbody>" + "".join(rows) + "</tbody></table>"
     )
@@ -191,7 +254,7 @@ def _impact_rows(impacts: list[dict[str, Any]], firmware_scanned: bool | None = 
             else:
                 tail = "固件里没有宏指向这条变更"
             rows.append(
-                "<tr>"
+            f"<tr data-k=\"{escape(where)} {escape(str(change.get('message') or '')).lower()}\">"
                 f'<td><code>{escape(where)}</code></td>'
                 f'<td colspan=3 class="mute">{escape(change.get("message") or "")}；{escape(tail)}</td>'
                 "<td></td>"
@@ -207,8 +270,9 @@ def _impact_rows(impacts: list[dict[str, Any]], firmware_scanned: bool | None = 
                 new_val = m.group(1) if m else ""
             if not new_val:
                 new_val = c.get("expected") or ""
+            ikey = " ".join(str(c.get(k) or "") for k in ("macro", "firmwarePin", "code")).lower()
             rows.append(
-                "<tr>"
+            f"<tr data-k=\"{escape(where)} {escape(ikey)}\">"
                 f'<td><code>{escape(where)}</code></td>'
                 f"<td><code>{escape(macro)}</code></td>"
                 f'<td><code>{escape(c.get("firmwarePin") or "-")}</code></td>'
@@ -220,8 +284,9 @@ def _impact_rows(impacts: list[dict[str, Any]], firmware_scanned: bool | None = 
         return ""
     return (
         "<h2>受影响的宏</h2>"
+        + _boxed(
         "<table><thead><tr><th>变更位置</th><th>宏</th><th>现在写的是</th>"
-        "<th>应改成</th><th>冲突</th></tr></thead><tbody>" + "".join(rows) + "</tbody></table>"
+        "<th>应改成</th><th>冲突</th></tr></thead><tbody>" + "".join(rows) + "</tbody></table>")
     )
 
 
@@ -285,6 +350,13 @@ def render_html(
             "不能当成「没有冲突」。</p>"
         )
 
+    # 筛选框：一个输入框过滤下方所有卡片与表格行。print 时 CSS 隐藏它，
+    # 纸上不需要交互。JS 是固定的几行原生代码，不拼任何外部数据，无注入面。
+    parts.append(
+        '<div class="filter"><input id="pc-filter" type="search" autocomplete="off" '
+        'placeholder="筛选：脚名 / 网络 / 宏，如 LED、GND、PA5"></div>'
+    )
+    parts.append('<p class="empty-note" id="pc-nohit" hidden>没有匹配的条目。</p>')
     parts.append('<div class="stats">')
     parts.append(_stat(summary.get("controllers", len(controllers)), "主控"))
     parts.append(_stat(summary.get("assignablePins", 0), "可分配脚"))
@@ -333,7 +405,7 @@ def render_html(
             fg, bg = _role_style(role)
             label = _ROLE_LABEL.get(role, role)
             parts.append(
-                f'<span><i style="background:{fg}"></i>'
+            f'<span><i class="pin-role-{escape(role)}"></i>'
                 f'<span style="color:var(--mute)">{escape(label)}</span></span>'
             )
         parts.append("</div>")
@@ -356,15 +428,17 @@ def render_html(
             eps = ", ".join(
                 f'{e.get("designator")}.{e.get("pin")}' for e in (s.get("controllers") or [])
             ) or "-"
+            key = " ".join(str(s.get(k) or "") for k in ("net", "direction")).lower() + " " + eps.lower()
             rows.append(
-                "<tr>"
+                f"<tr data-k=\"{escape(key)}\">"
                 f'<td><code>{escape(s.get("net") or "-")}</code></td>'
                 f'<td>{escape(s.get("direction") or "-")}</td>'
                 f"<td><code>{escape(eps)}</code></td></tr>"
             )
         parts.append(
+            _boxed(
             "<table><thead><tr><th>网络</th><th>方向</th><th>主控脚</th></tr></thead><tbody>"
-            + "".join(rows) + "</tbody></table>"
+            + "".join(rows) + "</tbody></table>")
         )
     else:
         parts.append('<p class="empty-note">没有任何信号接到主控。</p>')
@@ -388,19 +462,28 @@ def render_html(
         parts.append("<h2>待处理</h2>")
         if issues:
             rows = [
-                "<tr><td>{}</td><td><code>{}</code></td><td>{}</td></tr>".format(
+                "<tr data-k=\"{}\"><td>{}</td><td><code>{}</code></td><td>{}</td></tr>".format(
+                    escape(" ".join(str(i.get(k) or "") for k in ("severity", "code", "message")).lower()),
                     escape(i.get("severity") or "-"), escape(i.get("code") or "-"),
                     escape(i.get("message") or ""))
                 for i in issues
             ]
             parts.append(
+                _boxed(
                 "<table><thead><tr><th>级别</th><th>代码</th><th>说明</th></tr></thead><tbody>"
-                + "".join(rows) + "</tbody></table>"
+                + "".join(rows) + "</tbody></table>")
             )
         if unresolved:
             parts.append("<details><summary>未解析的器件 / 引脚（{}）</summary><pre><code>{}</code></pre></details>".format(
                 len(unresolved), escape(_json_ish(unresolved))))
 
+    parts.append(
+        "<script>(function(){var f=document.getElementById('pc-filter');if(!f)return;"
+        "f.addEventListener('input',function(){var q=f.value.trim().toLowerCase(),hits=0;"
+        "document.querySelectorAll('[data-k]').forEach(function(el){"
+        "var on=!q||el.getAttribute('data-k').indexOf(q)>=0;el.hidden=!on;if(on)hits++;});"
+        "var n=document.getElementById('pc-nohit');if(n)n.hidden=!(q&&hits===0);});})()</script>"
+    )
     parts.append(
         "<footer>pincontract {} · 规则表 sha256 {} · 本页自包含，无外部依赖</footer>".format(
             escape(version), escape(rules_sha))

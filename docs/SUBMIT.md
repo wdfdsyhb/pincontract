@@ -44,7 +44,7 @@ pincontract —— 固件-硬件引脚契约生成器
 AI 生成引脚定义这件事本身不可靠——模型不知道你的板子怎么接的。可靠的做法是先有一份从工程数据导出的契约，让 AI 和人都对着契约写代码，写错了立刻被 check 拦住。这是 AI 辅助硬件开发里最底层的一块基础设施。
 
 五、交付物
-GitHub 公开仓库 https://github.com/wdfdsyhb/pincontract（中文 README + 20 条目标验收表 + 3 个可运行测试案例 + 317 个单元测试 + 16 幕演示视频 + 离线六幕 demo.py + CI 配置）。
+GitHub 公开仓库 https://github.com/wdfdsyhb/pincontract（中文 README + 22 条目标验收表 + 3 个可运行测试案例 + 318 个单元测试 + 16 幕演示视频 + 离线六幕 demo.py + CI 配置）。
 ```
 
 ## 二、演示视频（已生成）
@@ -102,7 +102,7 @@ pincontract —— 从嘉立创EDA原理图反向生成固件引脚契约。
 复现（不需要 EDA 环境，仓库内自带三份快照）：
   git clone https://github.com/wdfdsyhb/pincontract && cd pincontract
   python demo.py                      # 六幕演示
-  python -m unittest discover -s tests  # 317 个单元测试
+  python -m unittest discover -s tests  # 318 个单元测试
 
 接真实 EDA 工程：
   python capture.py --health

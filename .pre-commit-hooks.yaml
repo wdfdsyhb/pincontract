@@ -1,0 +1,15 @@
+# 用法（调用方仓库的 .pre-commit-config.yaml）：
+#   repos:
+#     - repo: https://github.com/wdfdsyhb/pincontract
+#       rev: v0.6.0
+#       hooks:
+#         - id: pincontract-check
+#           args: ["docs/snapshot.json", "--firmware", "firmware/app"]
+# 快照与固件路径按你自己的仓库布局填。
+- id: pincontract-check
+  name: pincontract check
+  description: "固件引脚宏与 EDA 快照对账，有 error 即失败"
+  entry: pincontract check
+  language: python
+  pass_filenames: false
+  require_serial: true

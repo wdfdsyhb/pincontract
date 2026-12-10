@@ -269,8 +269,11 @@ class HtmlTest(unittest.TestCase):
         self.assertIn("<!doctype html>", page)
         self.assertNotIn("http://", page)
         self.assertNotIn("https://", page)
-        self.assertNotIn("<script", page.lower())
-        self.assertNotIn("<link", page.lower())
+        # 内联 <script> 是筛选脚本，仍属自包含；外链引用才是断链风险。
+        low = page.lower()
+        self.assertNotIn("<script src", low)
+        self.assertNotIn("<link", low)
+        self.assertNotIn("src=\"http", low)
 
     def test_roles_colored_not_all_default(self):
         page = report_html.render_html(self._doc())
@@ -278,6 +281,22 @@ class HtmlTest(unittest.TestCase):
             self.assertIn(role_bg, page)
         self.assertNotIn("--unknown-bg", page)
 
+    def test_dashboard_v2_dark_print_filter_scroll(self):
+        """看板 v2 四件事：深色跟随系统、打印样式、筛选框、窄屏横滚。"""
+        page = report_html.render_html(self._doc())
+        self.assertIn("prefers-color-scheme:dark", page)
+        self.assertIn("@media print", page)
+        # 筛选：可搜文本 data-k 与输入框、无命中提示都要在。
+        self.assertIn("data-k=", page)
+        self.assertIn("pc-filter", page)
+        self.assertIn("pc-nohit", page)
+        # 窄屏横向滚动容器；桌面 900px 以上恢复 visible 让表头吸顶。
+        self.assertIn(".tbl-box", page)
+        self.assertIn("overflow-x:auto", page)
+        self.assertIn("@media (min-width:900px){.tbl-box{overflow:visible}}", page)
+        # 角色类落在卡片与图例上，颜色不再走内联 style。
+        self.assertIn("pin-role-gpio", page)
+        self.assertIn("pin-role-reserved", page)
     def test_floating_pins_marked(self):
         page = report_html.render_html(self._doc())
         self.assertIn("悬空", page)

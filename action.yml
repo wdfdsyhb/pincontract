@@ -1,0 +1,57 @@
+name: "pincontract check"
+description: "对嘉立创EDA 快照与固件跑引脚契约校验，有 error 即失败。拉进任何仓库当 CI 门禁，一行接入。"
+branding:
+  icon: "cpu"
+  color: "blue"
+
+inputs:
+  snapshot:
+    description: "EDA 快照 JSON 路径（capture.py 产物，或手写的同构 fixture）"
+    required: true
+  firmware:
+    description: "固件源码目录，里面是要被校验的 #define 引脚宏"
+    required: true
+  rules:
+    description: "规则表 JSON 路径；留空用仓库内置表（espressif / stm32 / nrf / rp2040）"
+    required: false
+    default: ""
+  prefix:
+    description: "生成的宏名前缀"
+    required: false
+    default: "BOARD_"
+  baseline:
+    description: "基线文件路径（已签收的历史冲突）；留空不启用"
+    required: false
+    default: ""
+  install-ref:
+    description: "安装 pincontract 用的 git ref（tag/分支/commit）。生产建议钉死 tag，例如 v0.6.0"
+    required: false
+    default: ""
+
+runs:
+  using: "composite"
+  steps:
+    - name: Install pincontract
+      shell: bash
+      run: |
+        if [ -n "${{ inputs.install-ref }}" ]; then
+          python -m pip install "pincontract @ git+https://github.com/wdfdsyhb/pincontract.git@${{ inputs.install-ref }}"
+        else
+          python -m pip install "pincontract @ git+https://github.com/wdfdsyhb/pincontract.git"
+        fi
+    - name: Check pin contract
+      shell: bash
+      env:
+        PC_SNAPSHOT: ${{ inputs.snapshot }}
+        PC_FIRMWARE: ${{ inputs.firmware }}
+        PC_RULES: ${{ inputs.rules }}
+        PC_PREFIX: ${{ inputs.prefix }}
+        PC_BASELINE: ${{ inputs.baseline }}
+      run: |
+        set -euo pipefail
+        ARGS="$PC_SNAPSHOT --firmware $PC_FIRMWARE --prefix $PC_PREFIX"
+        [ -n "$PC_RULES" ] && ARGS="$ARGS --rules $PC_RULES"
+        [ -n "$PC_BASELINE" ] && ARGS="$ARGS --baseline $PC_BASELINE"
+        # 退出码约定：0 干净 / 1 固件没扫成（输入错误）/ 2 有真冲突。两条都会让这一步红。
+        echo "pincontract check $ARGS"
+        pincontract check $ARGS
