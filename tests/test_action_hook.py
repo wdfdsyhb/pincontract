@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parent.parent
 BP_ARRAY = 'ARGS=("a b/snap.json" --firmware "f w"); printf "[%s]" "${ARGS[@]}"'
 BASH_PAT = "grep -Eq " + chr(39) + r"^v[0-9]+\.[0-9]+\.[0-9]+$|^[0-9a-f]{40}$" + chr(39)
 BP_GUARD = (
-    "if printf '%s' \"$PC_INSTALL_REF\" | "
+    "if printf '%s' \"$PC_INSTALL_REF\" | grep -Eq "
     + chr(39) + r"^v[0-9]+\.[0-9]+\.[0-9]+$|^[0-9a-f]{40}$" + chr(39)
     + "; then echo PASS; else echo BLOCK; fi"
 )
