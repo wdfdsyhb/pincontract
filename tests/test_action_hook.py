@@ -28,22 +28,25 @@ def _read(name):
     return (ROOT / name).read_text(encoding="utf-8").replace("\r\n", "\n")
 
 
-def _is_wsl_bash():
-    """本机的 PATH 里排前面的可能是 WSL bash（uname -s = Linux）。
+def _bash_usable():
+    """PATH 里的 bash 是否真的能跑 POSIX 脚本，行为用例只在能跑时执行。
 
-    WSL 进程会占住 Windows 临时目录导致 TemporaryDirectory 清理报错，
-    而且 CI 的 ubuntu（真 Linux）与 windows（Git Bash，MINGW）都不走这条，
-    所以行为测试只在非 WSL 的 bash 上跑。
+    三种 bash 三种命运：
+    - 非 Windows（CI 的 ubuntu）→ 真 Linux bash，跑。
+    - Windows 且 `uname -s` 报 MINGW/MSYS（Git Bash）→ 跑。
+    - Windows 其它情形一律 skip：本机 PATH 前面常是 WSL（占住临时目录、
+      TemporaryDirectory 清理会炸），GitHub 的 windows runner 排前面的则是
+      没装发行版的 WSL stub（报 UTF-16 错误文本）。CI 的 windows job 反正
+      会跳过，行为用例由 ubuntu job 真跑。
     """
     if os.name != "nt":
-        return False
-    try:
-        out = subprocess.run(
-            ["bash", "-c", "uname -s"], capture_output=True, text=True, timeout=30
-        ).stdout.strip()
-    except (OSError, subprocess.TimeoutExpired):
         return True
-    return out == "Linux"
+    try:
+        r = subprocess.run(["bash", "-c", "uname -s"], capture_output=True, timeout=30)
+        out = (r.stdout or b"").decode("utf-8", errors="replace").strip()
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return out.startswith(("MINGW", "MSYS", "CYGWIN"))
 
 
 class ActionYamlTest(unittest.TestCase):
@@ -67,7 +70,7 @@ class ActionYamlTest(unittest.TestCase):
 
 
 @unittest.skipIf(shutil.which("bash") is None, "环境里没有 bash")
-@unittest.skipIf(_is_wsl_bash(), "bash 是 WSL：它会占住临时目录且行为与 CI 的 Git Bash/Linux 不一致")
+@unittest.skipIf(not _bash_usable(), "这个 bash 跑不了 POSIX 脚本（WSL / WSL stub）；行为用例由 ubuntu job 真跑")
 class BashBehaviourTest(unittest.TestCase):
     """真跑一遍数组展开与白名单，行为与 action.yml 声称的一致。"""
 
