@@ -44,12 +44,12 @@ pincontract —— 固件-硬件引脚契约生成器
 AI 生成引脚定义这件事本身不可靠——模型不知道你的板子怎么接的。可靠的做法是先有一份从工程数据导出的契约，让 AI 和人都对着契约写代码，写错了立刻被 check 拦住。这是 AI 辅助硬件开发里最底层的一块基础设施。
 
 五、交付物
-GitHub 公开仓库 https://github.com/wdfdsyhb/pincontract（中文 README + 20 条目标验收表 + 3 个可运行测试案例 + 317 个单元测试 + 15 幕演示视频 + 离线六幕 demo.py + CI 配置）。
+GitHub 公开仓库 https://github.com/wdfdsyhb/pincontract（中文 README + 20 条目标验收表 + 3 个可运行测试案例 + 317 个单元测试 + 16 幕演示视频 + 离线六幕 demo.py + CI 配置）。
 ```
 
 ## 二、演示视频（已生成）
 
-成片在 `demo/video/pincontract-demo.mp4`，3 分 12 秒，1920×1080，中文旁白。
+成片在 `demo/video/pincontract-demo.mp4`，3 分 27 秒，1920×1080，中文旁白。
 
 做法跟原计划的录屏不同：`tools/make_demo_video.py` 真跑每一幕的命令，把真实 stdout 与退出码回放成终端动画，按旁白语音时长铺画面。好处是不用手速节奏、换机器重跑画面跟着真实结果变。
 
@@ -61,7 +61,7 @@ python tools/make_demo_video.py demo/video/pincontract-demo.mp4
 
 改词改 `tools/narration.py`，删 `demo/video/voice/` 重新合成语音。
 
-### 十五幕分镜
+### 十六幕分镜
 
 | # | 幕 | 画面内容 | 在证明什么 |
 |---|---|---|---|
@@ -79,7 +79,8 @@ python tools/make_demo_video.py demo/video/pincontract-demo.mp4
 | 12 | fix | `fix --apply` 就地改，保留原写法，再查零差异 | 答案唯一才动手 |
 | 13 | muted | 网表静音 → 报错退出，不出假报告 | 拿不到数据不等于没连接 |
 | 14 | shared | 两主控抢同一根线 → 先报短接 | 严重度排序 |
-| 15 | end | 317 个测试、零依赖、三份快照 | 评委机器能验完整链路 |
+| 15 | noscan | 空宏目录跑 case4：固件侧没核对就写明，图板对账照查，退出码 1 | 没比对过就不说「干净」 |
+| 16 | end | 317 个测试、零依赖、三份快照 | 评委机器能验完整链路 |
 
 ## 三、发布前检查表
 

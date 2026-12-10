@@ -508,7 +508,20 @@ def build_scenes() -> list[Scene]:
     s.hold(0.8)
     scenes.append(s)
 
-    s = mk("end", "十二、测试", "95 条用例，11 条直接跑两份真机快照")
+    s = mk("noscan", "十二、异常三：空扫不装干净", "固件侧没核对就直说；图板对账靠 PCB 快照照查")
+    noscan_fw = tmp / "noscan-firmware"
+    noscan_fw.mkdir(exist_ok=True)
+    (noscan_fw / "empty.h").write_text("/* only a comment, no pin macro */\n", encoding="utf-8")
+    rc, out = run([PY, "-m", "pincontract", "check",
+                   str(ROOT / "fixtures/case4-pcb-drift.json"),
+                   "--firmware", str(noscan_fw)])
+    s.cmd("python -m pincontract check case4-pcb-drift.json --firmware noscan-firmware/")
+    for ln in out.splitlines()[:9]:
+        s.out(ln)
+    s.exit(rc)
+    s.hold(1.2)
+    scenes.append(s)
+    s = mk("end", "十三、测试", "317 条用例全部通过，零依赖纯标准库")
     rc, out = run([PY, "-m", "unittest", "discover", "-s", "tests"])
     s.cmd("python -m unittest discover -s tests")
     for ln in out.splitlines()[-4:]:

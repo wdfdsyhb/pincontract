@@ -350,7 +350,7 @@ DeepSeek `deepseek-flash`、通义 `qwen-plus`、豆包 `doubao-seed-2-1-pro-260
 
 在线看：**https://wdfdsyhb.github.io/pincontract/** —— 打开就能播，不用下载。
 
-成片：[demo/video/pincontract-demo.mp4](demo/video/pincontract-demo.mp4)，1920×1080 / 24fps / 3 分 12 秒 / 带中文旁白。备用地址：[Release 附件](https://github.com/wdfdsyhb/pincontract/releases/download/v0.1.0/pincontract-demo.mp4)；仓库里也能直接看 [raw 直链](https://raw.githubusercontent.com/wdfdsyhb/pincontract/main/demo/video/pincontract-demo.mp4)。
+成片：[demo/video/pincontract-demo.mp4](demo/video/pincontract-demo.mp4)，1920×1080 / 24fps / 3 分 27 秒 / 带中文旁白。备用地址：[Release 附件](https://github.com/wdfdsyhb/pincontract/releases/download/v0.1.0/pincontract-demo.mp4)；仓库里也能直接看 [raw 直链](https://raw.githubusercontent.com/wdfdsyhb/pincontract/main/demo/video/pincontract-demo.mp4)。
 
 画面不是录屏，是脚本真跑一遍命令、把真实 stdout 与退出码回放成终端。每条命令都当场执行，换台机器重跑，画面跟着真实结果变——不会出现"演示里能跑、你那儿不行"。
 
@@ -362,7 +362,7 @@ python tools/make_demo_video.py demo/video/pincontract-demo.mp4
 
 改旁白词改 `tools/narration.py`，删掉 `demo/video/voice/` 下的缓存会重新合成语音。依赖：`pillow`、`numpy`、`edge-tts`、`ffmpeg`——只用于出片，工具本体仍是零依赖标准库。
 
-十五幕的旁白稿与分镜说明见 `docs/SUBMIT.md`。
+十六幕的旁白稿与分镜说明见 `docs/SUBMIT.md`。
 
 ## 十三、为什么值得做
 
