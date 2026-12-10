@@ -125,7 +125,7 @@ code{font:12.5px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;
 details{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin:8px 0}
 summary{cursor:pointer;font-weight:600;font-size:13.5px}
 .empty-note{color:var(--mute);font-size:13px}
-footer{margin-top:48px;padding-top:14px;border-top:1px solid var(--line);
+footer{margin-top:48px;padding-top:14px;border-top:1px solid var(--line);overflow-wrap:anywhere;
   color:var(--mute);font-size:12px}
 @media print{
   body{background:#fff;color:#000}

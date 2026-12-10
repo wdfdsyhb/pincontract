@@ -1,4 +1,4 @@
-# 当前状态（2026-12-10 更新，含 P0/P1 全部功能 + 展示与 CI 三件套 v0.6.0）
+# 当前状态（2026-12-10 更新，含 P0/P1 全部功能 + 展示与 CI 三件套 + Action 加固 v0.6.1）
 
 ## P0 功能：基线 / 改版影响 / HTML 看板（v0.4.0）
 
@@ -127,6 +127,25 @@ watchdog，要么自己写一堆平台分支；全项目承诺零依赖（评委
   `error: b/app_pins.h: No such file or directory`，a/ b/ 前缀就是 -p1）；
   case5 用内置规则表已经 100% 覆盖、不会生成草案，`auto-pa`/`auto-pb` 得换一张薄表才出。
 
+## Action 加固与页脚（v0.6.1 修）
+
+评审三条：Action 空格路径会断、install-ref 有注入面（低）、页脚 64 位 sha 在
+375px 屏横向溢出。前两条卡真实用法，第三条顺手。
+
+- **action.yml 参数改 bash 数组**：`ARGS=("$PC_SNAPSHOT" --firmware ...)`，
+  展开时引号包裹（`"${ARGS[@]}"`）。`/tmp/a b/snap.json` 不再被拆成两个参数。
+  可选入参（rules/baseline）也换成 `ARGS+=(...)`。
+- **install-ref 白名单**：ref 原样进 pip 参数、没有转义可用，改用形状白名单——
+  只放行 `vX.Y.Z` 形式的 tag 与 40 位 commit，其它一律 `exit 1`。注入面收掉。
+- **页脚**：`footer` 加 `overflow-wrap:anywhere`，64 位 sha 在 375px 屏自动换行，
+  四页 `scrollWidth` 回到视口宽。
+- **新文件 tests/test_action_hook.py（6 条）**：action.yml 静态结构（数组化、
+  白名单、可选参引号）+ pre-commit hook 声明 + bash 行为等价片段（空格路径保持
+  一个参数、注入被 BLOCK、tag/commit 被 PASS）。行为用例在 WSL 环境自动跳过
+  （WSL 会占住临时目录且与 CI 行为不一致），CI 的 ubuntu / Git Bash 真跑——
+  这是 action 壳第一次被自动化测试覆盖。
+
+回归 +6，测试 318 → 324（本机 321 passed / 3 skipped）。
 ## 展示与 CI 三件套（v0.6.0 新增）
 
 按评审建议挑的三件：README 首屏、看板 v2、GitHub Action。一个抓第一印象，
@@ -568,7 +587,7 @@ pcbcheck 直接 import 并复用 is_mcu，主控清单与契约、--list-control
   新增 ruff lint job；矩阵扩到 ubuntu/windows × 3.10–3.13；覆盖率门禁 85%（当前 88.75%）。
 
 新增回归用例在 `tests/test_robustness.py`（33 条）与 `tests/test_ingest_edges.py`（29 条），
-每条对应评审里的一项。文档口径（版本 0.6.0 / 当前测试数见下 / 覆盖率 87% / 成片 16 幕 3 分 27 秒）已统一；上文各历史段落保留当时实测数。
+每条对应评审里的一项。文档口径（版本 0.6.1 / 当前测试数 324 / 覆盖率 87% / 成片 16 幕 3 分 27 秒）已统一；上文各历史段落保留当时实测数。
 
 ## 视频已重录并上线（当时 main = 2373b39，CI 两条 success）
 

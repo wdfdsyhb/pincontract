@@ -24,7 +24,7 @@ inputs:
     required: false
     default: ""
   install-ref:
-    description: "安装 pincontract 用的 git ref（tag/分支/commit）。生产建议钉死 tag，例如 v0.6.0"
+    description: "安装 pincontract 用的 git ref（tag/分支/commit）。生产建议钉死 tag，例如 v0.6.0。只认 tag 与 40 位 commit，其它形状一律报错——ref 不经转义直接进 pip 参数，别把自由文本传进来"
     required: false
     default: ""
 
@@ -34,8 +34,16 @@ runs:
     - name: Install pincontract
       shell: bash
       run: |
+        set -euo pipefail
+        # install-ref 原样进 shell 命令，没有转义可用，只放行无注入面的形状：
+        # v 开头的 tag（v0.6.0）或 40 位 commit。
         if [ -n "${{ inputs.install-ref }}" ]; then
-          python -m pip install "pincontract @ git+https://github.com/wdfdsyhb/pincontract.git@${{ inputs.install-ref }}"
+          REF="${{ inputs.install-ref }}"
+          if ! printf '%s' "$REF" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$|^[0-9a-f]{40}$'; then
+            echo "install-ref 只支持 vX.Y.Z 形式的 tag 或 40 位 commit，拿到的是：$REF" >&2
+            exit 1
+          fi
+          python -m pip install "pincontract @ git+https://github.com/wdfdsyhb/pincontract.git@$REF"
         else
           python -m pip install "pincontract @ git+https://github.com/wdfdsyhb/pincontract.git"
         fi
@@ -49,9 +57,10 @@ runs:
         PC_BASELINE: ${{ inputs.baseline }}
       run: |
         set -euo pipefail
-        ARGS="$PC_SNAPSHOT --firmware $PC_FIRMWARE --prefix $PC_PREFIX"
-        [ -n "$PC_RULES" ] && ARGS="$ARGS --rules $PC_RULES"
-        [ -n "$PC_BASELINE" ] && ARGS="$ARGS --baseline $PC_BASELINE"
+        # bash 数组，不是拼字符串：路径带空格 / 引号都不会被拆词。
+        ARGS=("$PC_SNAPSHOT" --firmware "$PC_FIRMWARE" --prefix "$PC_PREFIX")
+        [ -n "$PC_RULES" ] && ARGS+=(--rules "$PC_RULES")
+        [ -n "$PC_BASELINE" ] && ARGS+=(--baseline "$PC_BASELINE")
         # 退出码约定：0 干净 / 1 固件没扫成（输入错误）/ 2 有真冲突。两条都会让这一步红。
-        echo "pincontract check $ARGS"
-        pincontract check $ARGS
+        echo "pincontract check *" "$@"
+        pincontract check "${ARGS[@]}"
