@@ -15,6 +15,8 @@ import re
 from html import escape
 from typing import Any
 
+from .lint import conflict_source
+
 # 角色配色。不用红绿区分对错，而按"这只脚在电路里干什么"上色：
 # 电源/地/复位这些固定功能的脚不参与分配，看的颜色应该跟可分配脚分开；
 # 悬空和未解析用虚线边框标出来，因为它们才是需要人看一眼的。
@@ -297,10 +299,18 @@ def render_html(
         parts.append(_stat(n_err, err_label, "bad" if n_err else "ok"))
         parts.append(_stat(n_warn, warn_label, "warn" if n_warn else ""))
     elif conflicts_given and conflicts:
-        # 固件侧没核对，但这些冲突是真的有（图板对账靠 PCB 快照算，与固件无关）。
-        # 数字要印——不印就跟下面列着的那张表自相矛盾；标签必须写明它不是固件冲突。
-        parts.append(_stat(n_err, "图板冲突（error）", "bad" if n_err else "ok"))
-        parts.append(_stat(n_warn, "图板冲突（warn）", "warn" if n_warn else ""))
+        # 固件侧没核对，但这些冲突是真的有。数字要印——不印就跟下面列着的表
+        # 自相矛盾；标签按来源分流：PCB 对账与契约规则都不是固件冲突。
+        srcs: dict[str, int] = {}
+        for c in conflicts:
+            src = conflict_source(c["code"])
+            srcs[src] = srcs.get(src, 0) + 1
+        if len(srcs) == 1:
+            label = {"pcb": "图板冲突", "contract": "契约冲突"}.get(next(iter(srcs)), "冲突")
+        else:
+            label = "冲突"
+        parts.append(_stat(n_err, label + "（error）", "bad" if n_err else "ok"))
+        parts.append(_stat(n_warn, label + "（warn）", "warn" if n_warn else ""))
     elif conflicts_given:
         # 没核对、也确实一条都没有：这时候印 0 会被读成"查过、干净"。
         parts.append(_stat("未核对", err_label, "muted"))

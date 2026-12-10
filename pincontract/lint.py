@@ -385,6 +385,20 @@ def _desig_of(macro: str, desigs: list[str], prefix: str) -> str | None:
     return None
 
 
+def conflict_source(code: str) -> str:
+    """按冲突码归类来源：pcb / contract / firmware。
+
+    「固件侧没核对」的呈现（终端 / markdown / HTML）要把剩下的冲突说明白是
+    哪一类：图板对账（PCB_ 前缀，靠 PCB 快照算，与固件无关）、契约规则
+    （CONTRACT_ 前缀，契约生成阶段判出来的）；其余码都得有固件宏参与才会
+    产生，空宏场景里不会出现。
+    """
+    if code.startswith("PCB_"):
+        return "pcb"
+    if code.startswith("CONTRACT_"):
+        return "contract"
+    return "firmware"
+
 def contract_issue_conflicts(contract: Contract, *, include_warnings: bool = False) -> list[Conflict]:
     """把契约生成阶段的 error 搬进 check 结果。
 

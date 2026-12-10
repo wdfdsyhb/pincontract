@@ -33,6 +33,7 @@ FIX = ROOT / "fixtures"
 CASE1 = str(FIX / "case1-esp32s3-clean.json")
 CASE2 = str(FIX / "case2-esp32s3-repin.json")
 CASE4_PCB = str(FIX / "case4-pcb-drift.json")
+CASE3_MULTI = str(FIX / "case3-multi-controller.json")
 DRIFT = str(FIX / "firmware" / "esp32s3-drift")
 RULES = RuleSet.load(FIX / "pin-rules.json")
 
@@ -588,6 +589,35 @@ class UnifiedRenderingTest(unittest.TestCase):
         self.assertIn("图板冲突", html)
         self.assertNotIn("SIGNAL_MISSING_IN_FIRMWARE", md_text)
 
+    def test_zero_macro_contract_conflicts_not_labeled_pcb(self):
+        """空宏 + 契约错误：标签不许按「有冲突就是图板」来猜。
+
+        case3 的 6 条 CONTRACT_MULTI_CONTROLLER_PIN_ON_NET 是契约生成阶段判出来
+        的，与 PCB 快照无关；三个渲染层（终端 / MD / 看板）都按 PCB_ 前缀猜来源，
+        就把它标成「图板对账/图板冲突」。按 conflict_source 分流后必须说「契约」。
+        """
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, "nopin.h").write_text("/* only a comment */\n", encoding="utf-8")
+            js, md, page = Path(d, "r.json"), Path(d, "r.md"), Path(d, "r.html")
+            code, _, _ = _quiet(main, [
+                "check", CASE3_MULTI, "--firmware", d,
+                "--json", str(js), "--markdown", str(md), "--html", str(page)])
+            data = json.loads(js.read_text(encoding="utf-8"))
+            md_text = md.read_text(encoding="utf-8")
+            html = page.read_text(encoding="utf-8")
+            # 给了三个输出文件时终端只剩「已写出」几行，终端语句单独跑一次。
+            _, out, _ = _quiet(main, [
+                "check", CASE3_MULTI, "--firmware", d])
+            contract = [c for c in data["conflicts"] if c["code"].startswith("CONTRACT_")]
+        self.assertEqual(code, 1)
+        self.assertGreaterEqual(len(contract), 6, data["summary"])
+        self.assertIn("契约规则差异", out)
+        self.assertNotIn("图板对账", out)
+        self.assertIn("契约规则的差异", md_text)
+        self.assertNotIn("图板对账", md_text)
+        self.assertIn("契约冲突（error）", html)
+        self.assertNotIn("图板冲突", html)
+        self.assertNotIn("固件冲突", html)
     def test_zero_change_impact_still_lists_preexisting(self):
         """零变更 + 仅老账：MD 不许因为"图侧没动"提前 return 把老账吞了。"""
         with tempfile.TemporaryDirectory() as d:

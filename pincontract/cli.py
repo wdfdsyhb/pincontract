@@ -30,6 +30,7 @@ from .fix import plan as fix_plan
 from .fix import render_diff as fix_render_diff
 from .lint import check as lint_check
 from .lint import ScanProblem, scan_firmware
+from .lint import conflict_source
 from .pcbcheck import compare_pcb
 from .schdiff import diff_snapshots
 from . import baseline as baseline_mod
@@ -340,9 +341,19 @@ def cmd_check(args: argparse.Namespace) -> int:
             print(f"扫了 {len(scan.pins)} 个引脚宏，发现 {len(conflicts)} 条差异")
         elif conflicts:
             # 0 个宏的时候"发现 N 条差异"有一半是假的：固件一条都没比对。
-            # 但剩下的冲突是真的（图板对账靠 PCB 快照算），得说清是哪一类，
-            # 否则下一行突然冒出 3 条冲突，读起来像自相矛盾。
-            print(f"扫到 0 个引脚宏（固件侧没有核对）；另有 {len(conflicts)} 条图板对账差异")
+            # 但剩下的冲突是真的（图板对账 / 契约规则都不经过固件）。只说
+            # "图板对账"会把契约错误也盖进去，按来源分流后再说。
+            srcs: dict[str, int] = {}
+            for c in conflicts:
+                src = conflict_source(c.code)
+                srcs[src] = srcs.get(src, 0) + 1
+            if len(srcs) == 1:
+                kind = {"pcb": "图板对账", "contract": "契约规则"}[next(iter(srcs))]
+                print(f"扫到 0 个引脚宏（固件侧没有核对）；另有 {len(conflicts)} 条{kind}差异")
+            else:
+                kind_of = {"pcb": "图板对账", "contract": "契约规则", "firmware": "固件"}
+                detail = "、".join("{} {} 条".format(kind_of.get(k, k), n) for k, n in srcs.items())
+                print(f"扫到 0 个引脚宏（固件侧没有核对）；另有 {len(conflicts)} 条差异（{detail}）")
         else:
             print("扫到 0 个引脚宏，这次一条差异都没比对")
         for c in conflicts:
@@ -522,7 +533,18 @@ def _conflict_markdown(payload: dict) -> str:
         return "\n".join(lines)
     else:
         if not s["macros"]:
-            lines.append("下面是图板对账的差异（靠 PCB 快照算出来，与固件无关）：")
+            srcs: dict[str, int] = {}
+            for c in payload["conflicts"]:
+                src = conflict_source(c["code"])
+                srcs[src] = srcs.get(src, 0) + 1
+            if len(srcs) == 1:
+                only = next(iter(srcs))
+                if only == "pcb":
+                    lines.append("下面是图板对账的差异（靠 PCB 快照算出来，与固件无关）：")
+                else:
+                    lines.append("下面是契约规则的差异（契约生成阶段判出来的，与固件和 PCB 都无关）：")
+            else:
+                lines.append("下面是与固件无关的差异（图板对账 + 契约规则）：")
             lines.append("")
         lines.append("| 级别 | 代码 | 位置 | 宏 | 说明 | 修法 |")
         lines.append("|---|---|---|---|---|---|")
