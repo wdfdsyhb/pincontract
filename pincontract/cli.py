@@ -39,6 +39,7 @@ from . import selfcheck as selfcheck_mod
 from . import report_html as html_mod
 from . import history as history_mod
 from . import errors as errors_mod
+from . import evidence as evidence_mod
 from .model import IngestError
 
 # 规则表默认位置：优先仓库里的 fixtures（开发时改了立刻生效），
@@ -963,16 +964,29 @@ def cmd_history(args: argparse.Namespace) -> int:
     else:
         print(md)
     return 0
-
+def cmd_evidence(args: argparse.Namespace) -> int:
+    """立项自证：把报名目标逐条对照实现与真跑证据，出 Markdown 报告。"""
+    out = args.out
+    if out and Path(out).is_dir():
+        print("报告路径是目录不是文件：" + str(out), file=sys.stderr)
+        return 1
+    return evidence_mod.run_evidence(out, quiet=False)
 def cmd_selfcheck(args: argparse.Namespace) -> int:
     """验收自检：真跑全套案例，逐条断言，出 Markdown 报告。"""
     out = args.out
     if out and Path(out).is_dir():
         print(f"报告路径是目录不是文件：{out}", file=sys.stderr)
         return 1
-    return selfcheck_mod.run_selfcheck(
+    rc = selfcheck_mod.run_selfcheck(
         out, with_tests=bool(getattr(args, "with_tests", False))
     )
+    if getattr(args, "with_evidence", False):
+        # 立项自证另出一份，避免和验收报告混在一起
+        ev_out = str(Path(out).with_name("ai-evidence.md")) if out else None
+        ev_rc = evidence_mod.run_evidence(ev_out, quiet=False)
+        if rc == 0 and ev_rc != 0:
+            rc = ev_rc
+    return rc
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
@@ -1102,7 +1116,12 @@ def build_parser() -> argparse.ArgumentParser:
     sc.add_argument("-o", "--out", help="报告输出路径（Markdown）；省略则打到 stdout")
     sc.add_argument("--with-tests", action="store_true",
                    help="把单元测试套件的通过情况也算一项验收")
+    sc.add_argument("--with-evidence", action="store_true",
+                   help="额外生成立项自证报告（报名目标逐条对照实现与真跑证据）")
     sc.set_defaults(func=cmd_selfcheck)
+    ev = sub.add_parser("evidence", help="立项自证：报名目标逐条对照实现与真跑证据")
+    ev.add_argument("-o", "--out", help="Markdown 报告输出路径；省略则打到 stdout")
+    ev.set_defaults(func=cmd_evidence)
     e.set_defaults(func=cmd_explain)
     return p
 

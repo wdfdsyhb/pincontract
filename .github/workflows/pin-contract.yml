@@ -47,8 +47,8 @@ jobs:
         run: python -m pytest -q --cov=pincontract --cov-report=term-missing --cov-fail-under=85
       - name: 一键演示（四幕全绿）
         run: python demo.py
-      - name: 一键验收自检（13 条真跑断言，验收/CI 同一份）
-        run: python -m pincontract selfcheck --with-tests -o out/selfcheck.md
+      - name: 一键验收自检 + 立项自证（验收/CI/评审同一份）
+        run: python -m pincontract selfcheck --with-tests --with-evidence -o out/selfcheck.md
 
   e2e:
     # 端到端自检：不依赖 EDA 窗口，用 fixtures 快照跑真实 CLI。
