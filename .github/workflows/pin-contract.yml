@@ -49,6 +49,8 @@ jobs:
         run: python demo.py
       - name: 一键验收自检 + 立项自证（验收/CI/评审同一份）
         run: python -m pincontract selfcheck --with-tests --with-evidence -o out/selfcheck.md
+      - name: 在线演示页与真产物一致（页面不许手写数据）
+        run: python tools/render_site.py --check
 
   e2e:
     # 端到端自检：不依赖 EDA 窗口，用 fixtures 快照跑真实 CLI。
