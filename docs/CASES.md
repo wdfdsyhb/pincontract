@@ -1,8 +1,8 @@
 # 测试案例包（对应立项反馈：独立案例 + 复现命令 + 运行结果 + 异常处理证据）
 
 以下所有输出为 2026-12-07 在仓库根目录实测采集，非构造文本；退出码为命令本身返回值。
-测试版本：`python -m pincontract --version` = pincontract 0.7.0（commit 随本轮改动更新）。
-单元测试 349 条全绿（其中 4 条 bash 行为用例在本机 WSL 环境自动跳过，CI 的 ubuntu 真跑）：`python -m unittest discover -s tests`。
+测试版本：`python -m pincontract --version` = pincontract 0.8.0（commit 随本轮改动更新）。
+单元测试 375 条全绿（其中 4 条 bash 行为用例在本机 WSL 环境自动跳过，CI 的 ubuntu 真跑）：`python -m unittest discover -s tests`。
 
 ## 案例矩阵
 
@@ -113,7 +113,7 @@ capture.py 在打开的嘉立创EDA工程上现场跑过 `sch read` → `gen`：
 
 ```
 $ python -m unittest discover -s tests
-Ran 349 tests (skipped=4)
+Ran 375 tests (skipped=4)
 OK
 ```
 

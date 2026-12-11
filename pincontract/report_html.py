@@ -177,9 +177,39 @@ def _boxed(table_html: str) -> str:
     纵向不滚的容器等于没吸。"""
     return f'<div class="tbl-box">{table_html}</div>'
 
+def _as_count(value: Any) -> int:
+    """summary 里的计数按整数展示；None / 非数字按缺数据处理，不猜测。"""
+    try:
+        return max(0, int(value or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _ratio(numerator: Any, denominator: Any) -> str:
+    """预算类比例：分母缺了或为 0 时显示 n/a，不抛 ZeroDivisionError。"""
+    high = _as_count(denominator)
+    if high == 0:
+        return "n/a"
+    low = _as_count(numerator)
+    return f"{low / high:.0%}"
+
+
 def _stat(value: Any, label: str, kind: str = "") -> str:
     cls = f"stat {kind}".strip()
     return f'<div class="{cls}"><b>{escape(str(value))}</b><span>{escape(label)}</span></div>'
+
+
+def _budget_kpi_cards(summary: dict[str, Any], unresolved_count: int) -> str:
+    """顶部引脚预算 KPI：只看 summary，复用现有 .stat 样式，不碰原有数字卡。"""
+    assignable = _as_count(summary.get("assignablePins"))
+    spare = _as_count(summary.get("sparePins"))
+    allocated = max(0, assignable - spare)
+    unresolved = _as_count(summary.get("unresolved", unresolved_count))
+    return (
+        _stat(f"{allocated}/{assignable}", "IO 使用率（已分配脚/可分配脚）")
+        + _stat(_ratio(spare, assignable), "保留脚占比（sparePins/assignablePins）")
+        + _stat(unresolved, "未解析（unresolved）", "warn" if unresolved else "")
+    )
 
 
 def _conflict_rows(conflicts: list[dict[str, Any]]) -> str:
@@ -357,6 +387,12 @@ def render_html(
         'placeholder="筛选：脚名 / 网络 / 宏，如 LED、GND、PA5"></div>'
     )
     parts.append('<p class="empty-note" id="pc-nohit" hidden>没有匹配的条目。</p>')
+    parts.append('<div class="kpi">')
+    parts.append('<h2>引脚预算 KPI</h2>')
+    parts.append('<div class="stats">')
+    parts.append(_budget_kpi_cards(summary, len(unresolved)))
+    parts.append('</div>')
+    parts.append('</div>')
     parts.append('<div class="stats">')
     parts.append(_stat(summary.get("controllers", len(controllers)), "主控"))
     parts.append(_stat(summary.get("assignablePins", 0), "可分配脚"))

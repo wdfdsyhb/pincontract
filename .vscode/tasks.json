@@ -1,0 +1,89 @@
+{
+  "version": "2.0.0",
+  "inputs": [
+    {
+      "id": "snapshot",
+      "type": "promptString",
+      "description": "原理图快照 JSON 路径（easyeda sch read 输出）",
+      "default": "fixtures/case2-esp32s3-repin.json"
+    },
+    {
+      "id": "firmwareDir",
+      "type": "promptString",
+      "description": "固件源码目录或单个 .h/.c 文件",
+      "default": "fixtures/firmware/esp32s3-drift"
+    }
+  ],
+  "tasks": [
+    {
+      "label": "pincontract-check",
+      "type": "shell",
+      "command": "python -m pincontract check \"${input:snapshot}\" --firmware \"${input:firmwareDir}\"",
+      "group": "test",
+      "problemMatcher": [
+        {
+          "owner": "pincontract",
+          "severity": "error",
+          "fileLocation": [
+            "autoDetect",
+            "${workspaceFolder}"
+          ],
+          "pattern": {
+            "regexp": "^\\s+\\[ERROR\\]\\s+(\\S+)\\s+(\\S+):(\\d+)\\s+(.*)$",
+            "file": 2,
+            "line": 3,
+            "code": 1,
+            "message": 4
+          }
+        },
+        {
+          "owner": "pincontract",
+          "severity": "warning",
+          "fileLocation": [
+            "autoDetect",
+            "${workspaceFolder}"
+          ],
+          "pattern": {
+            "regexp": "^\\s+\\[WARN\\s\\]\\s+(\\S+)\\s+(\\S+):(\\d+)\\s+(.*)$",
+            "file": 2,
+            "line": 3,
+            "code": 1,
+            "message": 4
+          }
+        },
+        {
+          "owner": "pincontract",
+          "severity": "info",
+          "fileLocation": [
+            "autoDetect",
+            "${workspaceFolder}"
+          ],
+          "pattern": {
+            "regexp": "^\\s+\\[INFO\\s\\]\\s+(\\S+)\\s+(\\S+):(\\d+)\\s+(.*)$",
+            "file": 2,
+            "line": 3,
+            "code": 1,
+            "message": 4
+          }
+        }
+      ],
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared",
+        "clear": true
+      }
+    },
+    {
+      "label": "pincontract-selfcheck",
+      "type": "shell",
+      "command": "python -m pincontract selfcheck -o out/selfcheck.md",
+      "group": "test",
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared",
+        "clear": true
+      }
+    }
+  ]
+}

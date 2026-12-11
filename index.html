@@ -3,38 +3,102 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>pincontract 引脚契约生成器 · 演示视频</title>
-<meta name="description" content="#嘉立创EDA AI生态热身赛 参赛作品：从嘉立创EDA原理图网表生成固件引脚契约，16 幕 3 分 27 秒演示。">
+<title>pincontract 引脚契约生成器 · 在线演示</title>
+<meta name="description" content="#嘉立创EDA AI生态热身赛 参赛作品：从嘉立创EDA原理图网表生成固件引脚契约，在线演示、14 项自检与可交互看板。">
 <style>
-  * { box-sizing: border-box; }
-  body { margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center;
-         background:#0d1117; color:#c9d1d9;
-         font-family:"Microsoft YaHei","PingFang SC",system-ui,sans-serif; padding:32px 20px; }
-  main { width:100%; max-width:1100px; }
-  h1 { font-size:20px; font-weight:600; margin:0 0 8px; }
-  p.sub { margin:0 0 20px; font-size:13px; color:#8b949e; line-height:1.75; }
-  video { width:100%; aspect-ratio:16/9; background:#000; border-radius:8px;
-          box-shadow:0 12px 40px rgba(0,0,0,.55); display:block; }
-  .topic { margin:-10px 0 20px; font-size:13px; color:#58a6ff; }
-  .meta { margin-top:18px; display:flex; flex-wrap:wrap; gap:10px 24px; font-size:12px; color:#8b949e; }
-  .meta a { color:#58a6ff; text-decoration:none; }
-  .meta a:hover { text-decoration:underline; }
-  code { font-family:Consolas,monospace; color:#7ee787; }
+  :root{--bg:#0d1117;--card:#161b22;--card2:#11161d;--line:#30363d;--ink:#c9d1d9;--mute:#8b949e;--blue:#58a6ff;--green:#7ee787;--gold:#d4b06a}
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;background:var(--bg);color:var(--ink);
+       font-family:"Microsoft YaHei","PingFang SC",system-ui,sans-serif;line-height:1.65;padding:40px 20px 80px}
+  main{width:100%;max-width:1100px;margin:0 auto}
+  h1{font-size:24px;font-weight:600;margin:0 0 8px;letter-spacing:.01em}
+  h2{font-size:18px;font-weight:600;margin:0 0 6px}
+  p.sub{margin:0 0 20px;font-size:13px;color:var(--mute)}
+  .topic{display:inline-block;margin:0 0 24px;padding:4px 10px;font-size:13px;color:var(--blue);
+         border:1px solid var(--line);border-radius:999px;background:var(--card)}
+  section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:22px 24px;margin:0 0 22px;
+          animation:rise .5s ease both}
+  section:nth-of-type(2){animation-delay:.08s}
+  section:nth-of-type(3){animation-delay:.16s}
+  @keyframes rise{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+  video{width:100%;aspect-ratio:16/9;background:#000;border-radius:8px;display:block}
+  .badge{display:inline-block;font-size:12px;padding:2px 8px;border-radius:6px;background:#1b2a3c;color:var(--blue)}
+  .badge.ok{background:#1e3328;color:var(--green)}
+  .lead{font-size:13px;color:var(--mute);margin:4px 0 16px}
+  .src{font-size:12px;color:var(--mute);background:var(--card2);border-left:3px solid var(--line);
+       padding:8px 12px;margin:0 0 14px;border-radius:0 6px 6px 0}
+  code{font-family:Consolas,"Courier New",monospace;color:var(--green);font-size:12px}
+  .tbl-box{overflow-x:auto}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{font-size:12px;color:var(--mute);font-weight:600;white-space:nowrap}
+  td.id{font-family:Consolas,monospace;color:var(--blue);white-space:nowrap}
+  td.res{color:var(--green);white-space:nowrap}
+  tr:last-child td{border-bottom:0}
+  tr:hover td{background:var(--card2)}
+  .cta{display:inline-block;margin-top:6px;padding:10px 16px;font-size:14px;color:#0d1117;
+       background:var(--blue);border-radius:8px;text-decoration:none;font-weight:600;transition:transform .15s ease}
+  .cta:hover{transform:scale(1.04)}
+  .cta:active{transform:scale(.97)}
+  .cta:focus-visible{outline:2px solid var(--green);outline-offset:3px}
+  .links{margin-top:18px;display:flex;flex-wrap:wrap;gap:10px 22px;font-size:12px;color:var(--mute)}
+  .links a{color:var(--blue);text-decoration:none}
+  .links a:hover{text-decoration:underline}
+  @media(prefers-reduced-motion:reduce){section{animation:none}.cta{transition:none}}
+  @media(max-width:640px){section{padding:18px 16px}body{padding:24px 12px 60px}}
 </style>
 </head>
 <body>
 <main>
   <h1>pincontract 引脚契约生成器</h1>
-  <p class="sub">从画好的嘉立创EDA原理图反向生成固件引脚定义，再校验固件里的宏有没有跟原理图对齐。<br>
-  16 幕 3 分 27 秒，终端回放配中文旁白，每条命令都是真跑，输出与退出码来自实际执行。</p>
+  <p class="sub">从画好的嘉立创EDA原理图反向生成固件引脚定义，再校验固件里的宏有没有跟原理图对齐。</p>
   <p class="topic">#嘉立创EDA AI生态热身赛 · 工具生态赛道</p>
-  <video src="demo/video/pincontract-demo.mp4" controls preload="metadata" playsinline></video>
-  <div class="meta">
-    <span>1920×1080 · 24fps · 3 分 27 秒 · 6.1 MB</span>
-    <span><a href="https://github.com/wdfdsyhb/pincontract">源码仓库</a></span>
-    <span><a href="demo/video/pincontract-demo.mp4" download>下载原片</a></span>
-    <span><a href="README.md">README</a></span>
-  </div>
+
+  <section>
+    <h2>演示视频 <span class="badge">16 幕 · 3 分 27 秒</span></h2>
+    <p class="lead">终端回放配中文旁白，每条命令都是真跑，输出与退出码来自实际执行。</p>
+    <video src="demo/video/pincontract-demo.mp4" controls preload="metadata" playsinline></video>
+    <div class="links">
+      <span>1920×1080 · 24fps · 6.1 MB</span>
+      <span><a href="demo/video/pincontract-demo.mp4" download>下载原片</a></span>
+    </div>
+  </section>
+
+  <section>
+    <h2>一键验收 <span class="badge ok">14 / 14 通过</span></h2>
+    <p class="src">数据来自 <code>out/selfcheck.md</code> 真实产物：命令 <code>python -m pincontract selfcheck --with-tests -o out/selfcheck.md</code>，2026-12-11 跑出，总计 14 项，通过 14 / 失败 0。每条都用子进程真跑，不读预设结果。</p>
+    <div class="tbl-box">
+      <table>
+        <thead><tr><th>#</th><th>验收项</th><th>对应</th><th>期望</th><th>实测</th><th>结果</th></tr></thead>
+        <tbody>
+          <tr><td class="id">V01</td><td>从快照生成固件头文件</td><td>验收表 #1/#2/#3</td><td>rc=0；产物 2 件合格</td><td>rc=0</td><td class="res">✅</td></tr>
+          <tr><td class="id">V02</td><td>干净固件不误报</td><td>验收表 #6</td><td>rc=0；含 扫了 5 个引脚宏；不含 PIN_NUMBER_MISMATCH</td><td>rc=0；命中 1/1</td><td class="res">✅</td></tr>
+          <tr><td class="id">V03</td><td>改版漂移被拦住并给出正确编号</td><td>验收表 #5</td><td>rc=2；含 PIN_NUMBER_MISMATCH, U1.7, 应写 7</td><td>rc=2；命中 3/3</td><td class="res">✅</td></tr>
+          <tr><td class="id">V04</td><td>旧图配新固件不误报</td><td>验收表 #6</td><td>rc=0；不含 PIN_NUMBER_MISMATCH</td><td>rc=0</td><td class="res">✅</td></tr>
+          <tr><td class="id">V05</td><td>抓出多主控抢线</td><td>验收表 #7</td><td>rc=2；含 NET_SHARED_BY_CONTROLLERS</td><td>rc=2；命中 1/1</td><td class="res">✅</td></tr>
+          <tr><td class="id">V06</td><td>契约规则冲突单独报出</td><td>验收表 #7</td><td>rc=2；含 CONTRACT_MULTI_CONTROLLER_PIN_ON_NET</td><td>rc=2；命中 1/1</td><td class="res">✅</td></tr>
+          <tr><td class="id">V07</td><td>网表静音时拒绝出结论</td><td>验收表 #9</td><td>rc=1；含 NETLIST_MUTED</td><td>rc=1；命中 1/1</td><td class="res">✅</td></tr>
+          <tr><td class="id">V08</td><td>图↔板三层对账</td><td>验收表 #16 / C7</td><td>rc=2；含 PCB_NET_MEMBER_MISMATCH, PCB_NET_MISSING_IN_BOARD</td><td>rc=2；命中 2/2</td><td class="res">✅</td></tr>
+          <tr><td class="id">V09</td><td>修复后回到干净</td><td>验收表 #8</td><td>rc=0；含 已改写, 复验</td><td>rc=0；命中 2/2</td><td class="res">✅</td></tr>
+          <tr><td class="id">V10</td><td>规则表自检</td><td>验收表 #19</td><td>rc=0；含 覆盖率, 100.0%</td><td>rc=0；命中 2/2</td><td class="res">✅</td></tr>
+          <tr><td class="id">V11</td><td>看板自包含可离线打开</td><td>验收表 #16/#22</td><td>rc=0；产物 1 件合格</td><td>rc=0</td><td class="res">✅</td></tr>
+          <tr><td class="id">V12</td><td>契约 JSON 可解析</td><td>验收表 #3</td><td>rc=0；产物 1 件合格</td><td>rc=0</td><td class="res">✅</td></tr>
+          <tr><td class="id">V13</td><td>多生态导出产物齐全</td><td>验收表 #20</td><td>rc=0；产物 3 件合格</td><td>rc=0</td><td class="res">✅</td></tr>
+          <tr><td class="id">T01</td><td>单元测试套件</td><td>验收表 #11</td><td>rc=0</td><td>rc=0</td><td class="res">✅</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section>
+    <h2>在线看板</h2>
+    <p class="lead">把引脚契约、信号方向与待处理项渲染成一页可筛选的 HTML，离线也能打开。看板由 <code>python -m pincontract gen fixtures/case1-esp32s3-clean.json --html docs/demo-dashboard.html</code> 真跑生成，不是手写数据。</p>
+    <a class="cta" href="docs/demo-dashboard.html">打开在线看板</a>
+    <div class="links">
+      <span>源码仓库：github.com/wdfdsyhb/pincontract</span>
+      <span><a href="README.md">README</a></span>
+    </div>
+  </section>
 </main>
 </body>
 </html>

@@ -476,6 +476,15 @@ def main() -> int:
     n_net = len(body.get("nets") or []) if isinstance(body, dict) else 0
     print(f"已写出 {out_path}（{n_comp} 个器件，{n_net} 个网络）")
 
+    # 写出后自动归档到快照历史（sha256 去重）；归档失败不毁主流程
+    try:
+        from pincontract import history as _history
+        _new = _history.archive(out_path, doc)
+        print("历史归档：新增记录" if _new else "历史归档：重复快照，跳过")
+    except Exception as _exc:
+        print(f"历史归档跳过：{_exc}", file=sys.stderr)
+
+
     if args.header or args.contract_json or args.markdown or args.pio:
         py = sys.executable
         gen = [py, "-m", "pincontract", "gen", str(out_path)]

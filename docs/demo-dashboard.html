@@ -1,0 +1,91 @@
+<!doctype html><html lang=zh-CN><head><meta charset=utf-8><meta name="viewport" content="width=device-width,initial-scale=1"><title>引脚契约 · case1-esp32s3-clean</title><style>
+:root{--bg:#fbfbfa;--ink:#141414;--mute:#6b6b6b;--line:#e2e2df;--card:#fff;--code-bg:#f2f2ef}
+@media (prefers-color-scheme:dark){
+  :root{--bg:#15171a;--ink:#e8e8e6;--mute:#9a9a96;--line:#2c2f33;--card:#1d2024;--code-bg:#26292e}
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans SC",sans-serif}
+.wrap{max-width:1180px;margin:0 auto;padding:40px 28px 80px}
+@media (max-width:640px){.wrap{padding:24px 14px 60px}}
+h1{font-size:26px;margin:0 0 6px;letter-spacing:-.01em}
+h2{font-size:17px;margin:40px 0 14px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+.sub{color:var(--mute);font-size:13px;margin:0}
+.filter{margin:18px 0 4px}
+.filter input{width:100%;max-width:420px;padding:8px 12px;font:14px/1.4 inherit;
+  color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;outline:none}
+.filter input:focus{border-color:var(--mute)}
+.alert{margin:10px 0;padding:10px 12px;border-left:3px solid #b3261e;background:#fdecea;color:#7a1c16;font-size:13px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:10px;margin:24px 0}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.stat b{display:block;font-size:24px;line-height:1.2;font-variant-numeric:tabular-nums}
+.stat span{font-size:12px;color:var(--mute)}
+.stat.bad b{color:#8b1f1f}.stat.warn b{color:#8a5a00}.stat.ok b{color:#14532d}
+.stat.muted b{color:var(--mute);font-size:17px}
+@media (prefers-color-scheme:dark){
+  .stat.bad b{color:#e0938f}.stat.warn b{color:#d4b06a}.stat.ok b{color:#8fc9a8}.stat.muted b{color:var(--mute)}
+}
+.note{margin:10px 0;padding:10px 12px;border-left:3px solid #b9b9b4;background:#f4f4f1;color:#4a4a46;font-size:13px}
+@media (prefers-color-scheme:dark){.note{background:#232629;border-left-color:#55584f;color:#b6b6b1}}
+@media (prefers-color-scheme:dark){.alert{background:#3a2224;border-left-color:#c4524c;color:#e8b0ac}}
+.tbl-box{overflow-x:auto}
+table{width:100%;min-width:520px;border-collapse:collapse;font-size:13.5px;background:var(--card)}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:600;font-size:12px;color:var(--mute);text-transform:uppercase;letter-spacing:.04em;
+  position:sticky;top:0;background:var(--card);z-index:2;box-shadow:0 1px 0 var(--line)}
+@media (min-width:900px){.tbl-box{overflow:visible}}
+tr:last-child td{border-bottom:0}
+tr[hidden]{display:none}
+code{font:12.5px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;
+  background:var(--code-bg);padding:1px 5px;border-radius:4px}
+.pins{display:grid;grid-template-columns:repeat(auto-fill,minmax(126px,1fr));gap:8px}
+.pin{border:1px solid var(--pfg,var(--line));border-radius:8px;padding:8px 10px;
+  background:var(--pbg,var(--card));font-size:12px;position:relative;
+  border-style:solid;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.pin.dashed{border-style:dashed}
+/* 角色配色成对给浅色/深色两套，媒体查询切到深色时变量整体覆盖。
+   红绿只用来区分「这只脚在电路里干什么」，不表示对错。 */
+.pin-role-gpio{--pfg:#12457a;--pbg:#e7f0f9}
+.pin-role-power{--pfg:#8b1f1f;--pbg:#fdeaea}
+.pin-role-ground{--pfg:#2b2b2b;--pbg:#eeeeee}
+.pin-role-reserved{--pfg:#8a5a00;--pbg:#fff4dc}
+.pin-role-spare{--pfg:#14532d;--pbg:#e9f7ee}
+.pin-role-unknown{--pfg:#6b6b6b;--pbg:#f6f6f6}
+@media (prefers-color-scheme:dark){
+  .pin-role-gpio{--pfg:#7fb0e0;--pbg:#1b2a3c}
+  .pin-role-power{--pfg:#e0938f;--pbg:#3a2224}
+  .pin-role-ground{--pfg:#a8a8a4;--pbg:#24272b}
+  .pin-role-reserved{--pfg:#d4b06a;--pbg:#332b1c}
+  .pin-role-spare{--pfg:#8fc9a8;--pbg:#1e3328}
+  .pin-role-unknown{--pfg:#8a8a86;--pbg:#232629}
+}
+.pin .n{font:600 11px/1 ui-monospace,monospace;color:var(--mute)}
+.pin .pn{font:600 13px/1.35 ui-monospace,monospace;margin-top:3px;word-break:break-all}
+.pin .net{color:var(--mute);margin-top:3px;word-break:break-all}
+.pin .net.empty{font-style:italic}
+.legend{display:flex;flex-wrap:wrap;gap:14px;margin:10px 0 18px;font-size:12px;color:var(--mute)}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;
+  vertical-align:-1px;background:var(--pfg,var(--line));border:1px solid rgba(0,0,0,.15);
+  -webkit-print-color-adjust:exact;print-color-adjust:exact}
+.tag{display:inline-block;font-size:11px;padding:1px 6px;border-radius:999px;
+  border:1px solid currentColor;margin-left:6px;vertical-align:1px}
+.sev-error{color:#8b1f1f;font-weight:600}.sev-warn{color:#8a5a00;font-weight:600}.sev-info{color:#12457a}
+@media (prefers-color-scheme:dark){
+  .sev-error{color:#e0938f}.sev-warn{color:#d4b06a}.sev-info{color:#7fb0e0}
+}
+details{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin:8px 0}
+summary{cursor:pointer;font-weight:600;font-size:13.5px}
+.empty-note{color:var(--mute);font-size:13px}
+footer{margin-top:48px;padding-top:14px;border-top:1px solid var(--line);overflow-wrap:anywhere;
+  color:var(--mute);font-size:12px}
+@media print{
+  body{background:#fff;color:#000}
+  .wrap{max-width:none;padding:0 8px}
+  .filter{display:none}
+  th{position:static;box-shadow:none}
+  .tbl-box{overflow:visible}
+  .pin,.stat,details,tr{break-inside:avoid}
+  h2{break-after:avoid}
+}
+</style></head><body><div class=wrap><h1>引脚契约 · case1-esp32s3-clean</h1><p class="sub">工程 case1-esp32s3-clean · 图页 整张原理图 · 生成于 2026-12-11T10:01:34+00:00</p><div class="filter"><input id="pc-filter" type="search" autocomplete="off" placeholder="筛选：脚名 / 网络 / 宏，如 LED、GND、PA5"></div><p class="empty-note" id="pc-nohit" hidden>没有匹配的条目。</p><div class="stats"><div class="stat"><b>1</b><span>主控</span></div><div class="stat"><b>4</b><span>可分配脚</span></div><div class="stat"><b>10</b><span>已接信号</span></div><div class="stat"><b>14</b><span>空闲脚</span></div><div class="stat"><b>0</b><span>未解析</span></div></div><div class="legend"><span><i class="pin-role-ground"></i><span style="color:var(--mute)">地</span></span><span><i class="pin-role-power"></i><span style="color:var(--mute)">电源</span></span><span><i class="pin-role-reserved"></i><span style="color:var(--mute)">保留功能脚</span></span><span><i class="pin-role-gpio"></i><span style="color:var(--mute)">通用 IO</span></span><span><i class="pin-role-spare"></i><span style="color:var(--mute)">空闲</span></span></div><h2>U1 · ESP32-S3-WROOM-1-N8R8 <span class="sub">RF_Module:ESP32-S3-WROOM-1</span></h2><div class="pins"><div class="pin pin-role-ground" data-k="1 gnd gnd"><div class="n">#1</div><div class="pn">GND</div><div class="net">GND</div></div><div class="pin pin-role-power" data-k="2 3v3 +3v3"><div class="n">#2</div><div class="pn">3V3</div><div class="net">+3V3</div></div><div class="pin pin-role-reserved" data-k="3 en en"><div class="n">#3</div><div class="pn">EN</div><div class="net">EN</div></div><div class="pin pin-role-gpio" data-k="4 io4 led_ctrl"><div class="n">#4</div><div class="pn">IO4<span class="tag">可分配</span></div><div class="net">LED_CTRL</div></div><div class="pin pin-role-gpio" data-k="5 io5 button"><div class="n">#5</div><div class="pn">IO5<span class="tag">可分配</span></div><div class="net">BUTTON</div></div><div class="pin pin-role-spare dashed" data-k="6 io6 "><div class="n">#6</div><div class="pn">IO6<span class="tag">空闲</span></div><div class="net empty">悬空</div></div><div class="pin pin-role-spare dashed" data-k="7 io7 "><div class="n">#7</div><div class="pn">IO7<span class="tag">空闲</span></div><div class="net empty">悬空</div></div><div class="pin pin-role-gpio" data-k="8 io8 i2c_sda"><div class="n">#8</div><div class="pn">IO8<span class="tag">可分配</span></div><div class="net">I2C_SDA</div></div><div class="pin pin-role-gpio" data-k="9 io9 i2c_scl"><div class="n">#9</div><div class="pn">IO9<span class="tag">可分配</span></div><div class="net">I2C_SCL</div></div><div class="pin pin-role-spare dashed" data-k="10 io10 "><div class="n">#10</div><div class="pn">IO10<span class="tag">空闲</span></div><div class="net empty">悬空</div></div><div class="pin pin-role-spare dashed" data-k="11 io11 "><div class="n">#11</div><div class="pn">IO11<span class="tag">空闲</span></div><div class="net empty">悬空</div></div><div class="pin pin-role-spare dashed" data-k="12 io12 "><div class="n">#12</div><div class="pn">IO12<span class="tag">空闲</span></div><div class="net empty">悬空</div></div><div class="pin pin-role-spare dashed" data-k="13 io13 "><div class="n">#13</div><div class="pn">IO13<span class="tag">空闲</span></div><div class="net empty">悬空</div></div><div class="pin pin-role-spare dashed" data-k="14 io14 "><div class="n">#14</div><div class="pn">IO14<span class="tag">空闲</span></div><div class="net empty">悬空</div></div><div class="pin pin-role-spare dashed" data-k="15 io15 "><div class="n">#15</div><div class="pn">IO15<span class="tag">空闲</span></div><div class="net empty">悬空</div></div><div class="pin pin-role-spare dashed" data-k="16 io16 "><div class="n">#16</div><div class="pn">IO16<span class="tag">空闲</span></div><div class="net empty">悬空</div></div><div class="pin pin-role-spare dashed" data-k="17 io17 "><div class="n">#17</div><div class="pn">IO17<span class="tag">空闲</span></div><div class="net empty">悬空</div></div><div class="pin pin-role-spare dashed" data-k="18 io18 "><div class="n">#18</div><div class="pn">IO18<span class="tag">空闲</span></div><div class="net empty">悬空</div></div><div class="pin pin-role-reserved" data-k="19 io19 usb_d-"><div class="n">#19</div><div class="pn">IO19</div><div class="net">USB_D-</div></div><div class="pin pin-role-reserved" data-k="20 io20 usb_d+"><div class="n">#20</div><div class="pn">IO20</div><div class="net">USB_D+</div></div><div class="pin pin-role-gpio" data-k="21 io0 boot"><div class="n">#21</div><div class="pn">IO0</div><div class="net">BOOT</div></div><div class="pin pin-role-spare dashed" data-k="22 io2 "><div class="n">#22</div><div class="pn">IO2<span class="tag">空闲</span></div><div class="net empty">悬空</div></div><div class="pin pin-role-spare dashed" data-k="23 io3 "><div class="n">#23</div><div class="pn">IO3</div><div class="net empty">悬空</div></div><div class="pin pin-role-spare dashed" data-k="24 io45 "><div class="n">#24</div><div class="pn">IO45</div><div class="net empty">悬空</div></div><div class="pin pin-role-spare dashed" data-k="25 io46 "><div class="n">#25</div><div class="pn">IO46</div><div class="net empty">悬空</div></div><div class="pin pin-role-spare dashed" data-k="26 io47 "><div class="n">#26</div><div class="pn">IO47<span class="tag">空闲</span></div><div class="net empty">悬空</div></div><div class="pin pin-role-spare dashed" data-k="27 io48 "><div class="n">#27</div><div class="pn">IO48<span class="tag">空闲</span></div><div class="net empty">悬空</div></div><div class="pin pin-role-reserved" data-k="28 txd0 uart0_tx"><div class="n">#28</div><div class="pn">TXD0</div><div class="net">UART0_TX</div></div><div class="pin pin-role-reserved" data-k="29 rxd0 uart0_rx"><div class="n">#29</div><div class="pn">RXD0</div><div class="net">UART0_RX</div></div><div class="pin pin-role-ground" data-k="30 gnd gnd"><div class="n">#30</div><div class="pn">GND</div><div class="net">GND</div></div><div class="pin pin-role-ground" data-k="31 ep gnd"><div class="n">#31</div><div class="pn">EP</div><div class="net">GND</div></div></div><h2>信号</h2><div class="tbl-box"><table><thead><tr><th>网络</th><th>方向</th><th>主控脚</th></tr></thead><tbody><tr data-k="boot unknown u1.21"><td><code>BOOT</code></td><td>unknown</td><td><code>U1.21</code></td></tr><tr data-k="button input u1.5"><td><code>BUTTON</code></td><td>input</td><td><code>U1.5</code></td></tr><tr data-k="en unknown u1.3"><td><code>EN</code></td><td>unknown</td><td><code>U1.3</code></td></tr><tr data-k="i2c_scl bidir u1.9"><td><code>I2C_SCL</code></td><td>bidir</td><td><code>U1.9</code></td></tr><tr data-k="i2c_sda bidir u1.8"><td><code>I2C_SDA</code></td><td>bidir</td><td><code>U1.8</code></td></tr><tr data-k="led_ctrl output u1.4"><td><code>LED_CTRL</code></td><td>output</td><td><code>U1.4</code></td></tr><tr data-k="uart0_rx bidir u1.29"><td><code>UART0_RX</code></td><td>bidir</td><td><code>U1.29</code></td></tr><tr data-k="uart0_tx bidir u1.28"><td><code>UART0_TX</code></td><td>bidir</td><td><code>U1.28</code></td></tr><tr data-k="usb_d+ unknown u1.20"><td><code>USB_D+</code></td><td>unknown</td><td><code>U1.20</code></td></tr><tr data-k="usb_d- unknown u1.19"><td><code>USB_D-</code></td><td>unknown</td><td><code>U1.19</code></td></tr></tbody></table></div><h2>待处理</h2><div class="tbl-box"><table><thead><tr><th>级别</th><th>代码</th><th>说明</th></tr></thead><tbody><tr data-k="warn reserved_pin_used io0 是保留脚却被当普通信号用：esp32-s3 strap 脚，上电电平参与启动模式选择"><td>warn</td><td><code>RESERVED_PIN_USED</code></td><td>IO0 是保留脚却被当普通信号用：ESP32-S3 strap 脚，上电电平参与启动模式选择</td></tr></tbody></table></div><script>(function(){var f=document.getElementById('pc-filter');if(!f)return;f.addEventListener('input',function(){var q=f.value.trim().toLowerCase(),hits=0;document.querySelectorAll('[data-k]').forEach(function(el){var on=!q||el.getAttribute('data-k').indexOf(q)>=0;el.hidden=!on;if(on)hits++;});var n=document.getElementById('pc-nohit');if(n)n.hidden=!(q&&hits===0);});})()</script><footer>pincontract 0.7.0 · 规则表 sha256 ffb66805bf7983e086eba2ae9f0c7bce1e59c0914b797ec1f59befec81be1972 · 本页自包含，无外部依赖</footer></div></body></html>

@@ -37,6 +37,8 @@ from . import baseline as baseline_mod
 from . import impact as impact_mod
 from . import selfcheck as selfcheck_mod
 from . import report_html as html_mod
+from . import history as history_mod
+from . import errors as errors_mod
 from .model import IngestError
 
 # 规则表默认位置：优先仓库里的 fixtures（开发时改了立刻生效），
@@ -929,7 +931,38 @@ def _apply_baseline(
         if len(filtered.stale) > 10:
             print(f"  ……还有 {len(filtered.stale) - 10} 条", file=sys.stderr)
     return filtered.kept, info
+def cmd_errors(args: argparse.Namespace) -> int:
+    """错误码百科：全部诊断码，或单个码的详解。"""
+    if args.code:
+        item = errors_mod.find(args.code)
+        if item is None:
+            print("没有这个错误码：" + args.code, file=sys.stderr)
+            return 1
+        if args.json:
+            print(json.dumps(item, ensure_ascii=False, indent=2))
+        else:
+            print(errors_mod.render_one(item))
+        return 0
+    if args.json:
+        print(json.dumps(errors_mod.all_codes(), ensure_ascii=False, indent=2))
+    else:
+        print(errors_mod.render_markdown())
+    return 0
 
+def cmd_history(args: argparse.Namespace) -> int:
+    """列出 capture 归档过的快照历史（与 diff 互补）。"""
+    directory = args.dir or ".pincontract"
+    entries = history_mod.load(directory)
+    md = history_mod.render_markdown(entries, directory)
+    if args.json:
+        if not _dump_json({"schemaVersion": 1, "entries": entries}, args.json):
+            return 1
+    elif args.markdown:
+        if not _write_text(args.markdown, md):
+            return 1
+    else:
+        print(md)
+    return 0
 
 def cmd_selfcheck(args: argparse.Namespace) -> int:
     """验收自检：真跑全套案例，逐条断言，出 Markdown 报告。"""
@@ -1055,6 +1088,16 @@ def build_parser() -> argparse.ArgumentParser:
     im.add_argument("--html", help="自包含 HTML 影响看板输出路径")
     im.set_defaults(func=cmd_impact)
 
+    hi = sub.add_parser("history", help="查看 capture 归档的快照历史（哈希+摘要，与 diff 互补）")
+    hi.add_argument("--dir", help="历史目录（默认 .pincontract）")
+    hi.add_argument("--json", help="历史记录 JSON 输出路径")
+    hi.add_argument("--markdown", help="历史表格 Markdown 输出路径")
+    hi.set_defaults(func=cmd_history)
+
+    er = sub.add_parser("errors", help="错误码百科：列出全部诊断码及含义")
+    er.add_argument("--code", help="只看某个错误码的详解（如 PIN_NUMBER_MISMATCH）")
+    er.add_argument("--json", help="输出 JSON")
+    er.set_defaults(func=cmd_errors)
     sc = sub.add_parser("selfcheck", help="验收自检：真跑所有案例，逐条断言并出 Markdown 报告")
     sc.add_argument("-o", "--out", help="报告输出路径（Markdown）；省略则打到 stdout")
     sc.add_argument("--with-tests", action="store_true",

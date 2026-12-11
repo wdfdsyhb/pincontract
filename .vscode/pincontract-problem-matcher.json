@@ -1,0 +1,50 @@
+[
+  {
+    "name": "pincontract-error",
+    "owner": "pincontract",
+    "severity": "error",
+    "fileLocation": [
+      "autoDetect",
+      "${workspaceFolder}"
+    ],
+    "pattern": {
+      "regexp": "^\\s+\\[ERROR\\]\\s+(\\S+)\\s+(\\S+):(\\d+)\\s+(.*)$",
+      "file": 2,
+      "line": 3,
+      "code": 1,
+      "message": 4
+    }
+  },
+  {
+    "name": "pincontract-warn",
+    "owner": "pincontract",
+    "severity": "warning",
+    "fileLocation": [
+      "autoDetect",
+      "${workspaceFolder}"
+    ],
+    "pattern": {
+      "regexp": "^\\s+\\[WARN\\s\\]\\s+(\\S+)\\s+(\\S+):(\\d+)\\s+(.*)$",
+      "file": 2,
+      "line": 3,
+      "code": 1,
+      "message": 4
+    }
+  },
+  {
+    "name": "pincontract-info",
+    "owner": "pincontract",
+    "severity": "info",
+    "fileLocation": [
+      "autoDetect",
+      "${workspaceFolder}"
+    ],
+    "pattern": {
+      "regexp": "^\\s+\\[INFO\\s\\]\\s+(\\S+)\\s+(\\S+):(\\d+)\\s+(.*)$",
+      "file": 2,
+      "line": 3,
+      "code": 1,
+      "message": 4
+    }
+  }
+]

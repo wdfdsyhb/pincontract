@@ -1,0 +1,114 @@
+"""Snapshot history: each capture records a hash + summary; pincontract history shows evolution.
+
+Unlike diff (content difference between two snapshots), history records which snapshots were
+captured and in what order. Same snapshot captured twice is recorded once (dedup by sha256).
+Archiving failure only warns; it never destroys an already-written snapshot.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+DEFAULT_DIR = ".pincontract"
+LOG_NAME = "history.jsonl"
+
+
+def _body(doc: Any) -> dict[str, Any]:
+    if isinstance(doc, dict) and isinstance(doc.get("result"), dict):
+        return doc["result"]
+    return doc if isinstance(doc, dict) else {}
+
+
+def log_path(directory: "os.PathLike[str] | str" = DEFAULT_DIR) -> Path:
+    return Path(directory) / LOG_NAME
+
+
+def file_sha256(path: "os.PathLike[str] | str") -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def make_entry(snapshot_path: "os.PathLike[str] | str", doc: Any) -> dict[str, Any]:
+    body = _body(doc)
+    snap = Path(snapshot_path)
+    return {
+        "ts": datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds"),
+        "sha256": file_sha256(snap),
+        "snapshot": str(snap),
+        "project": body.get("project") or "-",
+        "page": body.get("page") or "-",
+        "components": len(body.get("components") or []),
+        "nets": len(body.get("nets") or []),
+        "netlistAvailable": body.get("netlistAvailable"),
+        "pcb": bool(body.get("pcb")),
+    }
+
+
+def archive(
+    snapshot_path: "os.PathLike[str] | str",
+    doc: Any,
+    directory: "os.PathLike[str] | str" = DEFAULT_DIR,
+) -> bool:
+    """Archive one entry. True=newly written, False=duplicate sha."""
+    entry = make_entry(snapshot_path, doc)
+    dest = log_path(directory)
+    seen: set[str] = set()
+    if dest.exists():
+        for line in dest.read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            try:
+                seen.add(json.loads(line).get("sha256", ""))
+            except (ValueError, AttributeError):
+                pass
+    if entry["sha256"] in seen:
+        return False
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with dest.open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    return True
+
+
+def load(directory: "os.PathLike[str] | str" = DEFAULT_DIR) -> list[dict[str, Any]]:
+    dest = log_path(directory)
+    if not dest.exists():
+        return []
+    out: list[dict[str, Any]] = []
+    for line in dest.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        try:
+            item = json.loads(line)
+            if isinstance(item, dict):
+                out.append(item)
+        except ValueError:
+            continue
+    return out
+
+
+def render_markdown(entries: list[dict[str, Any]], directory: "os.PathLike[str] | str" = DEFAULT_DIR) -> str:
+    tick = chr(96)
+    lines = ["# Snapshot history", ""]
+    if not entries:
+        lines += ["No snapshots recorded yet. Run:", "",
+                  tick + "python capture.py --project YOUR_PROJECT --out snapshot.json" + tick, ""]
+        return "\n".join(lines)
+    lines += ["%d entries, log: %s (time order, dedup by sha256)." % (len(entries), log_path(directory)), ""]
+    lines += ["| # | time | sha256(8) | project | page | parts | nets | netlist | snapshot |",
+              "|---|---|---|---|---|---|---|---|---|"]
+    for i, e in enumerate(entries, 1):
+        net = "yes" if e.get("netlistAvailable") else ("no" if e.get("netlistAvailable") is False else "?")
+        lines.append("| %d | %s | %s | %s | %s | %s | %s | %s | %s |" % (
+            i, e.get("ts", "-"), str(e.get("sha256", ""))[:8], e.get("project", "-"),
+            e.get("page", "-"), e.get("components", "-"), e.get("nets", "-"), net,
+            e.get("snapshot", "-")))
+    lines += ["", "Same snapshot captured twice is recorded once; to compare two snapshots use "
+              + tick + "pincontract diff old.json new.json" + tick + ".", ""]
+    return "\n".join(lines)
