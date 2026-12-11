@@ -1,4 +1,4 @@
-# 当前状态（2026-12-10 更新，含 P0/P1 全部功能 + 展示与 CI 三件套，v0.6.2）
+# 当前状态（2026-12-11 更新，含 P0/P1 全部功能 + 展示与 CI 三件套 + selfcheck 一键验收，v0.7.0）
 
 ## P0 功能：基线 / 改版影响 / HTML 看板（v0.4.0）
 
@@ -127,7 +127,7 @@ watchdog，要么自己写一堆平台分支；全项目承诺零依赖（评委
   `error: b/app_pins.h: No such file or directory`，a/ b/ 前缀就是 -p1）；
   case5 用内置规则表已经 100% 覆盖、不会生成草案，`auto-pa`/`auto-pb` 得换一张薄表才出。
 
-## Action 两个低危尾巴（v0.6.2 修）
+## Action 两个低危尾巴（历史 v0.6.2 修）
 
 v0.6.1 的白名单没堵死注入面：`${{ inputs.x }}` 是 GitHub 在 bash 解析之前做的
 **文本替换**，`REF="${{ inputs.install-ref }}"` 里塞 `$(touch x)v0.6.1` 会先执行
@@ -141,7 +141,7 @@ PASS。
 
 回归：行为用例 BP_* 全部改成 env 注入（与 action.yml 同一条路径），新增
 `test_log_line_shows_real_args` 锁日志；静态断言禁掉内联赋值与内联 if 回潮。
-测试 324 → 325。
+测试 324 → 325（当时的历史数，当前见文首口径）。
 ## Action 加固与页脚（v0.6.1 修）
 
 评审三条：Action 空格路径会断、install-ref 有注入面（低）、页脚 64 位 sha 在
@@ -602,7 +602,7 @@ pcbcheck 直接 import 并复用 is_mcu，主控清单与契约、--list-control
   新增 ruff lint job；矩阵扩到 ubuntu/windows × 3.10–3.13；覆盖率门禁 85%（当前 88.75%）。
 
 新增回归用例在 `tests/test_robustness.py`（33 条）与 `tests/test_ingest_edges.py`（29 条），
-每条对应评审里的一项。文档口径（版本 0.6.2 / 当前测试数 325 / 覆盖率 87% / 成片 16 幕 3 分 27 秒）已统一；上文各历史段落保留当时实测数。
+每条对应评审里的一项。文档口径（版本 0.7.0 / 当前测试数 349 / 覆盖率 86% / 成片 16 幕 3 分 27 秒）已统一；上文各历史段落保留当时实测数。
 
 ## 视频已重录并上线（当时 main = 2373b39，CI 两条 success）
 

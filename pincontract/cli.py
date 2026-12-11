@@ -35,6 +35,7 @@ from .pcbcheck import compare_pcb
 from .schdiff import diff_snapshots
 from . import baseline as baseline_mod
 from . import impact as impact_mod
+from . import selfcheck as selfcheck_mod
 from . import report_html as html_mod
 from .model import IngestError
 
@@ -930,6 +931,16 @@ def _apply_baseline(
     return filtered.kept, info
 
 
+def cmd_selfcheck(args: argparse.Namespace) -> int:
+    """验收自检：真跑全套案例，逐条断言，出 Markdown 报告。"""
+    out = args.out
+    if out and Path(out).is_dir():
+        print(f"报告路径是目录不是文件：{out}", file=sys.stderr)
+        return 1
+    return selfcheck_mod.run_selfcheck(
+        out, with_tests=bool(getattr(args, "with_tests", False))
+    )
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="pincontract",
@@ -1044,6 +1055,11 @@ def build_parser() -> argparse.ArgumentParser:
     im.add_argument("--html", help="自包含 HTML 影响看板输出路径")
     im.set_defaults(func=cmd_impact)
 
+    sc = sub.add_parser("selfcheck", help="验收自检：真跑所有案例，逐条断言并出 Markdown 报告")
+    sc.add_argument("-o", "--out", help="报告输出路径（Markdown）；省略则打到 stdout")
+    sc.add_argument("--with-tests", action="store_true",
+                   help="把单元测试套件的通过情况也算一项验收")
+    sc.set_defaults(func=cmd_selfcheck)
     e.set_defaults(func=cmd_explain)
     return p
 
