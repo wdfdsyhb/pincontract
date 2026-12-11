@@ -6,7 +6,7 @@
 
 [![CI](https://github.com/wdfdsyhb/pincontract/actions/workflows/pin-contract.yml/badge.svg)](https://github.com/wdfdsyhb/pincontract/actions/workflows/pin-contract.yml)
 [![Python](https://img.shields.io/badge/python-3.10--3.13-blue)](https://www.python.org/)
-[![Version](https://img.shields.io/badge/version-v0.10.0-green)](https://github.com/wdfdsyhb/pincontract/releases)
+[![Version](https://img.shields.io/badge/version-v0.10.1-green)](https://github.com/wdfdsyhb/pincontract/releases)
 [![License](https://img.shields.io/badge/license-MIT-lightgrey)](LICENSE)
 
 17 秒看懂它干什么：改版把 LED 从一个脚挪到另一个脚，固件里旧编号被当场拦下，`fix` 一条命令改对——
@@ -319,11 +319,11 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      - uses: wdfdsyhb/pincontract@v0.10.0
+      - uses: wdfdsyhb/pincontract@v0.10.1
         with:
           snapshot: docs/snapshot.json   # capture.py 产物（或同构 fixture）
           firmware: firmware/            # 固件源码目录
-          install-ref: v0.10.0            # 生产建议钉 tag（只认 vX.Y.Z 或 40 位 commit；经 env 进入 bash，$(...) 不会先执行）
+          install-ref: v0.10.1            # 生产建议钉 tag（只认 vX.Y.Z 或 40 位 commit；经 env 进入 bash，$(...) 不会先执行）
 ```
 
 有 error 就红，报告全文在 log 里。可选开关：`rules`（自定义规则表）、`prefix`（宏前缀）、`baseline`（历史冲突基线，老工程接入不一夜全红）。
@@ -336,7 +336,7 @@ jobs:
 # 你的仓库 .pre-commit-config.yaml
 repos:
   - repo: https://github.com/wdfdsyhb/pincontract
-    rev: v0.10.0
+    rev: v0.10.1
     hooks:
       - id: pincontract-check
         args: ["docs/snapshot.json", "--firmware", "firmware/app"]
@@ -389,7 +389,7 @@ DeepSeek `deepseek-flash`、通义 `qwen-plus`、豆包 `doubao-seed-2-1-pro-260
 | 18 | 不敢让工具直接改文件时也有办法 | `fix ... --patch fix.patch` 出标准 unified diff，`git apply` 生效；`--backup-dir` 先备份，写完重读对账 | ✅ 补丁含 `-4`/`+7` 两行，源码在打补丁前未被改动 |
 | 19 | 规则表本身能被检查，缺口能补 | `rules` 查正则/重复 id/字段/覆盖率；`rules --snapshot X --init -o draft.json` 出草案 | ✅ case1 / case5 用内置表均 100% 覆盖、提示无需补规则；换一张只剩 IO 规则的薄表 + case5 才生成 `auto-pa`/`auto-pb` 两条（实测） |
 | 20 | 同一份契约能导到别的生态 | `gen ... --zephyr board.overlay --arduino pins_arduino.h` | ✅ ESP32 出 `<&gpio0 4 ...>`，STM32 出 `<&gpioa 5 ...>`，解析不出只写注释 |
-| 21 | 别的仓库能把「引脚对不上」接进 CI | `uses: wdfdsyhb/pincontract@v0.10.0` + `snapshot`/`firmware` 两个入参 | ✅ composite action（`action.yml`），本仓库 CI 用同一退出码约定 |
+| 21 | 别的仓库能把「引脚对不上」接进 CI | `uses: wdfdsyhb/pincontract@v0.10.1` + `snapshot`/`firmware` 两个入参 | ✅ composite action（`action.yml`），本仓库 CI 用同一退出码约定 |
 | 22 | 结果页要能看、能搜、能打印 | `gen ... --html board.html`：深色跟随系统、`@media print`、页内筛选框、窄屏横滚 | ✅ `prefers-color-scheme:dark` + `pc-filter` + `.tbl-box`（回归测试锁死） |
 | 23 | action 壳有自动化测试，不是只在 README 里好看 | `tests/test_action_hook.py`：静态结构（bash 数组 / install-ref 白名单 / 可选参引号）+ 等价片段真跑（空格路径、注入 BLOCK、tag/commit PASS） | ✅ WSL 环境自动跳过，CI 的 ubuntu / Git Bash 真跑 |
 | 24 | 一张验收表能一键跑完、逐条断言、出报告，评委和 CI 用同一份 | `python -m pincontract selfcheck -o out/selfcheck.md`（加 `--with-tests` 连单元测试一起跑） | ✅ 13 条案例全用子进程真跑、不读预设结果，生成 Markdown 报告；退出码 0 全过 / 2 有断言失败，已接进 CI 门禁 |

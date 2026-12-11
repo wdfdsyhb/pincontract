@@ -41,21 +41,22 @@ class PinBudgetKpiTest(unittest.TestCase):
         s = doc["summary"]
         page = report_html.render_html(doc)
         cards = _stat_cards(page)
-        # case1 样本：assignablePins=4, sparePins=14 —— 已分配脚按 0 计，不出现负数。
-        self.assertEqual(_value_of(cards, "IO 使用率"), "0/4")
-        ratio = f"{s['sparePins'] / s['assignablePins']:.0%}"
+        # case1 样本：assignablePins=4, sparePins=14 —— 总可用 18，分母=4+14。
+        self.assertEqual(_value_of(cards, "IO 使用率"), "4/18")
+        ratio = f"{s['sparePins'] / (s['assignablePins'] + s['sparePins']):.0%}"
         self.assertEqual(_value_of(cards, "保留脚占比"), ratio)
         self.assertEqual(_value_of(cards, "未解析（unresolved）"), str(s["unresolved"]))
 
-    def test_allocated_equals_assignable_minus_spare(self):
+    def test_io_usage_denominator_is_assignable_plus_spare(self):
         doc = _doc()
         doc["summary"]["assignablePins"] = 20
         doc["summary"]["sparePins"] = 6
         doc["summary"]["unresolved"] = 3
         page = report_html.render_html(doc)
         cards = _stat_cards(page)
-        self.assertEqual(_value_of(cards, "IO 使用率"), "14/20")
-        self.assertEqual(_value_of(cards, "保留脚占比"), "30%")
+        # assignable=20 spare=6 -> 总可用 26；使用率 20/26，保留占比 6/26。
+        self.assertEqual(_value_of(cards, "IO 使用率"), "20/26")
+        self.assertEqual(_value_of(cards, "保留脚占比"), "23%")
         self.assertEqual(_value_of(cards, "未解析（unresolved）"), "3")
 
     def test_zero_denominator_shows_na_without_crash(self):
@@ -65,7 +66,7 @@ class PinBudgetKpiTest(unittest.TestCase):
         doc["summary"]["unresolved"] = 0
         page = report_html.render_html(doc)
         cards = _stat_cards(page)
-        self.assertEqual(_value_of(cards, "IO 使用率"), "0/0")
+        self.assertEqual(_value_of(cards, "IO 使用率"), "0/0")  # 分母=0+0，不崩
         self.assertEqual(_value_of(cards, "保留脚占比"), "n/a")
         self.assertEqual(_value_of(cards, "未解析（unresolved）"), "0")
 

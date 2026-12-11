@@ -1,62 +1,76 @@
 # pincontract 错误码百科
 
-check/gen 输出的每个方括号代码都在这里。级别 error 会让退出码变成 2，
-warn 和 info 不阻断；1 只留给输入或环境问题（比如固件路径写错）。
+check/gen/摄取阶段输出的每个方括号代码都在这里。级别 error 是诊断严重度：
+契约与固件阶段的 error 让退出码变成 2；快照摄取的 error 属输入/环境问题，退出码为 1。
+warn 和 info 不阻断。
 
 一条命令查全部：`python -m pincontract errors`；查单个：`python -m pincontract errors --code PIN_NUMBER_MISMATCH`。
+
+## 快照摄取
+
+| 代码 | 级别 | 含义 | 怎么处理 |
+|---|---|---|---|
+| <a id="snapshot_unreadable"></a>[SNAPSHOT_UNREADABLE](#snapshot_unreadable) | error | 读不到快照文件（路径错或权限问题） | 检查 --snapshot 路径与文件权限 |
+| <a id="snapshot_not_json"></a>[SNAPSHOT_NOT_JSON](#snapshot_not_json) | error | 快照文件不是合法 JSON | 用 easyeda sch read 重新生成，别手写一半 |
+| <a id="snapshot_shape"></a>[SNAPSHOT_SHAPE](#snapshot_shape) | error | 快照顶层不是对象 | 确认导出的是 sch read 的完整 JSON |
+| <a id="netlist_flag_invalid"></a>[NETLIST_FLAG_INVALID](#netlist_flag_invalid) | error | netlistAvailable 不是布尔也不是 true/false 字符串 | 用 easyeda 1.24.0 的 sch read 重取 |
+| <a id="netlist_muted"></a>[NETLIST_MUTED](#netlist_muted) | error | 网表不可用（netlistAvailable=false），所有脚 net 都是 null | 先看 netlistError 原因，修 EDA 连接后重取快照 |
+| <a id="netlist_flag_missing"></a>[NETLIST_FLAG_MISSING](#netlist_flag_missing) | error | 快照缺 netlistAvailable 字段，无法证明网表可信 | 用 easyeda 1.24.0 的 sch read 重取 |
+| <a id="duplicate_designator"></a>[DUPLICATE_DESIGNATOR](#duplicate_designator) | error | 同一位号出现在多个 primitiveId 上，身份不明 | 到 EDA 里改掉重复位号再重新抓 |
+| <a id="no_components"></a>[NO_COMPONENTS](#no_components) | error | 快照里没有任何器件，通常是空页或页没加载 | 确认原理图页已加载且非空 |
 
 ## 固件扫描
 
 | 代码 | 级别 | 含义 | 怎么处理 |
 |---|---|---|---|
-| [FIRMWARE_PATH_MISSING](#firmware_path_missing) | error | 固件路径不存在，后续校验未执行 | 检查 --firmware 指的路径 |
-| [FIRMWARE_NO_SOURCE](#firmware_no_source) | error | 目录里没有 .h/.hpp/.c/.cpp 源码 | 指到真正的固件源码目录 |
-| [FIRMWARE_UNREADABLE](#firmware_unreadable) | error | 文件读不到（权限或路径问题） | 检查文件权限 |
-| [FIRMWARE_EMPTY](#firmware_empty) | error | 文件是空的 | 空文件先删掉或填内容 |
-| [FIRMWARE_BINARY](#firmware_binary) | error | 文件含 NUL 字节，看起来是二进制 | 别把编译产物当源码传 |
-| [FIRMWARE_ENCODING](#firmware_encoding) | error | 文件编码无法解码为文本 | 转成 UTF-8 再跑 |
+| <a id="firmware_path_missing"></a>[FIRMWARE_PATH_MISSING](#firmware_path_missing) | error | 固件路径不存在，后续校验未执行 | 检查 --firmware 指的路径 |
+| <a id="firmware_no_source"></a>[FIRMWARE_NO_SOURCE](#firmware_no_source) | error | 目录里没有 .h/.hpp/.c/.cpp 源码 | 指到真正的固件源码目录 |
+| <a id="firmware_unreadable"></a>[FIRMWARE_UNREADABLE](#firmware_unreadable) | error | 文件读不到（权限或路径问题） | 检查文件权限 |
+| <a id="firmware_empty"></a>[FIRMWARE_EMPTY](#firmware_empty) | error | 文件是空的 | 空文件先删掉或填内容 |
+| <a id="firmware_binary"></a>[FIRMWARE_BINARY](#firmware_binary) | error | 文件含 NUL 字节，看起来是二进制 | 别把编译产物当源码传 |
+| <a id="firmware_encoding"></a>[FIRMWARE_ENCODING](#firmware_encoding) | error | 文件编码无法解码为文本 | 转成 UTF-8 再跑 |
 
 ## 契约生成
 
 | 代码 | 级别 | 含义 | 怎么处理 |
 |---|---|---|---|
-| [NO_CONTROLLER](#no_controller) | error | 快照里没识别出主控 MCU，无从生成契约 | 检查快照，或用 --controller 显式指定位号 |
-| [CONTROLLER_NOT_FOUND](#controller_not_found) | error | --controller 指定的位号不在快照里 | 核对位号拼写 |
-| [CONTROLLER_FORCED](#controller_forced) | info | 位号没被自动识别为主控，但被 --controller 强制纳入 | 确认这个位号确实是主控 |
-| [COMPONENT_WITHOUT_DESIGNATOR](#component_without_designator) | warn | 器件没有位号，已从契约中排除 | 到 EDA 里补位号 |
-| [DUPLICATE_COMPONENT_MERGED](#duplicate_component_merged) | warn | 同一 primitiveId 的分段记录按脚号合并 | 确认脚号没冲突 |
-| [PIN_WITHOUT_NUMBER](#pin_without_number) | warn | 脚没有编号，已从契约中排除 | 到 EDA 里补脚号 |
-| [RESERVED_PIN_USED](#reserved_pin_used) | warn | 保留脚被当普通信号用 | 到 EDA 里改接到可分配脚 |
-| [MULTI_CONTROLLER_PIN_ON_NET](#multi_controller_pin_on_net) | error | 网络同时挂了多个不同主控的脚 | 拆线，或明确其中一个是输入或高阻 |
-| [SAME_CONTROLLER_LOOPBACK](#same_controller_loopback) | warn | 同一主控的两个脚短接在同一网络 | 确认是有意回环还是接错 |
-| [DUPLICATE_FIRMWARE_PIN](#duplicate_firmware_pin) | error | 同一个固件引脚号被两个网络占用 | 检查原理图上该脚的连线 |
-| [DANGLING_SIGNAL](#dangling_signal) | warn | 网络只接主控脚，没接任何外围器件 | 补外围或确认是预留 |
+| <a id="no_controller"></a>[NO_CONTROLLER](#no_controller) | error | 快照里没识别出主控 MCU，无从生成契约 | 检查快照，或用 --controller 显式指定位号 |
+| <a id="controller_not_found"></a>[CONTROLLER_NOT_FOUND](#controller_not_found) | error | --controller 指定的位号不在快照里 | 核对位号拼写 |
+| <a id="controller_forced"></a>[CONTROLLER_FORCED](#controller_forced) | info | 位号没被自动识别为主控，但被 --controller 强制纳入 | 确认这个位号确实是主控 |
+| <a id="component_without_designator"></a>[COMPONENT_WITHOUT_DESIGNATOR](#component_without_designator) | warn | 器件没有位号，已从契约中排除 | 到 EDA 里补位号 |
+| <a id="duplicate_component_merged"></a>[DUPLICATE_COMPONENT_MERGED](#duplicate_component_merged) | warn | 同一 primitiveId 的分段记录按脚号合并 | 确认脚号没冲突 |
+| <a id="pin_without_number"></a>[PIN_WITHOUT_NUMBER](#pin_without_number) | warn | 脚没有编号，已从契约中排除 | 到 EDA 里补脚号 |
+| <a id="reserved_pin_used"></a>[RESERVED_PIN_USED](#reserved_pin_used) | warn | 保留脚被当普通信号用 | 到 EDA 里改接到可分配脚 |
+| <a id="multi_controller_pin_on_net"></a>[MULTI_CONTROLLER_PIN_ON_NET](#multi_controller_pin_on_net) | error | 网络同时挂了多个不同主控的脚 | 拆线，或明确其中一个是输入或高阻 |
+| <a id="same_controller_loopback"></a>[SAME_CONTROLLER_LOOPBACK](#same_controller_loopback) | warn | 同一主控的两个脚短接在同一网络 | 确认是有意回环还是接错 |
+| <a id="duplicate_firmware_pin"></a>[DUPLICATE_FIRMWARE_PIN](#duplicate_firmware_pin) | error | 同一个固件引脚号被两个网络占用 | 检查原理图上该脚的连线 |
+| <a id="dangling_signal"></a>[DANGLING_SIGNAL](#dangling_signal) | warn | 网络只接主控脚，没接任何外围器件 | 补外围或确认是预留 |
 
 ## 固件校验
 
 | 代码 | 级别 | 含义 | 怎么处理 |
 |---|---|---|---|
-| [FIRMWARE_PIN_DUPLICATE](#firmware_pin_duplicate) | error | 固件引脚号被指向不同网络的多个宏占用 | 给其中一个宏换脚 |
-| [PIN_NUMBER_MISMATCH](#pin_number_mismatch) | error | 固件写的引脚号和原理图对不上 | 按 fix 建议的编号改，或 pincontract fix --apply |
-| [PIN_NOT_IN_SCHEMATIC](#pin_not_in_schematic) | warn | 原理图上没有这个固件引脚号 | 确认这个宏是不是多余的 |
-| [PIN_SPARE_STALE](#pin_spare_stale) | warn | 头文件把已接网络的脚当成空闲脚，头文件旧了 | 重新 gen 头文件 |
-| [FIRMWARE_PIN_ON_RESERVED](#firmware_pin_on_reserved) | error | 固件脚接在原理图的保留脚上 | 改接到可分配脚 |
-| [PIN_IS_MODULE_PAD](#pin_is_module_pad) | error | 把模块焊盘号当成 MCU IO 号写进固件 | 按 fix 建议写模块侧的脚名 |
-| [NET_SHARED_BY_CONTROLLERS](#net_shared_by_controllers) | error | 网络同时挂多个主控脚，固件不能各自当输出驱动 | 拆线或明确输入或高阻 |
-| [NET_NOT_IN_SCHEMATIC](#net_not_in_schematic) | error | 宏名指向的网络在原理图里不存在 | 核对网络名或补线 |
-| [MACRO_MISSING_FOR_NET](#macro_missing_for_net) | error | 原理图的网络在固件里没有对应宏 | 补宏或 gen 后复制定义 |
-| [SIGNAL_MISSING_IN_FIRMWARE](#signal_missing_in_firmware) | info | 原理图信号已接主控，固件里没对应宏 | 确认是否要补宏 |
+| <a id="firmware_pin_duplicate"></a>[FIRMWARE_PIN_DUPLICATE](#firmware_pin_duplicate) | error | 固件引脚号被指向不同网络的多个宏占用 | 给其中一个宏换脚 |
+| <a id="pin_number_mismatch"></a>[PIN_NUMBER_MISMATCH](#pin_number_mismatch) | error | 固件写的引脚号和原理图对不上 | 按 fix 建议的编号改，或 pincontract fix --apply |
+| <a id="pin_not_in_schematic"></a>[PIN_NOT_IN_SCHEMATIC](#pin_not_in_schematic) | warn | 原理图上没有这个固件引脚号 | 确认这个宏是不是多余的 |
+| <a id="pin_spare_stale"></a>[PIN_SPARE_STALE](#pin_spare_stale) | warn | 头文件把已接网络的脚当成空闲脚，头文件旧了 | 重新 gen 头文件 |
+| <a id="firmware_pin_on_reserved"></a>[FIRMWARE_PIN_ON_RESERVED](#firmware_pin_on_reserved) | error | 固件脚接在原理图的保留脚上 | 改接到可分配脚 |
+| <a id="pin_is_module_pad"></a>[PIN_IS_MODULE_PAD](#pin_is_module_pad) | error | 把模块焊盘号当成 MCU IO 号写进固件 | 按 fix 建议写模块侧的脚名 |
+| <a id="net_shared_by_controllers"></a>[NET_SHARED_BY_CONTROLLERS](#net_shared_by_controllers) | error | 网络同时挂多个主控脚，固件不能各自当输出驱动 | 拆线或明确输入或高阻 |
+| <a id="net_not_in_schematic"></a>[NET_NOT_IN_SCHEMATIC](#net_not_in_schematic) | error | 宏名指向的网络在原理图里不存在 | 核对网络名或补线 |
+| <a id="macro_missing_for_net"></a>[MACRO_MISSING_FOR_NET](#macro_missing_for_net) | error | 原理图的网络在固件里没有对应宏 | 补宏或 gen 后复制定义 |
+| <a id="signal_missing_in_firmware"></a>[SIGNAL_MISSING_IN_FIRMWARE](#signal_missing_in_firmware) | info | 原理图信号已接主控，固件里没对应宏 | 确认是否要补宏 |
 
 ## 图板对账
 
 | 代码 | 级别 | 含义 | 怎么处理 |
 |---|---|---|---|
-| [PCB_CAPTURE_FAILED](#pcb_capture_failed) | error | PCB 实测网络抓取失败，第三层对账没跑 | 检查 capture --with-pcb 与 EDA 连接 |
-| [PCB_NET_MISSING_IN_BOARD](#pcb_net_missing_in_board) | error | 原理图网络在 PCB 上不存在 | 改图后重新导入网表到板 |
-| [PCB_PIN_SWAPPED](#pcb_pin_swapped) | error | 同一网络在原理图和 PCB 上的脚位不一致 | 核对两端焊盘编号体系 |
-| [PCB_PAD_NUMBER_DIFFERS](#pcb_pad_number_differs) | info | 位号一致但焊盘号与原理图脚号不同 | 确认模块的编号映射 |
-| [PCB_NET_MEMBER_MISMATCH](#pcb_net_member_mismatch) | error | 网络的连接成员图板不一致 | 逐脚核对并同步两端 |
-| [PCB_NET_MISSING_IN_SCHEMATIC](#pcb_net_missing_in_schematic) | warn | PCB 上的网络在原理图里没有 | 检查板层孤立线或改板痕迹 |
+| <a id="pcb_capture_failed"></a>[PCB_CAPTURE_FAILED](#pcb_capture_failed) | error | PCB 实测网络抓取失败，第三层对账没跑 | 检查 capture --with-pcb 与 EDA 连接 |
+| <a id="pcb_net_missing_in_board"></a>[PCB_NET_MISSING_IN_BOARD](#pcb_net_missing_in_board) | error | 原理图网络在 PCB 上不存在 | 改图后重新导入网表到板 |
+| <a id="pcb_pin_swapped"></a>[PCB_PIN_SWAPPED](#pcb_pin_swapped) | error | 同一网络在原理图和 PCB 上的脚位不一致 | 核对两端焊盘编号体系 |
+| <a id="pcb_pad_number_differs"></a>[PCB_PAD_NUMBER_DIFFERS](#pcb_pad_number_differs) | info | 位号一致但焊盘号与原理图脚号不同 | 确认模块的编号映射 |
+| <a id="pcb_net_member_mismatch"></a>[PCB_NET_MEMBER_MISMATCH](#pcb_net_member_mismatch) | error | 网络的连接成员图板不一致 | 逐脚核对并同步两端 |
+| <a id="pcb_net_missing_in_schematic"></a>[PCB_NET_MISSING_IN_SCHEMATIC](#pcb_net_missing_in_schematic) | warn | PCB 上的网络在原理图里没有 | 检查板层孤立线或改板痕迹 |
 
 ## 一条特殊规则
 

@@ -203,11 +203,11 @@ def _budget_kpi_cards(summary: dict[str, Any], unresolved_count: int) -> str:
     """顶部引脚预算 KPI：只看 summary，复用现有 .stat 样式，不碰原有数字卡。"""
     assignable = _as_count(summary.get("assignablePins"))
     spare = _as_count(summary.get("sparePins"))
-    allocated = max(0, assignable - spare)
+    total = assignable + spare
     unresolved = _as_count(summary.get("unresolved", unresolved_count))
     return (
-        _stat(f"{allocated}/{assignable}", "IO 使用率（已分配脚/可分配脚）")
-        + _stat(_ratio(spare, assignable), "保留脚占比（sparePins/assignablePins）")
+        _stat(f"{assignable}/{total}", "IO 使用率（已分配脚/总可用脚）")
+        + _stat(_ratio(spare, total), "保留脚占比（空闲脚/总可用脚）")
         + _stat(unresolved, "未解析（unresolved）", "warn" if unresolved else "")
     )
 

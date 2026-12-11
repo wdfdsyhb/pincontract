@@ -64,6 +64,14 @@ class HistoryTests(unittest.TestCase):
         log.write_text('{"project":"ok"}\nNOT JSON\n\n{"project":"ok2"}\n', encoding="utf-8")
         self.assertEqual(len(history.load(self.dir)), 2)
 
+    def test_render_escapes_pipe_in_project(self):
+        d = {"result": {"project": "team|A", "page": "P|X", "components": [1], "nets": []}}
+        p = write_snap(self.dir, "s.json", d)
+        history.archive(p, d, self.dir)
+        md = history.render_markdown(history.load(self.dir), self.dir)
+        self.assertIn("team\\|A", md)
+        self.assertIn("P\\|X", md)
+
     def test_render_empty_and_rows(self):
         self.assertIn("No snapshots", history.render_markdown([], self.dir))
         d = {"result": {"project": "demo", "page": "P", "components": [1], "nets": [2],

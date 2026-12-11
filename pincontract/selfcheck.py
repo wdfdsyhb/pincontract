@@ -307,7 +307,8 @@ def run_selfcheck(out: str | None = None, *, with_tests: bool = False,
             rows.append({
                 "id": case.id, "title": case.title, "goal": case.goal,
                 "expect": expect, "actual": actual, "ok": ok,
-                "cmd": cmd, "evidence": _first_lines(res.out),
+                # 失败项保留完整输出：traceback 真凶常在末尾，只取前 3 行会把它丢掉。
+                "cmd": cmd, "evidence": res.out.strip() if not ok else _first_lines(res.out),
             })
 
     test_row = None
@@ -320,7 +321,7 @@ def run_selfcheck(out: str | None = None, *, with_tests: bool = False,
             "id": "T01", "title": "单元测试套件", "goal": "验收表 #11",
             "expect": "rc=0", "actual": "rc=" + str(res.rc), "ok": ok,
             "cmd": "python -m unittest discover -s tests -q",
-            "evidence": _first_lines(res.out, 4, 220),
+            "evidence": res.out.strip() if not ok else _first_lines(res.out, 4, 220),
         }
 
     elapsed = time.monotonic() - t0

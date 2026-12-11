@@ -103,12 +103,16 @@ def render_markdown(entries: list[dict[str, Any]], directory: "os.PathLike[str] 
     lines += ["%d entries, log: %s (time order, dedup by sha256)." % (len(entries), log_path(directory)), ""]
     lines += ["| # | time | sha256(8) | project | page | parts | nets | netlist | snapshot |",
               "|---|---|---|---|---|---|---|---|---|"]
+    def cell(value):
+        # 项目名/页名来自真实快照，可能带竖线；不转义会把 Markdown 表格撑错列。
+        return str(value if value not in (None, "") else "-").replace("|", "\\|")
+
     for i, e in enumerate(entries, 1):
         net = "yes" if e.get("netlistAvailable") else ("no" if e.get("netlistAvailable") is False else "?")
         lines.append("| %d | %s | %s | %s | %s | %s | %s | %s | %s |" % (
-            i, e.get("ts", "-"), str(e.get("sha256", ""))[:8], e.get("project", "-"),
-            e.get("page", "-"), e.get("components", "-"), e.get("nets", "-"), net,
-            e.get("snapshot", "-")))
+            i, cell(e.get("ts")), cell(str(e.get("sha256", ""))[:8]), cell(e.get("project")),
+            cell(e.get("page")), cell(e.get("components")), cell(e.get("nets")), net,
+            cell(e.get("snapshot"))))
     lines += ["", "Same snapshot captured twice is recorded once; to compare two snapshots use "
               + tick + "pincontract diff old.json new.json" + tick + ".", ""]
     return "\n".join(lines)

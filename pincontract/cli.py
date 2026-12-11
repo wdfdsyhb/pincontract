@@ -940,14 +940,12 @@ def cmd_errors(args: argparse.Namespace) -> int:
             print("没有这个错误码：" + args.code, file=sys.stderr)
             return 1
         if args.json:
-            print(json.dumps(item, ensure_ascii=False, indent=2))
-        else:
-            print(errors_mod.render_one(item))
+            return 0 if _dump_json(item, args.json) else 1
+        print(errors_mod.render_one(item))
         return 0
     if args.json:
-        print(json.dumps(errors_mod.all_codes(), ensure_ascii=False, indent=2))
-    else:
-        print(errors_mod.render_markdown())
+        return 0 if _dump_json(errors_mod.all_codes(), args.json) else 1
+    print(errors_mod.render_markdown())
     return 0
 
 def cmd_history(args: argparse.Namespace) -> int:
@@ -1110,7 +1108,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     er = sub.add_parser("errors", help="错误码百科：列出全部诊断码及含义")
     er.add_argument("--code", help="只看某个错误码的详解（如 PIN_NUMBER_MISMATCH）")
-    er.add_argument("--json", help="输出 JSON")
+    er.add_argument("--json", metavar="FILE", help="把 JSON 写到这个文件（与 gen/check 的 --json 一致）")
     er.set_defaults(func=cmd_errors)
     sc = sub.add_parser("selfcheck", help="验收自检：真跑所有案例，逐条断言并出 Markdown 报告")
     sc.add_argument("-o", "--out", help="报告输出路径（Markdown）；省略则打到 stdout")
