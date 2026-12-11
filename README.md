@@ -105,7 +105,7 @@ cd pincontract
 # 一键演示六幕：生成 → 校验 → 改版报错 → 修复回归 → 改版影响 → 看板
 python demo.py
 
-# 单元测试（406 条，纯标准库，不需要装 pytest）
+# 单元测试（411 条，纯标准库，不需要装 pytest）
 python -m unittest discover -s tests -v
 
 # 一键验收自检：真跑所有案例 + 单元测试 + 立项自证，出两份报告
@@ -379,7 +379,7 @@ DeepSeek `deepseek-flash`、通义 `qwen-plus`、豆包 `doubao-seed-2-1-pro-260
 | 8 | 能就地修复且不改风格 | `pincontract fix --apply` 保留 `GPIO_NUM_n` / `"PA5"` 原写法 | ✅ `pincontract/fix.py` |
 | 9 | 网表静音时拒绝出结论 | `case3-netlist-muted.json` 抛 `NETLIST_MUTED` | ✅ `test_muted_netlist_is_an_error` |
 | 10 | 至少 3 个可运行测试案例 | 见第七节，全部实跑 | ✅ |
-| 11 | 自动化测试 | `python -m unittest discover -s tests` | ✅ 406 tests OK（行为用例 CI ubuntu 真跑）（含 explain/PCB 对账/diff/STM32 HAL/多页合并/脚名归一化/生成物自洽/坏输入与写回安全/真实 3 页与 5 页工程用例） |
+| 11 | 自动化测试 | `python -m unittest discover -s tests` | ✅ 411 tests OK（行为用例 CI ubuntu 真跑）（含 explain/PCB 对账/diff/STM32 HAL/多页合并/脚名归一化/生成物自洽/坏输入与写回安全/真实 3 页与 5 页工程用例） |
 | 12 | 零依赖、评委机器直接跑 | 只用标准库 | ✅ |
 | 13 | 能进 CI | 退出码 0/1/2 语义 + 自带 workflow | ✅ |
 | 14 | 老工程能渐进接入，不被历史问题一夜卡死 | `check --write-baseline` 签收一次，之后 `--baseline` 只报新增，压掉的条数照打 | ✅ 压 2 条报 0 条，退出码 0 |
@@ -395,7 +395,7 @@ DeepSeek `deepseek-flash`、通义 `qwen-plus`、豆包 `doubao-seed-2-1-pro-260
 | 24 | 一张验收表能一键跑完、逐条断言、出报告，评委和 CI 用同一份 | `python -m pincontract selfcheck -o out/selfcheck.md`（加 `--with-tests` 连单元测试一起跑） | ✅ 13 条案例全用子进程真跑、不读预设结果，生成 Markdown 报告；退出码 0 全过 / 2 有断言失败，已接进 CI 门禁 |
 | 25 | 每次采集自动留痕，能看快照演进历史 | `capture.py ... --out snap.json` 后 `python -m pincontract history --dir .pincontract` | ✅ sha256 去重，JSONL 追加，按时间顺序显示工程/图页/器件/网络数
 | 26 | 报告里能一眼看到引脚预算 KPI | `gen ... --html board.html`，看板顶部统计卡 | ✅ IO 使用率 / 保留脚占比 / 未解析数，分母为 0 显示 n/a，不崩
-| 27 | 每个错误码有可查的百科页 | `python -m pincontract errors` / `errors --code X`，详见 docs/ERRORS.md | ✅ 33 个码，分固件扫描/契约生成/固件校验/图板对账四阶段，含处理建议
+| 27 | 每个错误码有可查的百科页 | `python -m pincontract errors` / `errors --code X`，详见 docs/ERRORS.md | ✅ 41 个码，分快照摄取/固件扫描/契约生成/固件校验/图板对账五阶段，含处理建议
 | 28 | 交互式引导演示，不用记命令 | `python demo.py --interactive`，选案例→看冲突→fix→复验 | ✅ 3 案例，fix 只改临时副本不碰 fixtures，EOF/Ctrl-C 优雅退出
 | 29 | 大网表性能可复测 | `python tools/benchmark.py --sizes 100,500,2000`，docs/BENCHMARK.md | ✅ 真跑 gen/check 子进程取中位数，2000 信号 check 约 1.3s
 | 30 | 编辑器里直接 pinpoint 问题行 | `.vscode/tasks.json` + problemMatcher，docs/VSCODE.md | ✅ check/selfcheck 两个 Task，错误带文件:行号进 Problems 面板
@@ -424,7 +424,7 @@ DeepSeek `deepseek-flash`、通义 `qwen-plus`、豆包 `doubao-seed-2-1-pro-260
 
 `tests/test_pincontract.py::TestRealEdaSnapshot` 里 5 条用例直接读这份真实快照，快照不存在时整组 skip —— CI 无 EDA 环境照样绿，有快照就自动升级成真数据校验。
 
-**已验证**：真实 EDA 采集、解析、契约生成、头文件/表格/PlatformIO 输出、反向校验、自动修复、406 个单元测试（含 5 条单页 + 5 条真实 3 页 + 6 条真实 5 页工程用例，以及一组专门盯「工具假装成功」的坏输入用例）、一键演示、CI workflow（Windows + Linux × Python 3.10–3.13，覆盖率门禁 85%）。全部实跑，跑法与输出见上。`out/` 是自行生成的目录，不入库。
+**已验证**：真实 EDA 采集、解析、契约生成、头文件/表格/PlatformIO 输出、反向校验、自动修复、411 个单元测试（含 5 条单页 + 5 条真实 3 页 + 6 条真实 5 页工程用例，以及一组专门盯「工具假装成功」的坏输入用例）、一键演示、CI workflow（Windows + Linux × Python 3.10–3.13，覆盖率门禁 85%）。全部实跑，跑法与输出见上。`out/` 是自行生成的目录，不入库。
 
 **真机三层校验**：在 3 页原理图 + 已布线 PCB 的 `esp32s3-ai-module-board` 上跑通「图 → 固件 → 板」三层对账，原理图侧与 PCB 侧都是 46 器件 / 32 网络，`PCB_NET_*` 冲突 0 条。命令与完整输出见 [docs/CASES.md](docs/CASES.md) 的 C7。
 
@@ -468,7 +468,7 @@ python tools/make_demo_video.py demo/video/pincontract-demo.mp4
 
 **引脚预算 KPI**：看板顶部多了三张卡——IO 使用率、保留脚占比、未解析数。分母为 0 显示 n/a，不崩。
 
-**错误码百科**：`python -m pincontract errors` 列出全部 33 个诊断码，按四个阶段分组，每个码带含义和处理建议；`errors --code PIN_NUMBER_MISMATCH` 查单个。完整版同步在 `docs/ERRORS.md`，报告里的码可以对着搜。
+**错误码百科**：`python -m pincontract errors` 列出全部 41 个诊断码，按五个阶段分组，每个码带含义和处理建议；`errors --code PIN_NUMBER_MISMATCH` 查单个。完整版同步在 `docs/ERRORS.md`，报告里的码可以对着搜。
 
 **交互式演示**：`python demo.py --interactive` 引导选案例（干净 / 漂移可修 / 多主控）、看真实 check 输出、问要不要 fix、再复验。fix 只作用于临时复制的固件，不碰 fixtures 源文件。
 
