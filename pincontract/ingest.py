@@ -108,7 +108,7 @@ def parse_snapshot(
         raise IngestError(
             "NETLIST_FLAG_INVALID",
             "netlistAvailable 字段既不是布尔也不是 \"true\"/\"false\" 字符串（拿到的是 {!r}）；"
-            "无法证明网表可信，请用 easyeda 1.24.0 的 sch read 重取".format(body.get("netlistAvailable")),
+            "无法证明网表可信，请用 easyeda 1.25.2 的 sch read 重取".format(body.get("netlistAvailable")),
         )
     if netlist_available is False:
         err = body.get("netlistError") or "未给出原因"
@@ -120,7 +120,7 @@ def parse_snapshot(
     if netlist_available is None:
         raise IngestError(
             "NETLIST_FLAG_MISSING",
-            "快照缺 netlistAvailable 字段，无法证明网表可信；请用 easyeda 1.24.0 的 sch read 重取",
+            "快照缺 netlistAvailable 字段，无法证明网表可信；请用 easyeda 1.25.2 的 sch read 重取",
         )
 
     components: list[Component] = []

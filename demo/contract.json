@@ -7,7 +7,7 @@
     "snapshotSha256": "53c2ae922616e1be75e391cdc75c65ea88f7d55951538d2daf88d345ab5a5ef0",
     "snapshotPath": "demo\\snapshot.json",
     "netlistAvailable": true,
-    "tool": "easyeda sch read (CLI 1.24.0)"
+    "tool": "easyeda sch read (CLI 1.25.2)"
   },
   "controllers": [
     {

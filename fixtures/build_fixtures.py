@@ -1,6 +1,6 @@
 """生成测试快照（fixtures/*.json）。
 
-字段严格照 easyeda CLI 1.24.0 的 sch read 真实输出形状写，
+字段严格照 easyeda CLI 1.25.2 的 sch read 真实输出形状写，
 所以这些文件可以直接和真机导出的快照互换，测试用例不需要改。
 
 跑法：python fixtures/build_fixtures.py

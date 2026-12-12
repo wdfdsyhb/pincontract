@@ -623,7 +623,7 @@ def build_contract(
             "snapshotSha256": snapshot.raw.get("sha256"),
             "snapshotPath": snapshot.raw.get("source"),
             "netlistAvailable": snapshot.netlist_available,
-            "tool": "easyeda sch read (CLI 1.24.0)",
+            "tool": "easyeda sch read (CLI 1.25.2)",
         },
         controllers=controllers,
         signals=signals,

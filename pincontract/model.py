@@ -1,6 +1,6 @@
 """数据模型：原理图快照 → 引脚契约。
 
-字段严格对齐 easyeda CLI 1.24.0 的 `sch read` 输出（已核对连接器 dist/index.js
+字段严格对齐 easyeda CLI 1.25.2 的 `sch read` 输出（已核对连接器 dist/index.js
 的 schematicRead 实现）：components[].{designator,primitiveId,componentType,name,
 uniqueId,footprint,supplierId,x,y,pins[]}、pins[].{number,name,net}、
 nets[].{net,pins[],degree,isGlobal}、floatingPins[]、netlistAvailable。
