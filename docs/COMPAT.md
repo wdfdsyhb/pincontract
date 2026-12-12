@@ -20,11 +20,20 @@
 每份 `demo/compat/*.md` 头部补了同一行；`explain` 现在会自动在结果头写入
 `运行版本：pincontract X.Y.Z（commit xxxx）`，以后重跑不用手填。
 
-## 复跑计划（作品提交冻结前）
+## 复跑计划（v0.11.0，key 就位后执行）
 
-兼容性加分条款要求「同一作品版本」。作品最终 tag 定下来后，用该 tag 重跑四家
-（命令见下节），每份记录头部自动带当时的版本与 commit；若版本与上表不同，
-评审以最终 tag 那轮为准，本轮 0.1.0 记录保留作历史证据。
+兼容性加分条款要求「同一作品版本」。v0.11.0 已发布；四家重跑在 API key 就位后执行
+（2026-12-12 核实本机没有 DEEPSEEK_API_KEY / DASHSCOPE_API_KEY / ARK_API_KEY /
+ZHIPU_API_KEY 四个环境变量）：
+
+```bash
+python -m pincontract explain demo/compat/report.json --llm deepseek -o demo/compat/deepseek.md
+python -m pincontract explain demo/compat/report.json --llm qwen     -o demo/compat/qwen.md
+python -m pincontract explain demo/compat/report.json --llm doubao  -o demo/compat/doubao.md
+python -m pincontract explain demo/compat/report.json --llm glm     -o demo/compat/glm.md
+```
+
+每份记录头部自动带当时的版本与 commit；跑完更新上表。本轮 0.1.0 记录保留作历史证据。
 
 ## 统一测试样例（三家完全同一份输入）
 
