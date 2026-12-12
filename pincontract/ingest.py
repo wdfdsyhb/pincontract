@@ -20,6 +20,10 @@ from .model import Component, IngestError, Net, Pin, Snapshot
 
 _FLAG_BAD = object()
 
+# sch read 里天然没有位号的元素：图框、电源/网络标记、总线、纯图形。
+# 它们出现在 components[] 里只是为了给几何信息，不该按「器件缺位号」告警。
+_NON_PART_TYPES = frozenset({"sheet", "netflag", "netport", "bus", "graphic", "text"})
+
 
 def _as_flag(v: Any) -> bool | None | object:
     """netlistAvailable 归一成 True/False/None。
@@ -128,6 +132,13 @@ def parse_snapshot(
             continue
         designator = str(item.get("designator") or "").strip()
         if not designator:
+            # 真机 sch read 会把图框（sheet）和电源/网络标记（netflag）也列进
+            # components：它们天生没有位号，报「回原理图编个位号」是噪音，
+            # 真机快照里一次就冒出 6 条。只对真正的器件（part 或类型未知）
+            # 保留这条警告——那才可能是主控或唯一外设。
+            ctype = str(item.get("componentType") or "").strip().lower()
+            if ctype in _NON_PART_TYPES:
+                continue
             # 没位号的器件不能悄悄扔掉：它可能是主控，也可能是唯一的外设。
             dropped.append({
                 "kind": "component",

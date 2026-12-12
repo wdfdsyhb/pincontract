@@ -10,21 +10,23 @@
 
 ## 运行版本对账
 
-| 厂商 | 实测模型 | 运行版本 | commit | 时间 |
-|---|---|---|---|---|
-| DeepSeek | deepseek-flash | 0.1.0 | c2d9bc1 | 2026-12-07 |
-| 阿里通义 | qwen-plus | 0.1.0 | c2d9bc1 | 2026-12-07 |
-| 字节豆包 | doubao-seed-2-1-pro-260915 | 0.1.0 | c2d9bc1 | 2026-12-07 |
-| 智谱 GLM | glm-4.5-flash | 0.1.0 | c2d9bc1 | 2026-12-07 |
+| 厂商 | 实测模型 | 运行版本 | commit | 时间 | 机判 |
+|---|---|---|---|---|---|
+| DeepSeek | deepseek-chat（服务端实返 deepseek-flash） | 0.12.0 | e89717f | 2026-12-12 | PASS |
+| 阿里通义 | qwen-plus | 0.12.0 | e89717f | 2026-12-12 | PASS |
+| 字节豆包 | doubao-seed-2-1-pro-260915 | 0.12.0 | e89717f | 2026-12-12 | PASS |
+| 智谱 GLM | glm-4.5-flash | 0.12.0 | e89717f | 2026-12-12 | PASS |
+
+历史记录（0.1.0 / c2d9bc1 / 2026-12-07，四家同样 PASS）保留在各 `demo/compat/*.md` 的 git 历史里；
+本轮是同一作品版本 v0.12.0 下的重跑，四份记录头部由 `explain` 自动写入版本与 commit。
 
 每份 `demo/compat/*.md` 头部补了同一行；`explain` 现在会自动在结果头写入
 `运行版本：pincontract X.Y.Z（commit xxxx）`，以后重跑不用手填。
 
-## 复跑计划（v0.12.0，key 就位后执行）
+## 复跑结果（v0.12.0，2026-12-12 已执行）
 
-兼容性加分条款要求「同一作品版本」。v0.12.0 已发布；四家重跑在 API key 就位后执行
-（2026-12-12 核实本机没有 DEEPSEEK_API_KEY / DASHSCOPE_API_KEY / ARK_API_KEY /
-ZHIPU_API_KEY 四个环境变量）：
+兼容性加分条款要求「同一作品版本」。四家在 v0.12.0（commit e89717f）下全部重跑通过，
+机判脚本四条全 PASS。复跑命令：
 
 ```bash
 python -m pincontract explain demo/compat/report.json --llm deepseek -o demo/compat/deepseek.md

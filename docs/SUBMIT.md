@@ -102,7 +102,7 @@ pincontract —— 从嘉立创EDA原理图反向生成固件引脚契约。
 复现（不需要 EDA 环境，仓库内自带三份快照）：
   git clone https://github.com/wdfdsyhb/pincontract && cd pincontract
   python demo.py                      # 六幕演示
-  python -m unittest discover -s tests  # 476 个单元测试
+  python -m unittest discover -s tests  # 486 个单元测试
    python -m pincontract selfcheck -o out/selfcheck.md  # 一键验收自检（13 条真跑断言）
 
 接真实 EDA 工程：

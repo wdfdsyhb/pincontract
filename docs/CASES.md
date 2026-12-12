@@ -1,8 +1,8 @@
 # 测试案例包（对应立项反馈：独立案例 + 复现命令 + 运行结果 + 异常处理证据）
 
 以下所有输出为 2026-12-07 在仓库根目录实测采集，非构造文本；退出码为命令本身返回值。
-测试版本：`python -m pincontract --version` = pincontract 0.12.0（commit 随本轮改动更新）。
-单元测试 476 条全绿（其中 4 条 bash 行为用例在本机 WSL 环境自动跳过，CI 的 ubuntu 真跑）：`python -m unittest discover -s tests`。
+测试版本：`python -m pincontract --version` = pincontract 0.13.0（commit 随本轮改动更新）。
+单元测试 486 条全绿（其中 4 条 bash 行为用例在本机 WSL 环境自动跳过，CI 的 ubuntu 真跑）：`python -m unittest discover -s tests`。
 
 ## 案例矩阵
 
@@ -18,6 +18,7 @@
 | C7 | **真实 EDA 工程三层校验** | 非构造快照：直读打开的 EDA 工程（3 页 + 已布线 PCB） | `python capture.py --project esp32s3-ai-module-board --all-pages --out out/real-allpages.json --with-pcb --pcb-doc df51864caabc7fae` | 0 |
 | C8 | 生成物自洽 | gen 出的头文件回头过 check 必须 0 差异 | `python -m pincontract check out/demo-snapshot.json --firmware out/fw` | 0 |
 | C9 | 网络名与引脚名重名 | `*_NET` 声明不得被当引脚 | 见 C9 节 | — |
+| C14 | **真机现场再造** | 空页里用 CLI 画出的板，整条链路可跑通 | `python -m pincontract gen fixtures/live-esp32s3-led.json -o out/live/board_pins.h --markdown out/live/pins.md`；`check ... --firmware out/live/fw_bad.h` | 0 / 2 |
 | C10 | 真实器件库的带后缀脚名 | `PA5_SPI1_SCK` 类脚名照样能解析，保留脚不漏判 | `python -m pincontract gen fixtures/case6-suffix-pins.json -o out/case6.h` | 0 |
 
 ## C1 干净工程正向生成
@@ -113,7 +114,7 @@ capture.py 在打开的嘉立创EDA工程上现场跑过 `sch read` → `gen`：
 
 ```
 $ python -m unittest discover -s tests
-Ran 476 tests (skipped=4)
+Ran 486 tests (skipped=4)
 OK
 ```
 
@@ -518,3 +519,45 @@ $ python -m pincontract gen fixtures/case1-esp32s3-clean.json --rules bad.json
 
 最后两条以前都不成立：`--prefix` 只影响生成不影响校验，于是自定义前缀的工程全是假警报；
 PlatformIO 片段自己另起一套命名，跟头文件对不上。
+
+## C14 真机现场再造（空页起手，全 CLI 画板）
+
+前面 C7/C9 的「真实工程」都是读现成的；这一条从空页开始，器件、连线、保存全走
+`easyeda` CLI，再由 `capture.py` 抓成快照。验证的是「别人第一次装好工具，能不能走通」。
+
+现场命令（EDA 专业版 4.1.123 / CLI 1.25.2）：
+
+```bash
+easyeda project open --window <wid> --project-uuid <uuid> --allow-discard-unsaved
+easyeda doc ls                                    # pcb PCB1 / schematic P1
+easyeda doc open <page-uuid>                      # sch read 前必须先开页
+easyeda lib search "ESP32-S3-WROOM-1"             # 拿器件 uuid
+easyeda sch place --lib --uuid <u> --x 400 --y 320 --designator U1 --doc P1
+easyeda sch connect --pin U1:4 --kind net_label --net LED_CTRL --doc P1
+easyeda sch save --doc P1                         # result.saved=true
+python capture.py --out out/live/live-snapshot.json
+```
+
+结果快照 `fixtures/live-esp32s3-led.json`：U1(ESP32-S3-WROOM-1) + R1(10k 0603) + D1(红色 LED)，
+5 个网络（3V3 / EN / GND / LED_A / LED_CTRL），GND degree=4。
+
+生成与校验：
+
+```
+$ python -m pincontract gen fixtures/live-esp32s3-led.json -o out/live/board_pins.h --markdown out/live/pins.md
+主控 1｜可分配脚 1｜信号 2｜错误 0｜警告 0｜未解析 0
+已写出 out\live\board_pins.h
+  头文件 104 行
+exit=0
+
+$ python -m pincontract check fixtures/live-esp32s3-led.json --firmware out/live/fw_bad.h
+扫了 1 个引脚宏，发现 1 条差异
+  [ERROR] PIN_NUMBER_MISMATCH        fw_bad.h:2               BOARD_U1_LED_CTRL 指向网络 LED_CTRL，原理图上该网络挂在 U1.4（脚名 IO4，应写 4），固件写的是 5
+          -> 把 BOARD_U1_LED_CTRL 改成原理图上的编号 4
+exit=2
+```
+
+异常路径：这份快照第一次跑 `gen` 时冒出 6 条 `COMPONENT_WITHOUT_DESIGNATOR` 警告——原因是
+`sch read` 的 `components[]` 里还带着图框（`sheet`）与 5 个电源标记（`netflag`），它们天生没有位号。
+工具改成按 `componentType` 放过非器件类型，真正的 `part` 缺位号仍然报；警告数 6 → 0。
+回归锁在 `tests/test_round15_live.py`（10 条，含「真 part 缺位号仍要报」的反向断言）。

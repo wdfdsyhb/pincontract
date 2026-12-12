@@ -6,7 +6,7 @@
 
 [![CI](https://github.com/wdfdsyhb/pincontract/actions/workflows/pin-contract.yml/badge.svg)](https://github.com/wdfdsyhb/pincontract/actions/workflows/pin-contract.yml)
 [![Python](https://img.shields.io/badge/python-3.10--3.13-blue)](https://www.python.org/)
-[![Version](https://img.shields.io/badge/version-v0.12.0-green)](https://github.com/wdfdsyhb/pincontract/releases)
+[![Version](https://img.shields.io/badge/version-v0.13.0-green)](https://github.com/wdfdsyhb/pincontract/releases)
 [![License](https://img.shields.io/badge/license-MIT-lightgrey)](LICENSE)
 
 17 秒看懂它干什么：改版把 LED 从一个脚挪到另一个脚，固件里旧编号被当场拦下，`fix` 一条命令改对——
@@ -105,7 +105,7 @@ cd pincontract
 # 一键演示六幕：生成 → 校验 → 改版报错 → 修复回归 → 改版影响 → 看板
 python demo.py
 
-# 单元测试（476 条，纯标准库，不需要装 pytest）
+# 单元测试（486 条，纯标准库，不需要装 pytest）
 python -m unittest discover -s tests -v
 
 # 一键验收自检：真跑所有案例 + 单元测试 + 立项自证，出两份报告
@@ -328,11 +328,11 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      - uses: wdfdsyhb/pincontract@v0.12.0
+      - uses: wdfdsyhb/pincontract@v0.13.0
         with:
           snapshot: docs/snapshot.json   # capture.py 产物（或同构 fixture）
           firmware: firmware/            # 固件源码目录
-          install-ref: v0.12.0            # 生产建议钉 tag（只认 vX.Y.Z 或 40 位 commit；经 env 进入 bash，$(...) 不会先执行）
+          install-ref: v0.13.0            # 生产建议钉 tag（只认 vX.Y.Z 或 40 位 commit；经 env 进入 bash，$(...) 不会先执行）
 ```
 
 有 error 就红，报告全文在 log 里。可选开关：`rules`（自定义规则表）、`prefix`（宏前缀）、`baseline`（历史冲突基线，老工程接入不一夜全红）。
@@ -345,7 +345,7 @@ jobs:
 # 你的仓库 .pre-commit-config.yaml
 repos:
   - repo: https://github.com/wdfdsyhb/pincontract
-    rev: v0.12.0
+    rev: v0.13.0
     hooks:
       - id: pincontract-check
         args: ["docs/snapshot.json", "--firmware", "firmware/app"]
@@ -388,7 +388,7 @@ DeepSeek `deepseek-flash`、通义 `qwen-plus`、豆包 `doubao-seed-2-1-pro-260
 | 8 | 能就地修复且不改风格 | `pincontract fix --apply` 保留 `GPIO_NUM_n` / `"PA5"` 原写法 | ✅ `pincontract/fix.py` |
 | 9 | 网表静音时拒绝出结论 | `case3-netlist-muted.json` 抛 `NETLIST_MUTED` | ✅ `test_muted_netlist_is_an_error` |
 | 10 | 至少 3 个可运行测试案例 | 见第七节，全部实跑 | ✅ |
-| 11 | 自动化测试 | `python -m unittest discover -s tests` | ✅ 476 tests OK（行为用例 CI ubuntu 真跑）（含 explain/PCB 对账/diff/STM32 HAL/多页合并/脚名归一化/生成物自洽/坏输入与写回安全/真实 3 页与 5 页工程用例） |
+| 11 | 自动化测试 | `python -m unittest discover -s tests` | ✅ 486 tests OK（行为用例 CI ubuntu 真跑）（含 explain/PCB 对账/diff/STM32 HAL/多页合并/脚名归一化/生成物自洽/坏输入与写回安全/真实 3 页与 5 页工程用例） |
 | 12 | 零依赖、评委机器直接跑 | 只用标准库 | ✅ |
 | 13 | 能进 CI | 退出码 0/1/2 语义 + 自带 workflow | ✅ |
 | 14 | 老工程能渐进接入，不被历史问题一夜卡死 | `check --write-baseline` 签收一次，之后 `--baseline` 只报新增，压掉的条数照打 | ✅ 压 2 条报 0 条，退出码 0 |
@@ -398,7 +398,7 @@ DeepSeek `deepseek-flash`、通义 `qwen-plus`、豆包 `doubao-seed-2-1-pro-260
 | 18 | 不敢让工具直接改文件时也有办法 | `fix ... --patch fix.patch` 出标准 unified diff，`git apply` 生效；`--backup-dir` 先备份，写完重读对账 | ✅ 补丁含 `-4`/`+7` 两行，源码在打补丁前未被改动 |
 | 19 | 规则表本身能被检查，缺口能补 | `rules` 查正则/重复 id/字段/覆盖率；`rules --snapshot X --init -o draft.json` 出草案 | ✅ case1 / case5 用内置表均 100% 覆盖、提示无需补规则；换一张只剩 IO 规则的薄表 + case5 才生成 `auto-pa`/`auto-pb` 两条（实测） |
 | 20 | 同一份契约能导到别的生态 | `gen ... --zephyr board.overlay --arduino pins_arduino.h` | ✅ ESP32 出 `<&gpio0 4 ...>`，STM32 出 `<&gpioa 5 ...>`，解析不出只写注释 |
-| 21 | 别的仓库能把「引脚对不上」接进 CI | `uses: wdfdsyhb/pincontract@v0.12.0` + `snapshot`/`firmware` 两个入参 | ✅ composite action（`action.yml`），本仓库 CI 用同一退出码约定 |
+| 21 | 别的仓库能把「引脚对不上」接进 CI | `uses: wdfdsyhb/pincontract@v0.13.0` + `snapshot`/`firmware` 两个入参 | ✅ composite action（`action.yml`），本仓库 CI 用同一退出码约定 |
 | 22 | 结果页要能看、能搜、能打印 | `gen ... --html board.html`：深色跟随系统、`@media print`、页内筛选框、窄屏横滚 | ✅ `prefers-color-scheme:dark` + `pc-filter` + `.tbl-box`（回归测试锁死） |
 | 23 | action 壳有自动化测试，不是只在 README 里好看 | `tests/test_action_hook.py`：静态结构（bash 数组 / install-ref 白名单 / 可选参引号）+ 等价片段真跑（空格路径、注入 BLOCK、tag/commit PASS） | ✅ WSL 环境自动跳过，CI 的 ubuntu / Git Bash 真跑 |
 | 24 | 一张验收表能一键跑完、逐条断言、出报告，评委和 CI 用同一份 | `python -m pincontract selfcheck -o out/selfcheck.md`（加 `--with-tests` 连单元测试一起跑） | ✅ 13 条案例全用子进程真跑、不读预设结果，生成 Markdown 报告；退出码 0 全过 / 2 有断言失败，已接进 CI 门禁 |
@@ -411,6 +411,7 @@ DeepSeek `deepseek-flash`、通义 `qwen-plus`、豆包 `doubao-seed-2-1-pro-260
 | 31 | 报名立项目标逐条可核验，不是自说自话 | `python -m pincontract evidence -o docs/AI-EVIDENCE.md` | ✅ 逐字引用 goal-v2.txt 原文 14 条，每条给实现位置 + 复跑命令 + 真跑证据，复用 selfcheck 引擎真跑，14/14 兑现；`selfcheck --with-evidence` 一次出两份报告
 | 32 | 在线演示页的数据不手写，永远与真产物一致 | `python tools/render_site.py` 从 `out/selfcheck.md` 与 `docs/AI-EVIDENCE.md` 解析注入 `index.html`；`render_site.py --check` 校验 | ✅ 两处表格共 28 行全部由产物生成，CI 加 `--check` 门禁，时间戳归一化避免误报
 | 33 | Zephyr 工程引脚写在设备树里也能校验 | `check snapshot.json --firmware zephyr/`，目录里放 `.overlay`/`.dts`/`.dtsi` | ✅ 认 `gpios = <&gpio0 13 ...>`，`gpio0`→裸编号、`gpioa`→`PA5`；中断/时钟/DMA 不算引脚；只做脚位校验，不猜宏名与网络对应 |
+| 34 | 真机现场从零画一块板，整条链路能跑通 | `easyeda sch place/connect/save` 在 EDA 4.1.123 里放 U1/R1/D1 连 5 条网络 → `python capture.py` → `gen` → `check --firmware` | ✅ 快照入库为 `fixtures/live-esp32s3-led.json`（9 条 components / 5 网络），生成 0 错 0 警，故意写错脚号能抓到 `PIN_NUMBER_MISMATCH`；`tests/test_round15_live.py` 10 条回归锁死 |
 
 ## 十一、当前状态与边界
 
@@ -434,7 +435,16 @@ DeepSeek `deepseek-flash`、通义 `qwen-plus`、豆包 `doubao-seed-2-1-pro-260
 
 `tests/test_pincontract.py::TestRealEdaSnapshot` 里 5 条用例直接读这份真实快照，快照不存在时整组 skip —— CI 无 EDA 环境照样绿，有快照就自动升级成真数据校验。
 
-**已验证**：真实 EDA 采集、解析、契约生成、头文件/表格/PlatformIO 输出、反向校验、自动修复、476 个单元测试（含 5 条单页 + 5 条真实 3 页 + 6 条真实 5 页工程用例，以及一组专门盯「工具假装成功」的坏输入用例）、一键演示、CI workflow（Windows + Linux × Python 3.10–3.13，覆盖率门禁 85%）。全部实跑，跑法与输出见上。`out/` 是自行生成的目录，不入库。
+**已验证**：真实 EDA 采集、解析、契约生成、头文件/表格/PlatformIO 输出、反向校验、自动修复、486 个单元测试（含 5 条单页 + 5 条真实 3 页 + 6 条真实 5 页工程用例，以及一组专门盯「工具假装成功」的坏输入用例）、一键演示、CI workflow（Windows + Linux × Python 3.10–3.13，覆盖率门禁 85%）。全部实跑，跑法与输出见上。`out/` 是自行生成的目录，不入库。
+
+**真机现场再造**（2026-12-12）：不是只读现成工程，而是在嘉立创EDA 专业版 4.1.123 里用
+`easyeda sch place` / `sch connect` / `sch save` 从空页画出 ESP32-S3-WROOM-1 + 10k 限流 + 红色 LED，
+LED_CTRL 挂 IO4，保存后由 `capture.py` 原样抓成 `fixtures/live-esp32s3-led.json`。
+整条链路 0 错 0 警；故意把固件写成 `#define BOARD_U1_LED_CTRL 5`，`check` 当场报
+`PIN_NUMBER_MISMATCH`（图上 U1.4 = IO4）。这份快照还钉住了三个只有真机才暴露的事实：
+`sch read` 的 `components[]` 里混着图框（sheet）与电源标记（netflag），它们天生没有位号；
+`footprint` 是对象而不是字符串；41 脚模块的 `EPAD=41`。前两条都曾让工具出错——见
+`tests/test_round15_live.py`。
 
 **真机三层校验**：在 3 页原理图 + 已布线 PCB 的 `esp32s3-ai-module-board` 上跑通「图 → 固件 → 板」三层对账，原理图侧与 PCB 侧都是 46 器件 / 32 网络，`PCB_NET_*` 冲突 0 条。命令与完整输出见 [docs/CASES.md](docs/CASES.md) 的 C7。
 

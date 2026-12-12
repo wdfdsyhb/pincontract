@@ -1,0 +1,776 @@
+{
+  "id": "req_152",
+  "type": "response",
+  "version": "v1",
+  "windowId": "97e520cb-57bc-4e10-a583-e120ebd760dc",
+  "createdAt": "2026-12-12T08:49:49.7104538Z",
+  "ok": true,
+  "result": {
+    "check": {
+      "findings": [
+        {
+          "count": 35,
+          "designator": "U1",
+          "level": "warn",
+          "message": "35 个引脚悬空(无导线连接,未打 NC 标识)",
+          "pinDetails": [
+            {
+              "name": "RXD0",
+              "number": "36",
+              "x": 355,
+              "y": 315
+            },
+            {
+              "name": "TXD0",
+              "number": "37",
+              "x": 355,
+              "y": 305
+            },
+            {
+              "name": "IO48",
+              "number": "25",
+              "x": 445,
+              "y": 190
+            },
+            {
+              "name": "IO47",
+              "number": "24",
+              "x": 445,
+              "y": 200
+            },
+            {
+              "name": "IO46",
+              "number": "16",
+              "x": 445,
+              "y": 210
+            },
+            {
+              "name": "IO45",
+              "number": "26",
+              "x": 445,
+              "y": 220
+            },
+            {
+              "name": "IO42",
+              "number": "35",
+              "x": 445,
+              "y": 230
+            },
+            {
+              "name": "IO41",
+              "number": "34",
+              "x": 445,
+              "y": 240
+            },
+            {
+              "name": "IO40",
+              "number": "33",
+              "x": 445,
+              "y": 250
+            },
+            {
+              "name": "IO39",
+              "number": "32",
+              "x": 445,
+              "y": 260
+            },
+            {
+              "name": "IO38",
+              "number": "31",
+              "x": 445,
+              "y": 270
+            },
+            {
+              "name": "IO37",
+              "number": "30",
+              "x": 445,
+              "y": 280
+            },
+            {
+              "name": "IO36",
+              "number": "29",
+              "x": 445,
+              "y": 290
+            },
+            {
+              "name": "IO35",
+              "number": "28",
+              "x": 445,
+              "y": 300
+            },
+            {
+              "name": "IO21",
+              "number": "23",
+              "x": 445,
+              "y": 310
+            },
+            {
+              "name": "IO20",
+              "number": "14",
+              "x": 445,
+              "y": 320
+            },
+            {
+              "name": "IO19",
+              "number": "13",
+              "x": 445,
+              "y": 330
+            },
+            {
+              "name": "IO18",
+              "number": "11",
+              "x": 445,
+              "y": 340
+            },
+            {
+              "name": "IO17",
+              "number": "10",
+              "x": 445,
+              "y": 350
+            },
+            {
+              "name": "IO16",
+              "number": "9",
+              "x": 445,
+              "y": 360
+            },
+            {
+              "name": "IO15",
+              "number": "8",
+              "x": 445,
+              "y": 370
+            },
+            {
+              "name": "IO14",
+              "number": "22",
+              "x": 445,
+              "y": 380
+            },
+            {
+              "name": "IO13",
+              "number": "21",
+              "x": 445,
+              "y": 390
+            },
+            {
+              "name": "IO12",
+              "number": "20",
+              "x": 445,
+              "y": 400
+            },
+            {
+              "name": "IO11",
+              "number": "19",
+              "x": 445,
+              "y": 410
+            },
+            {
+              "name": "IO10",
+              "number": "18",
+              "x": 445,
+              "y": 420
+            },
+            {
+              "name": "IO9",
+              "number": "17",
+              "x": 445,
+              "y": 430
+            },
+            {
+              "name": "IO8",
+              "number": "12",
+              "x": 445,
+              "y": 440
+            },
+            {
+              "name": "IO7",
+              "number": "7",
+              "x": 445,
+              "y": 450
+            },
+            {
+              "name": "IO6",
+              "number": "6",
+              "x": 445,
+              "y": 460
+            },
+            {
+              "name": "IO5",
+              "number": "5",
+              "x": 445,
+              "y": 470
+            },
+            {
+              "name": "IO3",
+              "number": "15",
+              "x": 445,
+              "y": 490
+            },
+            {
+              "name": "IO2",
+              "number": "38",
+              "x": 445,
+              "y": 500
+            },
+            {
+              "name": "IO1",
+              "number": "39",
+              "x": 445,
+              "y": 510
+            },
+            {
+              "name": "IO0",
+              "number": "27",
+              "x": 445,
+              "y": 520
+            }
+          ],
+          "pins": [
+            "36",
+            "37",
+            "25",
+            "24",
+            "16",
+            "26",
+            "35",
+            "34",
+            "33",
+            "32",
+            "31",
+            "30",
+            "29",
+            "28",
+            "23",
+            "14",
+            "13",
+            "11",
+            "10",
+            "9",
+            "8",
+            "22",
+            "21",
+            "20",
+            "19",
+            "18",
+            "17",
+            "12",
+            "7",
+            "6",
+            "5",
+            "15",
+            "38",
+            "39",
+            "27"
+          ],
+          "primitiveId": "b8967d1e77f86cce",
+          "type": "floating-pin"
+        }
+      ],
+      "passed": false,
+      "summary": {
+        "componentsWithFloating": 1,
+        "danglingWires": 0,
+        "floatingPins": 35,
+        "geomNetMismatches": 0,
+        "multiNetWires": 0,
+        "netMarkerMismatches": 0,
+        "polarityConventionOutliers": 0,
+        "total": 1,
+        "wireContacts": 0,
+        "wireCrossings": 0,
+        "wireOverPins": 0,
+        "zeroLengthWires": 0
+      }
+    },
+    "componentCount": 9,
+    "components": [
+      {
+        "componentType": "sheet",
+        "designator": "",
+        "footprint": "",
+        "name": "",
+        "pins": [],
+        "primitiveId": "620be8f1be99f3d3",
+        "supplierId": "",
+        "uniqueId": "",
+        "x": 0,
+        "y": 0
+      },
+      {
+        "componentType": "part",
+        "designator": "U1",
+        "footprint": {
+          "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+          "name": "WIRELM-SMD_ESP32-S3-WROOM-1",
+          "uuid": "514f9f88531ad75f"
+        },
+        "name": "ESP32-S3-WROOM-1",
+        "pins": [
+          {
+            "name": "3V3",
+            "net": "3V3",
+            "number": "2"
+          },
+          {
+            "name": "EN",
+            "net": "EN",
+            "number": "3"
+          },
+          {
+            "name": "RXD0",
+            "net": null,
+            "number": "36"
+          },
+          {
+            "name": "TXD0",
+            "net": null,
+            "number": "37"
+          },
+          {
+            "name": "EPAD",
+            "net": "GND",
+            "number": "41"
+          },
+          {
+            "name": "GND",
+            "net": "GND",
+            "number": "40"
+          },
+          {
+            "name": "GND",
+            "net": "GND",
+            "number": "1"
+          },
+          {
+            "name": "IO48",
+            "net": null,
+            "number": "25"
+          },
+          {
+            "name": "IO47",
+            "net": null,
+            "number": "24"
+          },
+          {
+            "name": "IO46",
+            "net": null,
+            "number": "16"
+          },
+          {
+            "name": "IO45",
+            "net": null,
+            "number": "26"
+          },
+          {
+            "name": "IO42",
+            "net": null,
+            "number": "35"
+          },
+          {
+            "name": "IO41",
+            "net": null,
+            "number": "34"
+          },
+          {
+            "name": "IO40",
+            "net": null,
+            "number": "33"
+          },
+          {
+            "name": "IO39",
+            "net": null,
+            "number": "32"
+          },
+          {
+            "name": "IO38",
+            "net": null,
+            "number": "31"
+          },
+          {
+            "name": "IO37",
+            "net": null,
+            "number": "30"
+          },
+          {
+            "name": "IO36",
+            "net": null,
+            "number": "29"
+          },
+          {
+            "name": "IO35",
+            "net": null,
+            "number": "28"
+          },
+          {
+            "name": "IO21",
+            "net": null,
+            "number": "23"
+          },
+          {
+            "name": "IO20",
+            "net": null,
+            "number": "14"
+          },
+          {
+            "name": "IO19",
+            "net": null,
+            "number": "13"
+          },
+          {
+            "name": "IO18",
+            "net": null,
+            "number": "11"
+          },
+          {
+            "name": "IO17",
+            "net": null,
+            "number": "10"
+          },
+          {
+            "name": "IO16",
+            "net": null,
+            "number": "9"
+          },
+          {
+            "name": "IO15",
+            "net": null,
+            "number": "8"
+          },
+          {
+            "name": "IO14",
+            "net": null,
+            "number": "22"
+          },
+          {
+            "name": "IO13",
+            "net": null,
+            "number": "21"
+          },
+          {
+            "name": "IO12",
+            "net": null,
+            "number": "20"
+          },
+          {
+            "name": "IO11",
+            "net": null,
+            "number": "19"
+          },
+          {
+            "name": "IO10",
+            "net": null,
+            "number": "18"
+          },
+          {
+            "name": "IO9",
+            "net": null,
+            "number": "17"
+          },
+          {
+            "name": "IO8",
+            "net": null,
+            "number": "12"
+          },
+          {
+            "name": "IO7",
+            "net": null,
+            "number": "7"
+          },
+          {
+            "name": "IO6",
+            "net": null,
+            "number": "6"
+          },
+          {
+            "name": "IO5",
+            "net": null,
+            "number": "5"
+          },
+          {
+            "name": "IO4",
+            "net": "LED_CTRL",
+            "number": "4"
+          },
+          {
+            "name": "IO3",
+            "net": null,
+            "number": "15"
+          },
+          {
+            "name": "IO2",
+            "net": null,
+            "number": "38"
+          },
+          {
+            "name": "IO1",
+            "net": null,
+            "number": "39"
+          },
+          {
+            "name": "IO0",
+            "net": null,
+            "number": "27"
+          }
+        ],
+        "primitiveId": "b8967d1e77f86cce",
+        "supplierId": "C9900163599",
+        "uniqueId": "gge1",
+        "x": 400,
+        "y": 320,
+        "nameSource": "sch list component.name"
+      },
+      {
+        "componentType": "part",
+        "designator": "R1",
+        "footprint": {
+          "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+          "name": "R0603",
+          "uuid": "dd29b58050b62d02"
+        },
+        "name": "TNPU060310K0AZEN00",
+        "pins": [
+          {
+            "name": "2",
+            "net": "LED_A",
+            "number": "2"
+          },
+          {
+            "name": "1",
+            "net": "LED_CTRL",
+            "number": "1"
+          }
+        ],
+        "primitiveId": "595c50dfdd56705c",
+        "supplierId": "C2073738",
+        "uniqueId": "gge2",
+        "x": 620,
+        "y": 300,
+        "nameSource": "sch list component.name"
+      },
+      {
+        "componentType": "part",
+        "designator": "D1",
+        "footprint": {
+          "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+          "name": "LED0603-R-RD_RED",
+          "uuid": "a477398b30f94c4f"
+        },
+        "name": "0603LED",
+        "pins": [
+          {
+            "name": "C",
+            "net": "GND",
+            "number": "2"
+          },
+          {
+            "name": "A",
+            "net": "LED_A",
+            "number": "1"
+          }
+        ],
+        "primitiveId": "ea5efddead18ff92",
+        "supplierId": "C9900009051",
+        "uniqueId": "gge3",
+        "x": 720,
+        "y": 300,
+        "nameSource": "sch list component.name"
+      },
+      {
+        "componentType": "netflag",
+        "designator": "",
+        "footprint": "",
+        "name": "GND",
+        "pins": [
+          {
+            "name": "Pin1",
+            "net": null,
+            "number": "1"
+          }
+        ],
+        "primitiveId": "dee79b121bc4c9cb",
+        "supplierId": "",
+        "uniqueId": "",
+        "x": 770,
+        "y": 300
+      },
+      {
+        "componentType": "netflag",
+        "designator": "",
+        "footprint": "",
+        "name": "GND",
+        "pins": [
+          {
+            "name": "Pin1",
+            "net": null,
+            "number": "1"
+          }
+        ],
+        "primitiveId": "3d933548d2cf9bfd",
+        "supplierId": "",
+        "uniqueId": "",
+        "x": 475,
+        "y": 160
+      },
+      {
+        "componentType": "netflag",
+        "designator": "",
+        "footprint": "",
+        "name": "GND",
+        "pins": [
+          {
+            "name": "Pin1",
+            "net": null,
+            "number": "1"
+          }
+        ],
+        "primitiveId": "857fd6dfbc36fd1c",
+        "supplierId": "",
+        "uniqueId": "",
+        "x": 475,
+        "y": 150
+      },
+      {
+        "componentType": "netflag",
+        "designator": "",
+        "footprint": "",
+        "name": "GND",
+        "pins": [
+          {
+            "name": "Pin1",
+            "net": null,
+            "number": "1"
+          }
+        ],
+        "primitiveId": "289a08ac8875f038",
+        "supplierId": "",
+        "uniqueId": "",
+        "x": 475,
+        "y": 120
+      },
+      {
+        "componentType": "netflag",
+        "designator": "",
+        "footprint": "",
+        "name": "3V3",
+        "pins": [
+          {
+            "name": "Pin1",
+            "net": null,
+            "number": "1"
+          }
+        ],
+        "primitiveId": "e0ed04735c58a4c5",
+        "supplierId": "",
+        "uniqueId": "",
+        "x": 325,
+        "y": 335
+      }
+    ],
+    "floatingPinCount": 35,
+    "floatingPins": [
+      "U1.36",
+      "U1.37",
+      "U1.25",
+      "U1.24",
+      "U1.16",
+      "U1.26",
+      "U1.35",
+      "U1.34",
+      "U1.33",
+      "U1.32",
+      "U1.31",
+      "U1.30",
+      "U1.29",
+      "U1.28",
+      "U1.23",
+      "U1.14",
+      "U1.13",
+      "U1.11",
+      "U1.10",
+      "U1.9",
+      "U1.8",
+      "U1.22",
+      "U1.21",
+      "U1.20",
+      "U1.19",
+      "U1.18",
+      "U1.17",
+      "U1.12",
+      "U1.7",
+      "U1.6",
+      "U1.5",
+      "U1.15",
+      "U1.38",
+      "U1.39",
+      "U1.27"
+    ],
+    "netCount": 5,
+    "netlistAvailable": true,
+    "nets": [
+      {
+        "degree": 1,
+        "isGlobal": true,
+        "net": "3V3",
+        "pins": [
+          "U1.2"
+        ]
+      },
+      {
+        "degree": 1,
+        "isGlobal": false,
+        "net": "EN",
+        "pins": [
+          "U1.3"
+        ]
+      },
+      {
+        "degree": 4,
+        "isGlobal": true,
+        "net": "GND",
+        "pins": [
+          "U1.41",
+          "U1.40",
+          "U1.1",
+          "D1.2"
+        ]
+      },
+      {
+        "degree": 2,
+        "isGlobal": false,
+        "net": "LED_A",
+        "pins": [
+          "R1.2",
+          "D1.1"
+        ]
+      },
+      {
+        "degree": 2,
+        "isGlobal": false,
+        "net": "LED_CTRL",
+        "pins": [
+          "U1.4",
+          "R1.1"
+        ]
+      }
+    ]
+  },
+  "context": {
+    "projectUuid": "1ffa481f102ed715550b63a26ca4af4fc958773768dd1ac25ee59a088ad97b39",
+    "projectName": "New Project_2026-12-12_16-16-33",
+    "documentUuid": "3b6bfd018cab5017",
+    "documentType": "schematic",
+    "tabId": "3b6bfd018cab5017@1ffa481f102ed715550b63a26ca4af4fc958773768dd1ac25ee59a088ad97b39",
+    "pageVisibility": "visible"
+  },
+  "mutationContext": {
+    "projectUuid": "1ffa481f102ed715550b63a26ca4af4fc958773768dd1ac25ee59a088ad97b39",
+    "projectName": "New Project_2026-12-12_16-16-33",
+    "documentUuid": "3b6bfd018cab5017",
+    "documentType": "schematic",
+    "tabId": "3b6bfd018cab5017@1ffa481f102ed715550b63a26ca4af4fc958773768dd1ac25ee59a088ad97b39",
+    "pageVisibility": "visible"
+  },
+  "mutationContextAvailable": true,
+  "seq": 118,
+  "seqAbandoned": 0
+}

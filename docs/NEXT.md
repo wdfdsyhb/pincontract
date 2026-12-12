@@ -1,4 +1,4 @@
-# 当前状态（2026-12-12 更新，含 P0/P1 全部功能 + 展示与 CI 三件套 + selfcheck 一键验收 + 立项自证 + 页面数据驱动 + 展示层修复 + 审计修复必修 1-5 与建议修 6-13 + PCB 对账机械焊盘降级与 PCB 文档自动发现 + 固件侧设备树回流，v0.12.0）
+# 当前状态（2026-12-12 更新，含 P0/P1 全部功能 + 展示与 CI 三件套 + selfcheck 一键验收 + 立项自证 + 页面数据驱动 + 展示层修复 + 审计修复必修 1-5 与建议修 6-13 + PCB 对账机械焊盘降级与 PCB 文档自动发现 + 固件侧设备树回流 + 真机现场再造，v0.13.0）
 
 ## P0 功能：基线 / 改版影响 / HTML 看板（v0.4.0）
 
@@ -602,7 +602,7 @@ pcbcheck 直接 import 并复用 is_mcu，主控清单与契约、--list-control
   新增 ruff lint job；矩阵扩到 ubuntu/windows × 3.10–3.13；覆盖率门禁 85%（当前 88.75%）。
 
 新增回归用例在 `tests/test_robustness.py`（33 条）与 `tests/test_ingest_edges.py`（29 条），
-每条对应评审里的一项。文档口径（版本 0.12.0 / 当前测试数 476 / 覆盖率 86.32%（3896 语句漏 533）/ 成片 16 幕 3 分 27 秒）已统一；上文各历史段落保留当时实测数。
+每条对应评审里的一项。文档口径（版本 0.13.0 / 当前测试数 486 / 覆盖率 86%（3900 语句漏 534）/ 成片 16 幕 3 分 27 秒）已统一；上文各历史段落保留当时实测数。
 
 ## 视频已重录并上线（当时 main = 2373b39，CI 两条 success）
 
@@ -777,3 +777,40 @@ python capture.py --project pincontract-demo --header board_pins.h
   出来是 `DTS_LED_GPIOS_GPIOS`；现在标签优先、通用名不叠，重名才加行号区分。
 - 全量 476 条全绿（skipped=4）；覆盖率 86.32%（3896 语句漏 533）。
 - README 第六节加「设备树能回读」两段。
+## 真机现场再造（2026-12-12，v0.13.0）
+
+前几轮的「真实工程」都是读现成的：工程早先画好，工具只负责读。这一轮换成从空页
+开始，整块板由 CLI 画出来——验证的是「别人拿到这个工具，从零开始能不能走通」。
+
+### 现场怎么做的（全 CLI，无 GUI 点击）
+
+1. `easyeda project open --window <wid> --project-uuid <uuid> --allow-discard-unsaved`
+2. `easyeda doc ls` 拿页 uuid，`doc open <page-uuid>`（`sch read` 前必须先开页）
+3. `lib search` 拿器件 uuid → `sch place --lib --uuid --x --y --designator`
+   - ESP32-S3-WROOM-1（C9900163599，41 脚）→ U1
+   - 10k 0603（C2073738）→ R1
+   - 红色 0603 LED（C9900009051）→ D1
+4. `sch connect --pin U1:4 --kind net_label --net LED_CTRL` 等 10 条，5 个网络
+5. `sch save` → `result.saved=true`（必须拿到这个布尔，不拿等于没保存）
+6. `python capture.py --out live-snapshot.json` → 9 个器件 / 5 个网络
+7. `gen` 出 104 行头文件，0 错 0 警
+8. 故意把固件写成 `#define BOARD_U1_LED_CTRL 5`，`check` 报 `PIN_NUMBER_MISMATCH`
+
+### 真机才暴露的三个事实
+
+- **`components[]` 里混着非器件**：图框（`sheet`）与电源/网络标记（`netflag`）也在里面，
+  天生没有位号。旧代码按「器件缺位号」报警，一块干净板子一次冒出 6 条噪音。
+  修法：`_NON_PART_TYPES = frozenset({"sheet","netflag","netport","bus","graphic","text"})`，
+  命中就跳过、不记 dropped；真正的 `part` 缺位号仍然报。
+- **`footprint` 是对象不是字符串**：`{"libraryUuid":…,"name":"WIRELM-SMD_ESP32-S3-WROOM-1","uuid":…}`。
+  直接 `str()` 会把 Python repr 塞进头文件注释，取 `name` 才对（`_as_text`）。
+- **41 脚模块有 `EPAD=41`**：焊盘编号与 IO 编号不是一回事，`PIN_IS_MODULE_PAD` 那条码就是为它准备的。
+
+### 测试
+
+`tests/test_round15_live.py` 10 条，直接读 `fixtures/live-esp32s3-led.json`：
+器件三个存活 / 图框与 netflag 不告警 / 前提校验（原始快照里确实有 sheet 与 5 个 netflag）/
+真 part 缺位号仍报 / footprint 不含花括号 / 网表与 EDA 一致（GND degree=4 含 U1.1）/
+契约 0 错 0 警 / LED_CTRL 指向 U1.4=IO4 / 正确固件过 / 错脚号被抓。
+
+全量 486 条全绿（skipped=4）；覆盖率 86%（3900 语句漏 534）。
