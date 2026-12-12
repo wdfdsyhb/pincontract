@@ -66,7 +66,7 @@ CLAIMS: tuple[Claim, ...] = (
     Claim(
         "E04", "引脚契约输出",
         "gen 子命令把快照推导成固件侧契约，产出三类文件：board_pins.h 头文件（每个已连接网络一条宏，注释带工程名、图页、快照指纹和重生成命令）、PlatformIO 环境片段、逐脚中文表格。",
-        "pincontract/gen.py + cli cmd_gen",
+        "pincontract/contract.py + emit/c_header.py + cli gen",
         "python -m pincontract selfcheck  # V01,V13",
         ("case", "V01"),
         "V01 真跑生成头文件与 contract.json 产物；V13 另验 pio/zephyr/arduino 多生态导出。",
@@ -82,7 +82,7 @@ CLAIMS: tuple[Claim, ...] = (
     Claim(
         "E06", "引脚契约输出",
         "check 子命令扫描固件源码中已有的宏定义，逐条与原理图对照，报出编号漂移、网络改名、多主控争用同一网络等冲突",
-        "pincontract/check.py + cli cmd_check",
+        "pincontract/lint.py + cli check",
         "python -m pincontract selfcheck  # V03,V05,V06",
         ("case", "V03"),
         "V03 漂移、V05 多主控、V06 契约规则冲突分别真跑命中对应错误码。",

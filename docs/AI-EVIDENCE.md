@@ -5,9 +5,9 @@
 运行证据复用 selfcheck 的执行引擎：子进程真跑 CLI 或读真实文件，不读预设结果。
 
 - 版本：pincontract 0.10.1
-- 生成时间：2026-12-11T14:11:35Z
+- 生成时间：2026-12-12T07:01:04Z
 - 复现命令：`python -m pincontract evidence -o docs/AI-EVIDENCE.md`
-- 耗时：2.5s
+- 耗时：2.4s
 - 判定：**14/14** 条兑现
 
 | # | 立项章节 | 立项目标（逐字引用 goal-v2.txt） | 实现位置 | 复跑命令 | 真跑证据 | 判定 |
@@ -15,9 +15,9 @@
 | E01 | 输入与接入 | 工具通过官方 easyeda CLI 的 sch read 命令读取当前打开的工程页，取得每个器件、每个引脚及其所属网络的 JSON 快照。 | capture.py 调 easyeda sch read；不碰 GUI | `grep -n 'sch read' capture.py` | 含 sch read | ✅ |
 | E02 | 输入与接入 | 引脚到网络的映射来自官方制造网表，与原理图设计检查同源。 | fixtures 每脚带权威 net；NETLIST_MUTED 拒绝出结论 | `python -m pincontract selfcheck  # V07` | netlistAvailable=True；43/43 脚带权威 net 字段（26 脚接网） | ✅ |
 | E03 | 输入与接入 | 不解析截图，不做几何猜测，不绕过图形界面。 | 只读网表；V04 旧图配新固件不误报 | `python -m pincontract selfcheck  # V04` | rc=0 | ✅ |
-| E04 | 引脚契约输出 | gen 子命令把快照推导成固件侧契约，产出三类文件：board_pins.h 头文件（每个已连接网络一条宏，注释带工程名、图页、快照指纹和重生成命令）、PlatformIO 环境片段、逐脚中文表格。 | pincontract/gen.py + cli cmd_gen | `python -m pincontract selfcheck  # V01,V13` | rc=0 | ✅ |
+| E04 | 引脚契约输出 | gen 子命令把快照推导成固件侧契约，产出三类文件：board_pins.h 头文件（每个已连接网络一条宏，注释带工程名、图页、快照指纹和重生成命令）、PlatformIO 环境片段、逐脚中文表格。 | pincontract/contract.py + emit/c_header.py + cli gen | `python -m pincontract selfcheck  # V01,V13` | rc=0 | ✅ |
 | E05 | 引脚契约输出 | 注释带工程名、图页、快照指纹和重生成命令 | 头文件 banner（selfcheck artifact: header_evidence） | `python -m pincontract selfcheck  # V01` | rc=0 | ✅ |
-| E06 | 引脚契约输出 | check 子命令扫描固件源码中已有的宏定义，逐条与原理图对照，报出编号漂移、网络改名、多主控争用同一网络等冲突 | pincontract/check.py + cli cmd_check | `python -m pincontract selfcheck  # V03,V05,V06` | rc=2；命中 3/3 | ✅ |
+| E06 | 引脚契约输出 | check 子命令扫描固件源码中已有的宏定义，逐条与原理图对照，报出编号漂移、网络改名、多主控争用同一网络等冲突 | pincontract/lint.py + cli check | `python -m pincontract selfcheck  # V03,V05,V06` | rc=2；命中 3/3 | ✅ |
 | E07 | 引脚契约输出 | 每条给出文件、行号、宏名、期望值与原因 | 差异报告含 file/line/macro/expected/reason | `python -m pincontract selfcheck  # V03` | rc=2；命中 3/3 | ✅ |
 | E08 | 引脚契约输出 | 退出码 0、1、2，可直接挂进 CI 拦截合并请求。 | cmd_check 退出码语义 + action.yml | `python -m pincontract selfcheck  # V02(0)/V07(1)/V03(2)` | rc=1；命中 1/1 | ✅ |
 | E09 | 引脚契约输出 | fix 子命令对答案唯一的冲突就地改写并保留原代码风格，有歧义的只报不改。 | pincontract/fix.py；V09 fix→check 复验 | `python -m pincontract selfcheck  # V09` | rc=0；命中 2/2 | ✅ |
