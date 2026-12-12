@@ -777,6 +777,7 @@ python capture.py --project pincontract-demo --header board_pins.h
   出来是 `DTS_LED_GPIOS_GPIOS`；现在标签优先、通用名不叠，重名才加行号区分。
 - 全量 476 条全绿（skipped=4）；覆盖率 86.32%（3896 语句漏 533）。
 - README 第六节加「设备树能回读」两段。
+
 ## 真机现场再造（2026-12-12，v0.13.0）
 
 前几轮的「真实工程」都是读现成的：工程早先画好，工具只负责读。这一轮换成从空页
@@ -814,3 +815,42 @@ python capture.py --project pincontract-demo --header board_pins.h
 契约 0 错 0 警 / LED_CTRL 指向 U1.4=IO4 / 正确固件过 / 错脚号被抓。
 
 全量 486 条全绿（skipped=4）；覆盖率 86%（3900 语句漏 534）。
+
+## 成片补真机一幕（2026-12-12，v0.13.0 之后，纯文档与素材）
+
+上一版成片停在「换一份真机导出的工程」，缺了最关键的一句证明：这块板是我们今天
+在 EDA 里从空页画出来的。这一版把这一幕补进片子，顺手把几处与实测不符的数字改回真值。
+
+### 片子变了什么
+
+- 新增第 8 幕 `live`：`gen fixtures/live-esp32s3-led.json` 出 104 行头文件、零警告，
+  再拿 `#define BOARD_U1_LED_CTRL 5` 跑 `check`，报「应写 4」，退出码 2。
+- 幕数 16 → 17，时长 3 分 27 秒 → 3 分 50 秒（229.8s），体积 6.4 MB → 7.2 MB。
+- 结尾页「两份真机快照」改「三份」——live 快照也算一份。
+- 旁白改词后必须删 `demo/video/voice/<id>.mp3` 再重跑，否则缓存让你以为改了没生效。
+  这次 `end.mp3` 与 `real.mp3` 都是删掉重合成的。
+
+### 数字改回真值（都是跑出来才对上的）
+
+- 五页快照 `gen`：文档写「可分配脚 19 / 警告 2」，实跑是 **17 / 警告 4**。四条警告
+  逐条核过：两条 `DANGLING_SIGNAL`（I2C_SCL / I2C_SDA 只接主控）、两条
+  `RESERVED_PIN_USED`（IO0 / IO3 是 strap 脚）。旁白里的「十九只」同步改成十七。
+- `docs/SUBMIT.md` 的交付物行还是立项时的旧口径（32 条验收表 / 411 个测试 / 16 幕），
+  改为 34 / 486 / 17；README 验收表实际已到 34 条。
+
+### 现场链路断过一次，片子照实拍了
+
+第一次重跑时 EDA 停在别的工程上，`capture.py` 抓图页失败，成片里出现
+`EDA_CALL_FAILED` 与「获取所有器件失败」。这正是工具该有的行为（拿不到数据就报错
+退出，不出假报告），但演示片里不该有。修法：
+`easyeda project open --window <wid> --project-uuid <uuid> --allow-discard-unsaved`
+切回 `pincontract-demo`，`doc open aa947935cee9d394` 开图页，再重跑生成。
+教训：重出片前先 `easyeda health` 确认当前工程与激活图页，别假设它还在。
+
+### 发布
+
+- `demo/video/pincontract-demo.mp4` 7,191,969 字节，h264 + aac，1920×1080，229.75s。
+- Release v0.1.0 的视频附件已 `--clobber` 覆盖成新版（旧附件 6,427,531 字节）。
+- 线上播放页 https://wdfdsyhb.github.io/pincontract/ 已跟着 Pages 重建，
+  页面 badge 显示「17 幕 · 3 分 50 秒」，视频直链实测 200 / 7,191,969 字节。
+
