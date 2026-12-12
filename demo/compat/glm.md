@@ -3,8 +3,8 @@
 - 输入报告：demo/compat/report.json
 - 冲突条数：1
 - API 返回模型版本：glm-4.5-flash
-- 运行版本：pincontract 0.12.0（commit e89717f）
-- 时间：2026-12-12T16:24:45
+- 运行版本：pincontract 0.13.0（commit 4a3a0ba）
+- 时间：2026-12-12T17:05:48
 
 ## 模型输出
 
