@@ -602,7 +602,7 @@ pcbcheck 直接 import 并复用 is_mcu，主控清单与契约、--list-control
   新增 ruff lint job；矩阵扩到 ubuntu/windows × 3.10–3.13；覆盖率门禁 85%（当前 88.75%）。
 
 新增回归用例在 `tests/test_robustness.py`（33 条）与 `tests/test_ingest_edges.py`（29 条），
-每条对应评审里的一项。文档口径（版本 0.14.0 / 当前测试数 515 / 覆盖率 86%（4074 语句漏 552）/ 成片 17 幕 3 分 50 秒）已统一；上文各历史段落保留当时实测数。
+每条对应评审里的一项。文档口径（版本 0.14.0 / 当前测试数 515 / 覆盖率 86%（4075 语句漏 553）/ 成片 17 幕 3 分 50 秒）已统一；上文各历史段落保留当时实测数。
 
 ## 视频已重录并上线（当时 main = 2373b39，CI 两条 success）
 
@@ -938,5 +938,5 @@ C10 修了三处正则（`firmware_pin` / `reserved_reason` / `classify_pin`）�
 
 新增 `tests/test_round18_audit.py`（29 条，10 个 TestCase）：电源/地分类、主控识别、
 条件分支、跳过规则、八进制、规则表、CLI 契约、Markdown 转义、采集回填。
-全量 **515 条全绿（skipped=4）**，覆盖率 86%（4074 语句漏 552）。
+全量 **515 条全绿（skipped=4）**，覆盖率 86%（4075 语句漏 553）。
 诊断码 45 → 46（新增 `FIRMWARE_CONDITIONAL_DEFINE`）。
