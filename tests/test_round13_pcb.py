@@ -1,0 +1,166 @@
+"""round13：机械焊盘降级 + PCB 文档自动发现。
+
+背景：真实板子上安装孔（MH1/MP2/NP3）常被铜皮挂到 GND，原理图不画这些脚，
+旧逻辑会报 PCB_NET_MEMBER_MISMATCH error 卡 CI——评审实测这是最常见的假阳性。
+取舍：纯机械差异降 info；与真差异混合时 error 只按真实成员报，机械焊盘附注。
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import sys
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "fixtures"))
+
+import capture as cap  # noqa: E402
+from build_fixtures import CASE2  # noqa: E402
+from pincontract.cli import main  # noqa: E402
+from pincontract.ingest import parse_snapshot  # noqa: E402
+from pincontract.pcbcheck import _is_mechanical_pad, compare_pcb  # noqa: E402
+
+
+def snap_with_pcb(pcb_nets, sch_extra=None):
+    doc = json.loads(json.dumps(CASE2))
+    if sch_extra:
+        for net in doc["result"]["nets"]:
+            net["pins"].extend(sch_extra.get(net["net"], []))
+    doc["result"]["pcb"] = {
+        "available": True,
+        "boardName": "demo",
+        "nets": [
+            {"net": n, "pins": p, "degree": len(p)} for n, p in pcb_nets
+        ],
+    }
+    return parse_snapshot(doc)
+
+
+def pcb_mirror(snap):
+    return [(n.net, sorted(n.pins)) for n in snap.nets]
+
+
+class MechanicalPadTest(unittest.TestCase):
+    """板上多出的机械焊盘不算连接差异。"""
+
+    def setUp(self):
+        self.snap = parse_snapshot(json.loads(json.dumps(CASE2)))
+        self.net = self.snap.nets[0].net
+
+    def _with_extra(self, extra_key):
+        nets = pcb_mirror(self.snap)
+        return [(n, p + [extra_key] if n == self.net else p) for n, p in nets]
+
+    def test_pure_mechanical_difference_is_info(self):
+        """只有机械焊盘差异：info，且不再报 member mismatch。"""
+        conflicts = compare_pcb(snap_with_pcb(self._with_extra("MH1.1")))
+        codes = [c.code for c in conflicts]
+        self.assertIn("PCB_EXTRA_MECHANICAL_PAD", codes)
+        self.assertNotIn("PCB_NET_MEMBER_MISMATCH", codes)
+        target = next(c for c in conflicts if c.code == "PCB_EXTRA_MECHANICAL_PAD")
+        self.assertEqual(target.severity, "info")
+        self.assertIn("MH1.1", target.message)
+        self.assertIn("不算连接差异", target.message)
+
+    def test_mp_and_np_prefixes_also_mechanical(self):
+        for key in ("MP2.1", "NP3.4"):
+            conflicts = compare_pcb(snap_with_pcb(self._with_extra(key)))
+            codes = [c.code for c in conflicts]
+            self.assertIn("PCB_EXTRA_MECHANICAL_PAD", codes, key)
+            self.assertNotIn("PCB_NET_MEMBER_MISMATCH", codes, key)
+
+    def test_mixed_difference_reports_real_members_only(self):
+        """机械焊盘 + 真多脚：error 只按真实成员报，机械焊盘附注。"""
+        nets = []
+        for n, p in pcb_mirror(self.snap):
+            if n == self.net:
+                p = p + ["MH1.1", "X9.1"]
+            nets.append((n, p))
+        conflicts = compare_pcb(snap_with_pcb(nets))
+        target = next(c for c in conflicts if c.code == "PCB_NET_MEMBER_MISMATCH")
+        self.assertEqual(target.severity, "error")
+        self.assertIn("X9.1", target.message)
+        self.assertIn("另有机械焊盘 MH1.1", target.message)
+        # 机械焊盘不能混进「板上多」那一串里当真实成员
+        self.assertNotIn("板上多 MH1.1", target.message)
+
+    def test_schematic_side_mechanical_pad_still_error(self):
+        """原理图有、板上没有的机械脚仍是 error：板上孔没连平面是真发现。"""
+        nets = pcb_mirror(self.snap)
+        snap = snap_with_pcb(nets, sch_extra={self.net: ["MH1.1"]})
+        conflicts = compare_pcb(snap)
+        target = next(c for c in conflicts if c.code == "PCB_NET_MEMBER_MISMATCH")
+        self.assertEqual(target.severity, "error")
+        self.assertIn("板上缺 MH1.1", target.message)
+
+    def test_is_mechanical_pad_matcher(self):
+        for key in ("MH1.1", "MP2.3", "NP10.A1", "mh7.2"):
+            self.assertTrue(_is_mechanical_pad(key), key)
+        for key in ("R1.1", "U1.7", "MHX1.1", "MH1", "J2.A1"):
+            self.assertFalse(_is_mechanical_pad(key), key)
+
+
+class ListPcbDocsTest(unittest.TestCase):
+    """--with-pcb 不再依赖前景页，从 doc ls 自动发现 PCB 文档。"""
+
+    # doc ls 真实行格式：type name uuid（见 docs/NEXT.md 的 pcb PCB1 / schematic P1 <uuid>）
+    DOC_LS = (
+        "schematic P1 uuid-sch-1\n"
+        "★ schematic P2 uuid-sch-2\n"
+        "pcb demo-board uuid-pcb-main\n"
+        "schematic P3 uuid-sch-3\n"
+    )
+
+    def test_parses_pcb_lines_only(self):
+        with mock.patch.object(cap, "run_cli", lambda *a, **k: (0, self.DOC_LS)):
+            self.assertEqual(cap.list_pcb_docs("easyeda.exe", None), ["uuid-pcb-main"])
+
+    def test_star_marker_does_not_hide_active_pcb(self):
+        text = "★ pcb demo-board uuid-pcb-live\nschematic P1 uuid-sch-1\n"
+        with mock.patch.object(cap, "run_cli", lambda *a, **k: (0, text)):
+            self.assertEqual(cap.list_pcb_docs("easyeda.exe", None), ["uuid-pcb-live"])
+
+    def test_cli_failure_returns_empty(self):
+        with mock.patch.object(cap, "run_cli", lambda *a, **k: (1, "")):
+            self.assertEqual(cap.list_pcb_docs("easyeda.exe", None), [])
+
+    def test_project_flag_passed_through(self):
+        seen = {}
+
+        def fake(cli, *args):
+            seen["args"] = args
+            return 0, ""
+
+        with mock.patch.object(cap, "run_cli", fake):
+            cap.list_pcb_docs("easyeda.exe", "demo-proj")
+        self.assertIn("--project", seen["args"])
+        self.assertIn("demo-proj", seen["args"])
+
+
+class ErrorTableTest(unittest.TestCase):
+    """新码要能 errors 查到，码表总数同步。"""
+
+    def test_code_listed_and_counted(self):
+        buf = io.StringIO()
+        real = sys.stdout
+        sys.stdout = buf
+        try:
+            rc = main(["errors", "--code", "PCB_EXTRA_MECHANICAL_PAD"])
+        finally:
+            sys.stdout = real
+        self.assertEqual(rc, 0)
+        out = buf.getvalue()
+        self.assertIn("PCB_EXTRA_MECHANICAL_PAD", out)
+        self.assertIn("图板对账", out)
+
+    def test_table_has_45_codes(self):
+        from pincontract.errors import _TABLE
+        self.assertEqual(len(_TABLE), 45)
+
+
+if __name__ == "__main__":
+    unittest.main()

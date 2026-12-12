@@ -281,6 +281,22 @@ def list_schematic_pages(cli: str, project: str | None) -> list[str]:
     return pages
 
 
+def list_pcb_docs(cli: str, project: str | None) -> list[str]:
+    """从 doc ls 取全部 PCB 文档 uuid（--with-pcb 自动发现用）。"""
+    cmd = ["doc", "ls"]
+    if project:
+        cmd += ["--project", project]
+    code, out = run_cli(cli, *cmd)
+    if code != 0:
+        return []
+    docs = []
+    for line in out.splitlines():
+        parts = line.replace("★", " ").split()
+        if len(parts) >= 3 and parts[0].lower().startswith("pcb"):
+            docs.append(parts[-1])
+    return docs
+
+
 def read_page(cli: str, project: str | None, page: str) -> dict | None:
     """读单个图页，返回 body（失败返回 None 并打原因）。"""
     cmd = ["sch", "read"]
@@ -526,7 +542,18 @@ def main() -> int:
         print(f"器件名回填 {filled} 个（来自 sch list 的库型号）")
 
     if args.with_pcb and isinstance(body, dict):
-        pcb_block = fetch_pcb_nets(cli, args.project, args.pcb_doc)
+        # 自动发现：不给 --pcb-doc 时从 doc ls 找 PCB 文档，不再依赖"前景页恰好是板"。
+        pcb_doc = args.pcb_doc
+        if pcb_doc is None:
+            found = list_pcb_docs(cli, args.project)
+            if found:
+                pcb_doc = found[0]
+                if len(found) > 1:
+                    print("发现 {} 个 PCB 文档，用 {}；多板工程用 --pcb-doc 指定".format(
+                        len(found), pcb_doc), file=sys.stderr)
+                else:
+                    print("自动发现 PCB 文档 {}".format(pcb_doc))
+        pcb_block = fetch_pcb_nets(cli, args.project, pcb_doc)
         body["pcb"] = pcb_block
         if pcb_block.get("available"):
             n_pcb = len(pcb_block.get("nets", []))

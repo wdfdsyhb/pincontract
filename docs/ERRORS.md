@@ -73,6 +73,7 @@ warn 和 info 不阻断。
 | <a id="pcb_pin_swapped"></a>[PCB_PIN_SWAPPED](#pcb_pin_swapped) | error | 同一网络在原理图和 PCB 上的脚位不一致 | 核对两端焊盘编号体系 |
 | <a id="pcb_pad_number_differs"></a>[PCB_PAD_NUMBER_DIFFERS](#pcb_pad_number_differs) | info | 位号一致但焊盘号与原理图脚号不同 | 确认模块的编号映射 |
 | <a id="pcb_net_member_mismatch"></a>[PCB_NET_MEMBER_MISMATCH](#pcb_net_member_mismatch) | error | 网络的连接成员图板不一致 | 逐脚核对并同步两端 |
+| <a id="pcb_extra_mechanical_pad"></a>[PCB_EXTRA_MECHANICAL_PAD](#pcb_extra_mechanical_pad) | info | 板上网络多出的机械焊盘（安装孔/无网络脚），不算连接差异 | 无需处理；确认真连接则回原理图补画后重导网表 |
 | <a id="pcb_net_missing_in_schematic"></a>[PCB_NET_MISSING_IN_SCHEMATIC](#pcb_net_missing_in_schematic) | warn | PCB 上的网络在原理图里没有 | 检查板层孤立线或改板痕迹 |
 
 ## 一条特殊规则

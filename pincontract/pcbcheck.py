@@ -12,9 +12,23 @@ capture --with-pcb 写入的可选 pcb 块。没有这块就完全跳过，两�
 
 from __future__ import annotations
 
+import re
+
 from .lint import Conflict
 from .model import Snapshot
 from .roles import is_mcu
+
+
+# 机械焊盘位号：安装孔/无网络脚在板上的惯用位号（MH1/MP2/NP3）。
+# 这些脚常被铜皮/电源平面挂到 GND 上，原理图通常不画——不算连接差异。
+_MECH_DESIG = re.compile(r"^(MH|MP|NP)\d+$", re.IGNORECASE)
+
+
+def _is_mechanical_pad(key: str) -> bool:
+    """key 形如 designator.pin；没有点的裸位号不参与对账，直接放过。"""
+    if "." not in key:
+        return False
+    return bool(_MECH_DESIG.match(key.split(".", 1)[0]))
 
 
 def compare_pcb(snapshot: Snapshot) -> list[Conflict]:
@@ -113,6 +127,27 @@ def compare_pcb(snapshot: Snapshot) -> list[Conflict]:
         if not (only_sch or only_pcb):
             continue
 
+        # 板上多出来的机械焊盘（安装孔 MH1/MP2/NP3 挂电源平面）单独降级：
+        # 纯机械差异给 info 不卡 CI；与真差异（缺脚/多脚）混在一起时，
+        # error 只按真实成员报，机械焊盘在消息里附注说明。
+        mech_extra = {k for k in only_pcb if _is_mechanical_pad(k)}
+        real_only_pcb = [k for k in only_pcb if k not in mech_extra]
+        if mech_extra and not only_sch and not real_only_pcb:
+            conflicts.append(Conflict(
+                code="PCB_EXTRA_MECHANICAL_PAD",
+                severity="info",
+                macro=name,
+                firmware_pin=None,
+                schematic_pin=", ".join(sorted(members)),
+                net=name,
+                message="网络 {} 在板上多了机械焊盘（{}）——安装孔/无网络脚挂到电源平面上，"
+                        "原理图通常不画，不算连接差异".format(name, ", ".join(sorted(mech_extra))),
+                fix="无需处理；若这个脚其实是真连接，回原理图补画后重导网表",
+                file="",
+                line=0,
+            ))
+            continue
+
         # 焊盘号不等于原理图脚号是常事：连接器、多焊盘功率器件、自定义封装
         # 都可能用 A1/K2/MP 这类编号。此时按 designator.pin 严格比会报一堆假差异。
         # 先退一步按位号集合比：位号对得上就只提示「编号口径不同」，不算错误。
@@ -169,8 +204,9 @@ def compare_pcb(snapshot: Snapshot) -> list[Conflict]:
         parts = []
         if only_sch:
             parts.append("板上缺 {}".format(", ".join(only_sch)))
-        if only_pcb:
-            parts.append("板上多 {}".format(", ".join(only_pcb)))
+        if real_only_pcb:
+            parts.append("板上多 {}".format(", ".join(real_only_pcb)))
+        mech_note = "（另有机械焊盘 {}，不算差异）".format(", ".join(sorted(mech_extra))) if mech_extra else ""
         conflicts.append(Conflict(
             code="PCB_NET_MEMBER_MISMATCH",
             severity="error",
@@ -178,7 +214,7 @@ def compare_pcb(snapshot: Snapshot) -> list[Conflict]:
             firmware_pin=None,
             schematic_pin=", ".join(sorted(members)),
             net=name,
-            message="网络 {} 的连接图板不一致：{}".format(name, "；".join(parts)),
+            message="网络 {} 的连接图板不一致：{}{}".format(name, "；".join(parts), mech_note),
             fix="先在 EDA 里跑 pcb import-changes 同步网表；若板侧已对，核对这根线的走线/过孔",
             file="",
             line=0,
