@@ -192,7 +192,8 @@ def _run_all() -> int:
         "--json", str(WORK / "impact.json"),
     )
     print(f"   -> 退出码 {code}（只看这次改版引入的冲突）")
-    impacted = "改版影响" in out and "新增冲突 1 条" in out
+    # 0.11 起 APP_LED_ALT=4 落在改版后的空闲脚上，多一条 FIRMWARE_PIN_ON_SPARE warn，新增冲突 1→2 条
+    impacted = "改版影响" in out and "新增冲突 2 条" in out
 
     act(6, "看板：一页 HTML 说清引脚、冲突与本次变更", "评审和同事先看这个，不用读 JSON")
     code, out = run(

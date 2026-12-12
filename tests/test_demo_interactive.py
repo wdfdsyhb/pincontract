@@ -52,7 +52,7 @@ def fake_run_factory(record):
             out = "已写出头文件"
         elif args[0] == "impact":
             materialize(args)
-            out = "改版影响：新增冲突 1 条"
+            out = "改版影响：新增冲突 2 条"  # 0.11 起多一条 FIRMWARE_PIN_ON_SPARE，与 demo.py 断言同口径
         elif args[0] == "check":
             if "case2-esp32s3-repin.json" in joined:
                 if temp_firmware(args) and state["case2_fixed"]:
