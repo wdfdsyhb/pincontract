@@ -24,7 +24,8 @@ warn 和 info 不阻断。
 | 代码 | 级别 | 含义 | 怎么处理 |
 |---|---|---|---|
 | <a id="firmware_path_missing"></a>[FIRMWARE_PATH_MISSING](#firmware_path_missing) | error | 固件路径不存在，后续校验未执行 | 检查 --firmware 指的路径 |
-| <a id="firmware_no_source"></a>[FIRMWARE_NO_SOURCE](#firmware_no_source) | error | 目录里没有 .h/.hpp/.c/.cpp 源码 | 指到真正的固件源码目录 |
+| <a id="firmware_no_source"></a>[FIRMWARE_NO_SOURCE](#firmware_no_source) | error | 目录里没有可扫的源码（.h/.hh/.hpp/.c/.cc/.cpp/.inc/.ino/.cxx/.hxx） | 指到真正的固件源码目录 |
+| <a id="firmware_no_pins"></a>[FIRMWARE_NO_PINS](#firmware_no_pins) | error | 扫到了源码但认出 0 个引脚宏 | 检查宏名写法是否符合 pincontract gen 的命名，或换到正确目录 |
 | <a id="firmware_unreadable"></a>[FIRMWARE_UNREADABLE](#firmware_unreadable) | error | 文件读不到（权限或路径问题） | 检查文件权限 |
 | <a id="firmware_empty"></a>[FIRMWARE_EMPTY](#firmware_empty) | error | 文件是空的 | 空文件先删掉或填内容 |
 | <a id="firmware_binary"></a>[FIRMWARE_BINARY](#firmware_binary) | error | 文件含 NUL 字节，看起来是二进制 | 别把编译产物当源码传 |
@@ -35,6 +36,7 @@ warn 和 info 不阻断。
 | 代码 | 级别 | 含义 | 怎么处理 |
 |---|---|---|---|
 | <a id="no_controller"></a>[NO_CONTROLLER](#no_controller) | error | 快照里没识别出主控 MCU，无从生成契约 | 检查快照，或用 --controller 显式指定位号 |
+| <a id="controller_without_pins"></a>[CONTROLLER_WITHOUT_PINS](#controller_without_pins) | error | 主控进了契约但名下 0 只脚，契约是空壳 | 检查该器件的脚号是否为空，或换 --controller 位号 |
 | <a id="controller_not_found"></a>[CONTROLLER_NOT_FOUND](#controller_not_found) | error | --controller 指定的位号不在快照里 | 核对位号拼写 |
 | <a id="controller_forced"></a>[CONTROLLER_FORCED](#controller_forced) | info | 位号没被自动识别为主控，但被 --controller 强制纳入 | 确认这个位号确实是主控 |
 | <a id="component_without_designator"></a>[COMPONENT_WITHOUT_DESIGNATOR](#component_without_designator) | warn | 器件没有位号，已从契约中排除 | 到 EDA 里补位号 |
@@ -55,6 +57,7 @@ warn 和 info 不阻断。
 | <a id="pin_not_in_schematic"></a>[PIN_NOT_IN_SCHEMATIC](#pin_not_in_schematic) | warn | 原理图上没有这个固件引脚号 | 确认这个宏是不是多余的 |
 | <a id="pin_spare_stale"></a>[PIN_SPARE_STALE](#pin_spare_stale) | warn | 头文件把已接网络的脚当成空闲脚，头文件旧了 | 重新 gen 头文件 |
 | <a id="firmware_pin_on_reserved"></a>[FIRMWARE_PIN_ON_RESERVED](#firmware_pin_on_reserved) | error | 固件脚接在原理图的保留脚上 | 改接到可分配脚 |
+| <a id="firmware_pin_on_spare"></a>[FIRMWARE_PIN_ON_SPARE](#firmware_pin_on_spare) | warn | 宏对不上任何网络且指向空闲脚，老版本这里完全静默 | 确认是有意借用空闲脚（注释说明），否则换宏名或换脚 |
 | <a id="pin_is_module_pad"></a>[PIN_IS_MODULE_PAD](#pin_is_module_pad) | error | 把模块焊盘号当成 MCU IO 号写进固件 | 按 fix 建议写模块侧的脚名 |
 | <a id="net_shared_by_controllers"></a>[NET_SHARED_BY_CONTROLLERS](#net_shared_by_controllers) | error | 网络同时挂多个主控脚，固件不能各自当输出驱动 | 拆线或明确输入或高阻 |
 | <a id="net_not_in_schematic"></a>[NET_NOT_IN_SCHEMATIC](#net_not_in_schematic) | error | 宏名指向的网络在原理图里不存在 | 核对网络名或补线 |

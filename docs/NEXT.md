@@ -1,4 +1,4 @@
-# 当前状态（2026-12-11 更新，含 P0/P1 全部功能 + 展示与 CI 三件套 + selfcheck 一键验收 + 立项自证 + 页面数据驱动 + 展示层修复，v0.10.1）
+# 当前状态（2026-12-12 更新，含 P0/P1 全部功能 + 展示与 CI 三件套 + selfcheck 一键验收 + 立项自证 + 页面数据驱动 + 展示层修复 + 审计修复必修 1-5 与建议修 6-13，v0.10.1，未打新 tag）
 
 ## P0 功能：基线 / 改版影响 / HTML 看板（v0.4.0）
 
@@ -602,7 +602,7 @@ pcbcheck 直接 import 并复用 is_mcu，主控清单与契约、--list-control
   新增 ruff lint job；矩阵扩到 ubuntu/windows × 3.10–3.13；覆盖率门禁 85%（当前 88.75%）。
 
 新增回归用例在 `tests/test_robustness.py`（33 条）与 `tests/test_ingest_edges.py`（29 条），
-每条对应评审里的一项。文档口径（版本 0.10.1 / 当前测试数 411 / 覆盖率 85.27% / 成片 16 幕 3 分 27 秒）已统一；上文各历史段落保留当时实测数。
+每条对应评审里的一项。文档口径（版本 0.10.1 / 当前测试数 452 / 覆盖率 85.95% / 成片 16 幕 3 分 27 秒）已统一；上文各历史段落保留当时实测数。
 
 ## 视频已重录并上线（当时 main = 2373b39，CI 两条 success）
 
@@ -672,3 +672,42 @@ python capture.py --project pincontract-demo --header board_pins.h
   必须走后台 job。daemon 没有 `status` 子命令，只能打 `/health`。
 - daemon 端口 60832，日志在用户目录下 `.easyeda-agent/daemon.log`。
 - 生成物 `board_pins.h` / `snapshot.json` / `contract.json` 会落在仓库根，录完记得清掉。
+
+## 审计修复：必修 1-5 + 建议修 6-13（2026-12-12，v0.10.1 之后，未打新 tag）
+
+一轮全库审计抓出 5 个真 bug 和一批能力缺口，分两个 commit 落地。
+
+### 必修（真 bug，行为变化）
+
+- **假绿封死**：多页合并时任一页 `netlistAvailable` 不是 true，合并快照 `netlist_ok=False`
+  并记原因，摄取抛 `NETLIST_MUTED`；单页口径一致。以前字符串 'false' 会被当真值放过去。
+- **跨页器件并脚**：同名器件跨页脚号取并集；同号不同内容记 `mergeConflicts`（先见为准）；
+  两个 `primitiveId` 对不上直接报错退出。以前后页直接覆盖前页，丢脚不吭声。
+- **基线自吞**：`--baseline` 指向不存在的文件不再回退成「刚写出的结果」，直接退出码 1，
+  提示怎么初始化基线。
+- **回环误报**：`NET_SHARED_BY_CONTROLLERS` 按「不同主控数」判，同一主控自己的回环不再报
+  error（契约侧 `SAME_CONTROLLER_LOOPBACK` warn 保留，两边不再矛盾）。
+- **家族误锁**：IO19/IO20 的 USB 规则只锁 ESP32-S3/S2，老 ESP32-WROOM-32 不再误伤。
+
+### 建议修 6-13（能力补齐）
+
+- **STM32 HAL 能回流自验**：`GPIOx_PORT` + `GPIO_PIN_n` 配对归一（单边不成对不动，防假错）；
+  include 头按型号推断（F1/F4/G/H/L/W），`--hal-include` 可覆盖。
+- **`--prefix` 校验**：数字开头、带连字符这类非法前缀在 argparse 拦下（退出码 2）。
+- **主控 0 脚**：新增 `CONTROLLER_WITHOUT_PINS` error，不再生成 25 行空头文件还报成功。
+- **扫描扩围**：`.ino/.cxx/.hxx/.hh/.cc` 进固件扫描（与 watch 共享 `SOURCE_SUFFIXES`）；
+  认不出的宏全部记 note（限流 40 条，超出给汇总数），不再静默跳过。
+- **空闲脚告警**：固件宏落在空闲脚上给 `FIRMWARE_PIN_ON_SPARE` warn（以前静默）。
+- **capture 堵漏**：`--out` 指目录直接退出；读图页失败输出为空有守卫；网表静音且一个
+  输出物都没要时退出码 1；PCB 网表拆 `result` 包，被包裹时不再误判「板是空的」。
+- **小修**：`history` 的字符串 'false' 正确显示 no；Markdown 表格竖线转义；banner 注释
+  转义；`_print_controllers` 无主控退出码 3→0（让位给 fix dry-run）。
+- **规则表**：加 `msp430-p` / `pic-gp` 两个家族（`P1.0` / `GP5` 固件写法透传），家族 5→7。
+- **诊断码 41→44**：新增 `CONTROLLER_WITHOUT_PINS` / `FIRMWARE_NO_PINS` / `FIRMWARE_PIN_ON_SPARE`。
+- action.yml `install-ref` 默认钉 v0.10.1。
+
+### 测试与遗留
+
+- 全量 452 条全绿（skipped=4）；覆盖率 85.95%（pytest --cov，3802 语句漏 534）。
+- 遗留：DTS / zephyr overlay 的属性写法（`&gpio0 13` 这类）暂不支持——扫描器是 C-only，
+  后续单开一轮。
