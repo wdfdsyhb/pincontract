@@ -578,7 +578,7 @@ def build_scenes() -> list[Scene]:
     s.exit(rc)
     s.hold(1.2)
     scenes.append(s)
-    s = mk("end", "十四、测试", "515 条用例全部通过，零依赖纯标准库")
+    s = mk("end", "十四、测试", "517 条用例全部通过，零依赖纯标准库")
     rc, out = run([PY, "-m", "unittest", "discover", "-s", "tests"])
     s.cmd("python -m unittest discover -s tests")
     for ln in out.splitlines()[-4:]:
