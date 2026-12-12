@@ -13,3 +13,5 @@ venv/
 # 自己本地生成的产物请放 out/（已忽略）。
 # 旁白语音缓存（可重新合成，不入库）
 demo/video/voice/
+# 本机快照历史（capture --out 自动追加），随机器变化，不入库
+.pincontract/
