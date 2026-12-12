@@ -25,11 +25,18 @@ from pincontract.ingest import parse_snapshot  # noqa: E402
 from pincontract.pcbcheck import _is_mechanical_pad, compare_pcb  # noqa: E402
 
 
-def snap_with_pcb(pcb_nets, sch_extra=None):
+def snap_with_pcb(pcb_nets, sch_extra=None, sch_component=None):
     doc = json.loads(json.dumps(CASE2))
     if sch_extra:
         for net in doc["result"]["nets"]:
             net["pins"].extend(sch_extra.get(net["net"], []))
+    if sch_component:
+        desig, net = sch_component
+        doc["result"]["components"].append({
+            "designator": desig, "primitiveId": "prim-" + desig,
+            "componentType": "part", "name": "MountingHole",
+            "pins": [{"number": "1", "name": "", "net": net}],
+        })
     doc["result"]["pcb"] = {
         "available": True,
         "boardName": "demo",
@@ -89,9 +96,14 @@ class MechanicalPadTest(unittest.TestCase):
         self.assertNotIn("板上多 MH1.1", target.message)
 
     def test_schematic_side_mechanical_pad_still_error(self):
-        """原理图有、板上没有的机械脚仍是 error：板上孔没连平面是真发现。"""
+        """原理图有、板上没有的机械脚仍是 error：板上孔没连平面是真发现。
+
+        注意原理图侧必须真有 MH1 这个器件：只有网表写 MH1.1 而没有器件的，
+        现在会被 ingest 当幽灵成员剔除（NET_MEMBER_GHOST），那属于坏数据，
+        不是「图上画了孔、板上没连」。
+        """
         nets = pcb_mirror(self.snap)
-        snap = snap_with_pcb(nets, sch_extra={self.net: ["MH1.1"]})
+        snap = snap_with_pcb(nets, sch_extra={self.net: ["MH1.1"]}, sch_component=("MH1", self.net))
         conflicts = compare_pcb(snap)
         target = next(c for c in conflicts if c.code == "PCB_NET_MEMBER_MISMATCH")
         self.assertEqual(target.severity, "error")
@@ -157,10 +169,12 @@ class ErrorTableTest(unittest.TestCase):
         self.assertIn("PCB_EXTRA_MECHANICAL_PAD", out)
         self.assertIn("图板对账", out)
 
-    def test_table_has_46_codes(self):
+    def test_table_has_50_codes(self):
         from pincontract.errors import _TABLE
-        # 45 → 46：第十八轮加 FIRMWARE_CONDITIONAL_DEFINE（条件编译分支求不出时降级用）
-        self.assertEqual(len(_TABLE), 46)
+        # 45 → 46（第十八轮 FIRMWARE_CONDITIONAL_DEFINE）
+        # 46 → 50（第十九轮：DUPLICATE_DESIGNATOR_NO_ID / NET_MEMBER_GHOST /
+        #          PCB_EXTRA_TEST_PAD / COMP_METADATA_CHANGED）
+        self.assertEqual(len(_TABLE), 50)
 
 
 if __name__ == "__main__":

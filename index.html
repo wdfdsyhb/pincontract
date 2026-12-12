@@ -47,6 +47,8 @@
   td.cmd,td.ev,td.impl{overflow-wrap:break-word;word-break:normal}
   .tbl-box::-webkit-scrollbar{height:8px}
   .tbl-box::-webkit-scrollbar-thumb{background:var(--line);border-radius:4px}
+  .scroll-hint{font-size:12px;color:var(--mute);margin:0 0 8px;transition:opacity .2s ease}
+  .scroll-hint.at-end{opacity:.35}
   .sec-note{font-size:12px;color:var(--mute);margin:2px 0 12px}
   tr:last-child td{border-bottom:0}
   tr:hover td{background:var(--card2)}
@@ -81,7 +83,7 @@
   <section>
     <h2>一键验收 <span class="badge ok" id="sc-badge">14 / 14 通过</span></h2>
     <!-- SELFCHECK:START 由 tools/render_site.py 从 out/selfcheck.md 生成，勿手改 -->
-    <p class="src">数据来自 <code>out/selfcheck.md</code> 真实产物：命令 <code>python -m pincontract selfcheck --with-tests -o out/selfcheck.md</code>，2026-12-12T07:19:24Z 跑出，总计 14 项。每条都用子进程真跑，不读预设结果。</p>
+    <p class="src">数据来自 <code>out/selfcheck.md</code> 真实产物：命令 <code>python -m pincontract selfcheck --with-tests -o out/selfcheck.md</code>，2026-12-12T15:28:18Z 跑出，总计 14 项。每条都用子进程真跑，不读预设结果。</p>
     <div class="tbl-box">
       <table>
         <thead><tr><th>#</th><th>验收项</th><th>对应</th><th>期望</th><th>实测</th><th>结果</th></tr></thead>
@@ -108,8 +110,9 @@
 
   <section>
     <h2>立项自证 <span class="badge ok" id="ev-badge">14 / 14 兑现</span></h2>
+    <p class="scroll-hint" id="ev-scroll-hint" hidden>← 表格有 7 列，左右滑动看完整内容 →</p>
     <!-- EVIDENCE:START 由 tools/render_site.py 从 docs/AI-EVIDENCE.md 生成，勿手改 -->
-    <p class="src">逐条对照报名时提交的项目目标 <code>docs/goal-v2.txt</code>，逐字引用原文。复现：<code>python -m pincontract evidence -o docs/AI-EVIDENCE.md</code>，2026-12-12T07:19:31Z 跑出，判定 14/14 条兑现。</p>
+    <p class="src">逐条对照报名时提交的项目目标 <code>docs/goal-v2.txt</code>，逐字引用原文。复现：<code>python -m pincontract evidence -o docs/AI-EVIDENCE.md</code>，2026-12-12T15:27:58Z 跑出，判定 14/14 条兑现。</p>
     <div class="tbl-box">
       <table class="fixed">
         <colgroup><col style="width:5%"><col style="width:8%"><col style="width:31%">
@@ -145,6 +148,28 @@
       <span><a href="README.md">README</a></span>
     </div>
   </section>
+<script>
+(function () {
+  function wire() {
+    var badge = document.getElementById("ev-badge");
+    var hint = document.getElementById("ev-scroll-hint");
+    if (!badge || !hint) return;
+    var sec = badge.closest("section");
+    var box = sec && sec.querySelector(".tbl-box");
+    if (!box) return;
+    function upd() {
+      var over = box.scrollWidth - box.clientWidth > 4;
+      hint.hidden = !over;
+      if (over) hint.classList.toggle("at-end", box.scrollLeft + box.clientWidth >= box.scrollWidth - 4);
+    }
+    box.addEventListener("scroll", upd, { passive: true });
+    window.addEventListener("resize", upd);
+    upd();
+  }
+  if (document.readyState !== "loading") wire();
+  else document.addEventListener("DOMContentLoaded", wire);
+})();
+</script>
 </main>
 </body>
 </html>

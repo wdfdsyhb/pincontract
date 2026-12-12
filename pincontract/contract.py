@@ -490,6 +490,31 @@ def build_contract(
                     fix="核对合并后的器件脚是否完整；同号不同内容的脚以原理图为准",
                 )
             )
+        elif item.get("kind") == "net_dropped":
+            issues.append(
+                Issue(
+                    code="NET_MEMBER_GHOST",
+                    severity="warn",
+                    subject=str(item.get("net") or "-"),
+                    message="网络 {} 的成员全不在任何器件脚上，整条已剔除".format(
+                        item.get("net") or "-"),
+                    fix="网表可能过期或导出缺页，重新跑 easyeda sch read 取快照",
+                )
+            )
+        elif item.get("kind") == "net_member":
+            # 网表里的成员脚不在任何器件上：契约剔除了它，但要留痕——
+            # 静默剔除会让"图侧少一只脚"和"板侧多一只脚"各自成谜。
+            pins = item.get("pins") or []
+            issues.append(
+                Issue(
+                    code="NET_MEMBER_GHOST",
+                    severity="warn",
+                    subject=str(item.get("net") or "-"),
+                    message="网络 {} 的成员 {} 不在任何器件脚上，已从契约剔除".format(
+                        item.get("net") or "-", ",".join(pins) or "无"),
+                    fix="网表可能过期或导出缺页，重新跑 easyeda sch read 取快照",
+                )
+            )
         elif item.get("kind") == "pin":
             issues.append(
                 Issue(

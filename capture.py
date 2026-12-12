@@ -306,7 +306,11 @@ def list_pcb_docs(cli: str, project: str | None) -> list[str]:
 
 
 def read_page(cli: str, project: str | None, page: str) -> dict | None:
-    """读单个图页，返回 body（失败返回 None 并打原因）。"""
+    """读单个图页，返回整份响应（含外层 context）；失败返回 None 并打原因。
+
+    返回整份而不是只返回 body：外层 context 里带 documentUuid / projectName，
+    旧写法只留 body，合并后工程名只能退回快照文件名、图页只能显示 uuid。
+    """
     cmd = ["sch", "read"]
     if project:
         cmd += ["--project", project]
@@ -320,8 +324,22 @@ def read_page(cli: str, project: str | None, page: str) -> dict | None:
     if doc is None:
         print(f"警告：图页 {page} 的输出里找不到 JSON", file=sys.stderr)
         return None
-    body = doc.get("result") if isinstance(doc, dict) and "result" in doc else doc
-    return body if isinstance(body, dict) else None
+    return doc if isinstance(doc, dict) else None
+
+
+def stamp_provenance(body: dict, project: str | None, page: str | None) -> None:
+    """把工程名与图页写进快照正文。
+
+    sch read 的 body 本身没有 page/project 字段，只有外层 context 带 documentUuid。
+    不显式补的话，头文件 banner 的"图页"会变成一串 uuid、history 里的工程名退成 "-"。
+    ingest 先读 body、读不到才退到 context，所以这里写进去是最靠前的一道。
+    """
+    if not isinstance(body, dict):
+        return
+    if project:
+        body["project"] = project
+    if page:
+        body["page"] = page
 
 
 def merge_pages(bodies: list[dict], page_ids: list[str] | None = None) -> dict:
@@ -498,11 +516,18 @@ def main() -> int:
         bodies = []
         read_ids = []
         failed = []
+        contexts: list[dict] = []
         for pid in page_ids:
             got = read_page(cli, args.project, pid)
             if got:
-                bodies.append(got)
+                inner = got.get("result") if isinstance(got.get("result"), dict) else got
+                if not isinstance(inner, dict):
+                    failed.append(pid)
+                    continue
+                bodies.append(inner)
                 read_ids.append(pid)
+                if isinstance(got.get("context"), dict):
+                    contexts.append(got["context"])
             else:
                 failed.append(pid)
         if not bodies:
@@ -517,6 +542,18 @@ def main() -> int:
             )
         body = merge_pages(bodies, read_ids)
         doc = {"result": body}
+        # 合并时保留外层 context：ingest 用它取 projectName / documentUuid。
+        # 旧写法 {"result": body} 把 context 整块丢掉，--all-pages 不带 --project 时
+        # history 里的工程名会退成 "-"。
+        if contexts:
+            merged_ctx: dict = {}
+            for ctx in contexts:
+                for k, v in ctx.items():
+                    merged_ctx.setdefault(k, v)
+            doc["context"] = merged_ctx
+        # 显式写溯源：sch read 的 body 里没有 page/project 字段，不补的话
+        # 头文件 banner 的"图页"只能落到 documentUuid 上。
+        stamp_provenance(body, args.project, body.get("page") or args.page or "整张原理图")
         print(f"多页合并：{len(bodies)}/{len(page_ids)} 页成功，{body['componentCount']} 个器件，{body['netCount']} 个网络")
         # 合并后的页名是「N 页合并：…」这种溯源标签，不能当 --doc 用（不是真实页 uuid）。
         # 旧逻辑只拿第一张页去 enrich，其它页的 ={Manufacturer Part} 一个都回填不上。
@@ -543,6 +580,9 @@ def main() -> int:
         # 官方返回可能是 {result: ...} 包裹，也可能直接是正文；两种都存原样，交给 ingest 判。
         body = doc.get("result") if isinstance(doc, dict) and "result" in doc else doc
         enrich_page = args.page
+        # 单页也要把溯源写进 body：ingest 先读 body，读不到才退到外层 context，
+        # 而单页 sch read 的 body 本身没有 page/project。
+        stamp_provenance(body, args.project, args.page)
     muted = False
     if isinstance(body, dict) and _as_flag(body.get("netlistAvailable")) is False:
         muted = True

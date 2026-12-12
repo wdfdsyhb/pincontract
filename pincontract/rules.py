@@ -74,6 +74,11 @@ def check(path: str | Path, *, contract: dict[str, Any] | None = None) -> RuleRe
     """
     p = Path(path)
     report = RuleReport(path=str(p))
+    # 目录要单独判：Windows 上 read_text 一个目录抛的是 PermissionError，
+    # 报出来变成"读不到：[Errno 13] Permission denied"，用户会去查权限而不是查路径。
+    if p.is_dir():
+        report.issues.append(RuleIssue("error", str(p), "这是目录不是文件，--rules 要指到 JSON 规则表"))
+        return report
     try:
         doc = json.loads(p.read_text(encoding="utf-8"))
     except OSError as exc:

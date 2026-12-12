@@ -174,6 +174,15 @@ def parse_snapshot(
                 )
             )
         if designator in seen:
+            # primitiveId 是"这是同一个物理器件"的唯一凭据。两边都为空时
+            # 空 == 空 会静默走合并分支，把两个真实不同的器件（或一份坏导出）
+            # 当成"分段导出"合并，脚被悄悄并到一起。没有身份就不能合并。
+            if not seen[designator] and not primitive_id:
+                raise IngestError(
+                    "DUPLICATE_DESIGNATOR_NO_ID",
+                    f"位号 {designator} 重复出现，但两条记录都没有 primitiveId，"
+                    "无法证明是同一个器件的分段导出。先确认原理图上没有重号，或用新版 easyeda 重抓快照",
+                )
             if seen[designator] == primitive_id:
                 # 同一 primitiveId 的分段记录：按脚号并进已有器件，不整条丢。
                 existing = components_by_desig[designator]
@@ -234,6 +243,14 @@ def parse_snapshot(
 
     components.sort(key=lambda c: _designator_sort_key(c.designator))
 
+    # 权威网表里的成员必须真在该器件的脚上。不校验的话，幽灵成员
+    # （U1.9，而 U1 只有 1 号脚）在 signals 里消失、在 pcbcheck 里却参与对账，
+    # 图侧和板侧用的不是同一份成员表，会出现"契约没这条信号、PCB 却说缺/多"。
+    known_pins: set[str] = set()
+    for c in components:
+        for p in c.pins:
+            known_pins.add(c.designator + "." + p.number)
+
     nets: list[Net] = []
     for n in body.get("nets") or []:
         if not isinstance(n, dict):
@@ -242,6 +259,24 @@ def parse_snapshot(
         if not name:
             continue
         keys = tuple(str(k) for k in (n.get("pins") or []))
+        ghosts = [k for k in keys if k not in known_pins]
+        if ghosts:
+            dropped.append({
+                "kind": "net_member",
+                "reason": "网络 {} 的成员不在任何器件脚上，已剔除".format(name),
+                "net": name,
+                "pins": ghosts,
+            })
+            keys = tuple(k for k in keys if k in known_pins)
+            if not keys:
+                # 成员全是幽灵：这条网在器件上根本不存在，留着会变成
+                # 「契约里没这只脚、PCB 却说缺/多」的矛盾数据。
+                dropped.append({
+                    "kind": "net_dropped",
+                    "reason": "网络 {} 的成员全不在任何器件脚上，整条剔除".format(name),
+                    "net": name,
+                })
+                continue
         nets.append(
             Net(
                 net=name,
@@ -262,13 +297,20 @@ def parse_snapshot(
     # 区分"没启用 PCB 对账"（pcb 块整个不存在）和"带了 --with-pcb 但抓取失败"
     # （pcb 块存在、available=false、带 note）。后者必须浮出来，否则 CI 分不清
     # 用户压根没抓和抓了没抓到，会把失败当成功放行。
+    # 畸形 pcb 块（"pcb": "oops" / [] / 数字）必须当"抓了没抓到"报出来：
+    # 旧写法 isinstance 为假 → pcb_capture_failed=False，整块静默跳过，
+    # CI 把一份坏快照当"没启用第三层校验"放行。
+    pcb_malformed = pcb_body is not None and not isinstance(pcb_body, dict)
     pcb_flag = _as_flag(pcb_body.get("available")) if isinstance(pcb_body, dict) else None
     # 字符串 "false"/"0"/"no" 必须和布尔 False 一样按抓失败处理；否则真值判定
     # 会把它当 available=true，后面 nets 是空的，冒出一堆 PCB_NET_MISSING_IN_BOARD。
     # available 为 null 或垃圾值也算抓失败：pcb 块在手却拿不到可用标志，
     # 和布尔 false 一样是「抓了没抓到」，不能静默跳过让 CI 放行。
-    pcb_capture_failed = isinstance(pcb_body, dict) and pcb_flag is not True
-    pcb_failure_note = str(pcb_body.get("note") or "") if pcb_capture_failed else ""
+    pcb_capture_failed = pcb_malformed or (isinstance(pcb_body, dict) and pcb_flag is not True)
+    if pcb_malformed:
+        pcb_failure_note = "pcb 块不是对象（{}），无法判读抓取结果".format(type(pcb_body).__name__)
+    else:
+        pcb_failure_note = str(pcb_body.get("note") or "") if pcb_capture_failed else ""
     if pcb_flag is True:
         pcb_available = True
         for n in pcb_body.get("nets") or []:

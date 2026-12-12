@@ -223,7 +223,9 @@ def main() -> int:
     if new == old:
         print("index.html 已是最新，无需改动")
         return 0
-    SITE.write_text(new, encoding="utf-8")
+    # 显式 LF：Windows 上 write_text 默认写 CRLF，一次重生成就是整文件 diff，
+    # 评审看不出真改了什么，CI 的 git diff --exit-code 也会误报。
+    SITE.write_text(new, encoding="utf-8", newline="\n")
     print("index.html 已更新")
     return 0
 

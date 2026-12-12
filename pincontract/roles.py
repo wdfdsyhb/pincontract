@@ -217,7 +217,11 @@ def is_rail_net(net: str | None, is_global: bool = False) -> bool:
         return False
     if _RAIL_RE.match(n):
         return True
-    return is_global and bool(re.search(r"gnd|vcc|vdd|vss|vbat|vbus", n, re.IGNORECASE))
+    # 全局网络名里含 vcc/vdd/vss/vbat/vbus 才兜底成电源轨。
+    # 原来这里连 gnd 也算，于是 MY_GND_PLANE 这种自定义地会被判成"电源"：
+    # is_ground_net 认不出（_GROUND_RE 只收标准写法）、is_rail_net 又收下，
+    # 接在上面的脚被标成 power 而不是 ground，固件写宏还会被当电源轨跳过。
+    return is_global and bool(re.search(r"vcc|vdd|vss|vbat|vbus", n, re.IGNORECASE))
 
 
 def is_power_net(net: str | None, is_global: bool = False) -> bool:
@@ -234,7 +238,11 @@ def is_ground_net(net: str | None, is_global: bool = False) -> bool:
     n = net.strip()
     if _RAIL_SIGNAL_SUFFIX.search(n):
         return False
-    return bool(_GROUND_RE.match(n))
+    if _GROUND_RE.match(n):
+        return True
+    # 全局网络里的自定义地（MY_GND_PLANE / GND_PLANE_2）按词边界认地。
+    # 不加这条，它会掉进 is_rail_net 的兜底被当成电源轨，角色判反。
+    return is_global and bool(re.search(r"(?:^|_)GND(?:_|$)", n, re.IGNORECASE))
 
 
 def classify_pin(pin_name: str, pin_number: str, net: str | None, net_is_global: bool) -> PinRole:

@@ -10,6 +10,7 @@ warn 和 info 不阻断。
 
 | 代码 | 级别 | 含义 | 怎么处理 |
 |---|---|---|---|
+| <a id="comp_metadata_changed"></a>[COMP_METADATA_CHANGED](#comp_metadata_changed) | info | 器件元数据（供应商编号/库型号）被补齐或改写，不算换料 | 无需处理；确认不是真换了器件即可 |
 | <a id="snapshot_unreadable"></a>[SNAPSHOT_UNREADABLE](#snapshot_unreadable) | error | 读不到快照文件（路径错或权限问题） | 检查 --snapshot 路径与文件权限 |
 | <a id="snapshot_not_json"></a>[SNAPSHOT_NOT_JSON](#snapshot_not_json) | error | 快照文件不是合法 JSON | 用 easyeda sch read 重新生成，别手写一半 |
 | <a id="snapshot_shape"></a>[SNAPSHOT_SHAPE](#snapshot_shape) | error | 快照顶层不是对象 | 确认导出的是 sch read 的完整 JSON |
@@ -17,6 +18,8 @@ warn 和 info 不阻断。
 | <a id="netlist_muted"></a>[NETLIST_MUTED](#netlist_muted) | error | 网表不可用（netlistAvailable=false），所有脚 net 都是 null | 先看 netlistError 原因，修 EDA 连接后重取快照 |
 | <a id="netlist_flag_missing"></a>[NETLIST_FLAG_MISSING](#netlist_flag_missing) | error | 快照缺 netlistAvailable 字段，无法证明网表可信 | 用 easyeda 1.25.2 的 sch read 重取 |
 | <a id="duplicate_designator"></a>[DUPLICATE_DESIGNATOR](#duplicate_designator) | error | 同一位号出现在多个 primitiveId 上，身份不明 | 到 EDA 里改掉重复位号再重新抓 |
+| <a id="duplicate_designator_no_id"></a>[DUPLICATE_DESIGNATOR_NO_ID](#duplicate_designator_no_id) | error | 同一位号重复出现且两条记录都没有 primitiveId，无法证明是分段导出 | 确认原理图没有重号，或用新版 easyeda 重抓快照 |
+| <a id="net_member_ghost"></a>[NET_MEMBER_GHOST](#net_member_ghost) | warn | 网络里的成员脚不在任何器件上，已从契约剔除 | 检查网表是否过期，重新 sch read 取快照 |
 | <a id="no_components"></a>[NO_COMPONENTS](#no_components) | error | 快照里没有任何器件，通常是空页或页没加载 | 确认原理图页已加载且非空 |
 
 ## 固件扫描
@@ -75,6 +78,7 @@ warn 和 info 不阻断。
 | <a id="pcb_pad_number_differs"></a>[PCB_PAD_NUMBER_DIFFERS](#pcb_pad_number_differs) | info | 位号一致但焊盘号与原理图脚号不同 | 确认模块的编号映射 |
 | <a id="pcb_net_member_mismatch"></a>[PCB_NET_MEMBER_MISMATCH](#pcb_net_member_mismatch) | error | 网络的连接成员图板不一致 | 逐脚核对并同步两端 |
 | <a id="pcb_extra_mechanical_pad"></a>[PCB_EXTRA_MECHANICAL_PAD](#pcb_extra_mechanical_pad) | info | 板上网络多出的机械焊盘（安装孔/无网络脚），不算连接差异 | 无需处理；确认真连接则回原理图补画后重导网表 |
+| <a id="pcb_extra_test_pad"></a>[PCB_EXTRA_TEST_PAD](#pcb_extra_test_pad) | info | 板上网络多出的测试点/基准点焊盘（TP/FT/FID），不算连接差异 | 无需处理；确认真连接则回原理图补画后重导网表 |
 | <a id="pcb_net_missing_in_schematic"></a>[PCB_NET_MISSING_IN_SCHEMATIC](#pcb_net_missing_in_schematic) | warn | PCB 上的网络在原理图里没有 | 检查板层孤立线或改板痕迹 |
 
 ## 一条特殊规则

@@ -1066,8 +1066,12 @@ def cmd_selfcheck(args: argparse.Namespace) -> int:
         out, with_tests=bool(getattr(args, "with_tests", False))
     )
     if getattr(args, "with_evidence", False):
-        # 立项自证另出一份，避免和验收报告混在一起
-        ev_out = str(Path(out).with_name("ai-evidence.md")) if out else None
+        # 立项自证默认落到 docs/AI-EVIDENCE.md —— 那是在线页读的同一份文件。
+        # 以前写成 out/ai-evidence.md，CI 只校验 docs/ 里那份，于是代码变了、
+        # 证据没变，CI 照样绿（评审实测到的假绿）。
+        ev_out = getattr(args, "evidence_out", None) or str(
+            evidence_mod.ROOT / "docs" / "AI-EVIDENCE.md"
+        )
         ev_rc = evidence_mod.run_evidence(ev_out, quiet=False)
         if rc == 0 and ev_rc != 0:
             rc = ev_rc
@@ -1217,6 +1221,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="把单元测试套件的通过情况也算一项验收")
     sc.add_argument("--with-evidence", action="store_true",
                    help="额外生成立项自证报告（报名目标逐条对照实现与真跑证据）")
+    sc.add_argument("--evidence-out", metavar="FILE",
+                   help="立项自证报告路径（默认 docs/AI-EVIDENCE.md，与在线页同一份真源）")
     sc.set_defaults(func=cmd_selfcheck)
     ev = sub.add_parser("evidence", help="立项自证：报名目标逐条对照实现与真跑证据")
     ev.add_argument("-o", "--out", help="Markdown 报告输出路径；省略则打到 stdout")

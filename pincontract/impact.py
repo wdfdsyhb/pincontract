@@ -115,6 +115,12 @@ def analyse(
     firmware_note: str | None = None,
 ) -> ImpactReport:
     changes = diff_snapshots(old_snap, new_snap)
+    # 空列表不是"扫过且干净"：一个宏都没认出来时，lint 会把每条信号都算成
+    # 「改版新引入的缺失」，而事实是一条都没比对过。库调用没有 CLI 那层守卫，
+    # 这里必须自己把 firmware_scanned 降成 False，报告写「未核对」而不是"没有新冲突"。
+    if firmware_pins is not None and not firmware_pins and firmware_scanned is None:
+        firmware_scanned = False
+        firmware_note = firmware_note or "固件里认出 0 个引脚宏，固件侧一条都没比对"
     report = ImpactReport(
         changes=changes,
         # firmware_pins 为 None 表示压根没给固件；非 None（空列表也算）表示扫过。

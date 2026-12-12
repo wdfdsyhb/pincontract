@@ -51,6 +51,11 @@ jobs:
         run: python -m pincontract selfcheck --with-tests --with-evidence -o out/selfcheck.md
       - name: 在线演示页与真产物一致（页面不许手写数据）
         run: python tools/render_site.py --check
+      - name: 真产物已写回仓库（evidence 不许停在旧版本）
+        # 只跑 render_site --check 不够：它证明「页面 = docs 里那份」，
+        # 证明不了「docs 里那份 = 代码现在的真跑结果」。代码改了、证据没重生成，
+        # 页面照样一致、CI 照样绿——评审实测到的假绿。
+        run: python tools/check_fresh.py
 
   e2e:
     # 端到端自检：不依赖 EDA 窗口，用 fixtures 快照跑真实 CLI。

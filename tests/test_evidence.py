@@ -96,11 +96,41 @@ class EvidenceTests(unittest.TestCase):
         rc.assert_called_once()
 
     def test_docs_ai_evidence_in_sync(self):
+        """docs 里那份必须是现在这套 claim 渲染出来的，不是半年前的残本。
+
+        原来只断言「每个 id 出现过」——E06 写死的 gen.py/check.py 这种死路径
+        能一直绿。现在逐行比 impl / command 与真值，并卡住 claim 条数。
+        """
         doc = ROOT / "docs" / "AI-EVIDENCE.md"
         self.assertTrue(doc.exists(), "先 python -m pincontract evidence -o docs/AI-EVIDENCE.md")
         text = doc.read_text(encoding="utf-8")
+        self.assertEqual(text.count("\r\n"), 0, "docs/AI-EVIDENCE.md 必须是 LF")
+        rows = [ln for ln in text.splitlines() if ln.startswith("| E")]
+        self.assertEqual(len(rows), len(ev.CLAIMS),
+                         "表格行数与 CLAIMS 条数不一致：文档停在旧版本")
         for c in ev.CLAIMS:
-            self.assertIn(c.id, text)
+            # 该 claim 的那一行必须同时带实现位置与复跑命令
+            hit = [ln for ln in rows if ln.startswith("| " + c.id + " |")]
+            self.assertEqual(len(hit), 1, c.id + " 在表里出现次数不对")
+            self.assertIn(c.impl, hit[0], c.id + " 的实现位置与代码不一致")
+            self.assertIn(c.command, hit[0], c.id + " 的复跑命令与代码不一致")
+            self.assertIn(c.quote.replace("|", "\\|")[:20], hit[0],
+                          c.id + " 的立项引用与 goal-v2 不一致")
+        # 判定必须是全绿，且条数与 claim 数一致
+        self.assertIn("- 判定：**{}/{}** 条兑现".format(len(ev.CLAIMS), len(ev.CLAIMS)), text)
+
+    def test_check_fresh_script_detects_stale(self):
+        """tools/check_fresh.py 是 CI 的真假绿闸门，本身也要能判红。"""
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "check_fresh", ROOT / "tools" / "check_fresh.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        a = "- 生成时间：2026-01-01T00:00:00Z\n- 耗时：1.2s\n| E01 | x |"
+        b = "- 生成时间：2027-02-02T00:00:00Z\n- 耗时：9.9s\n| E01 | x |"
+        self.assertEqual(mod.normalize(a), mod.normalize(b),
+                         "随时间变化的两行必须被抹平，否则每次跑都红")
+        self.assertNotEqual(mod.normalize(a), mod.normalize(a.replace("| E01 | x |", "| E01 | y |")))
 
 
 if __name__ == "__main__":

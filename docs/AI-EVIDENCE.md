@@ -4,8 +4,8 @@
 不是重新发明的验收表。每条给出实现位置、可复跑命令与真跑证据。
 运行证据复用 selfcheck 的执行引擎：子进程真跑 CLI 或读真实文件，不读预设结果。
 
-- 版本：pincontract 0.14.0
-- 生成时间：2026-12-12T10:41:21Z
+- 版本：pincontract 0.15.0
+- 生成时间：2026-12-12T15:27:58Z
 - 复现命令：`python -m pincontract evidence -o docs/AI-EVIDENCE.md`
 - 耗时：2.2s
 - 判定：**14/14** 条兑现

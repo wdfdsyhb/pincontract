@@ -23,12 +23,23 @@ from .roles import is_mcu
 # 这些脚常被铜皮/电源平面挂到 GND 上，原理图通常不画——不算连接差异。
 _MECH_DESIG = re.compile(r"^(MH|MP|NP)\d+$", re.IGNORECASE)
 
+# 测试点/基准点/飞针点：板上挂到电源或地上是常规做法（探针、ICT、光学定位），
+# 原理图往往不画，不该算成"网络成员不一致"。评审实测：GND 上多一个 TP1
+# 就报 error，整块板被卡红。
+_TEST_DESIG = re.compile(r"^(TP|FT|FID|TEST)\d+$", re.IGNORECASE)
+
 
 def _is_mechanical_pad(key: str) -> bool:
     """key 形如 designator.pin；没有点的裸位号不参与对账，直接放过。"""
     if "." not in key:
         return False
     return bool(_MECH_DESIG.match(key.split(".", 1)[0]))
+
+
+def _is_test_pad(key: str) -> bool:
+    if "." not in key:
+        return False
+    return bool(_TEST_DESIG.match(key.split(".", 1)[0]))
 
 
 def compare_pcb(snapshot: Snapshot) -> list[Conflict]:
@@ -131,17 +142,21 @@ def compare_pcb(snapshot: Snapshot) -> list[Conflict]:
         # 纯机械差异给 info 不卡 CI；与真差异（缺脚/多脚）混在一起时，
         # error 只按真实成员报，机械焊盘在消息里附注说明。
         mech_extra = {k for k in only_pcb if _is_mechanical_pad(k)}
-        real_only_pcb = [k for k in only_pcb if k not in mech_extra]
-        if mech_extra and not only_sch and not real_only_pcb:
+        test_extra = {k for k in only_pcb if _is_test_pad(k)} - mech_extra
+        ignored = mech_extra | test_extra
+        real_only_pcb = [k for k in only_pcb if k not in ignored]
+        if ignored and not only_sch and not real_only_pcb:
+            code = "PCB_EXTRA_MECHANICAL_PAD" if mech_extra else "PCB_EXTRA_TEST_PAD"
+            what = "机械焊盘（安装孔/无网络脚挂到电源平面）" if mech_extra else "测试点/基准点"
             conflicts.append(Conflict(
-                code="PCB_EXTRA_MECHANICAL_PAD",
+                code=code,
                 severity="info",
                 macro=name,
                 firmware_pin=None,
                 schematic_pin=", ".join(sorted(members)),
                 net=name,
-                message="网络 {} 在板上多了机械焊盘（{}）——安装孔/无网络脚挂到电源平面上，"
-                        "原理图通常不画，不算连接差异".format(name, ", ".join(sorted(mech_extra))),
+                message="网络 {} 在板上多了{}（{}）——原理图通常不画，不算连接差异".format(
+                    name, what, ", ".join(sorted(ignored))),
                 fix="无需处理；若这个脚其实是真连接，回原理图补画后重导网表",
                 file="",
                 line=0,
@@ -206,7 +221,13 @@ def compare_pcb(snapshot: Snapshot) -> list[Conflict]:
             parts.append("板上缺 {}".format(", ".join(only_sch)))
         if real_only_pcb:
             parts.append("板上多 {}".format(", ".join(real_only_pcb)))
-        mech_note = "（另有机械焊盘 {}，不算差异）".format(", ".join(sorted(mech_extra))) if mech_extra else ""
+        labels = []
+        if mech_extra:
+            labels.append("机械焊盘")
+        if test_extra:
+            labels.append("测试点")
+        mech_note = "（另有{} {}，不算差异）".format(
+            "/".join(labels), ", ".join(sorted(ignored))) if ignored else ""
         conflicts.append(Conflict(
             code="PCB_NET_MEMBER_MISMATCH",
             severity="error",
