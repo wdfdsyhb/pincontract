@@ -56,8 +56,8 @@
     },
     {
       "pattern": "^IO(19|20)$",
-      "family": "espressif",
-      "reason": "ESP32-S3 默认 USB D-/D+"
+      "family": ["esp32s3", "esp32s2"],
+      "reason": "ESP32-S3/S2 默认 USB D-/D+"
     },
     {
       "pattern": "^IO(26|27|28|29|30|31|32)$",

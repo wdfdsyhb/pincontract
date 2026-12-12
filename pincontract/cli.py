@@ -871,14 +871,12 @@ def _apply_baseline(
     调用方直接 return 1。这里不 raise SystemExit：main() 是靠返回码交代结果的，
     库调用方（测试、别的工具）不该被一记异常打断。
     """
-    written: baseline_mod.Baseline | None = None
     path = getattr(args, "write_baseline", None)
     if path:
         fresh = baseline_mod.build(conflicts, source=source, generated_at=_now_iso())
         if not _dump_json(fresh.to_dict(), path):
             return None, None
         print(f"已把当前 {len(fresh)} 条冲突记成基线：{path}")
-        written = fresh
 
     # 只写不读：这次照常报全量（人得看见记进去了哪些），不去压它。
     # 两个开关同时给时，读的是磁盘上那份**旧**基线、写的是当前全量——
@@ -894,13 +892,17 @@ def _apply_baseline(
             file=sys.stderr,
         )
         base_path = None
-    if base_path and not Path(base_path).exists() and written is not None:
-        base = written
-    elif base_path:
+    if base_path:
+        # 读路径不存在就报错。以前这里有个「刚写过基线就当它存在」的回退：
+        # --write-baseline A --baseline B（B 还没生成）会把刚写的 A 当读入基线
+        # 压掉当前全部冲突，报 0 条、exit 0——首次接 CI 最常见的假绿。
         try:
             base = baseline_mod.load(base_path)
         except FileNotFoundError:
-            print(f"基线文件不存在：{base_path}（先跑一次 --write-baseline 生成）", file=sys.stderr)
+            print(
+                f"基线文件不存在：{base_path}。要用当前结果初始化基线，请只传 --write-baseline，别同时给 --baseline。",
+                file=sys.stderr,
+            )
             return None, None
         except (OSError, ValueError) as exc:
             print(f"基线文件读不了：{base_path}：{exc}", file=sys.stderr)

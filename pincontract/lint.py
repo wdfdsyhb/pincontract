@@ -459,10 +459,13 @@ def check(
                 sch_by_net.setdefault(_norm(pin["net"]), []).append(
                     (ctrl["designator"], pin["number"], pin["net"])
                 )
-    # 每条信号挂了几只主控脚：用于区分"单侧漂移"与"多主控共用"
+    # 每条信号挂了几只**不同**主控：区分"单主控回环"与"多主控抢线"。
+    # 以前数的是主控脚数：U1 的 IO4/IO5 短接在 LOOP 上会被数成 2，
+    # check 对指向 LOOP 的宏误报 NET_SHARED_BY_CONTROLLERS（error），
+    # 和契约侧 SAME_CONTROLLER_LOOPBACK（warn）自相矛盾，还把 CI 卡红。
     ctrl_count_of_net: dict[str, int] = {}
     for sig in doc["signals"]:
-        ctrl_count_of_net[_norm(sig["net"])] = len(sig["controllers"])
+        ctrl_count_of_net[_norm(sig["net"])] = len({c["designator"] for c in sig["controllers"]})
 
     pin_lookup: dict[tuple[str, str], dict] = {}
     # 焊盘号 -> (位号, 脚名, 固件编号)：识别"把模块焊盘号当 IO 号写进固件"

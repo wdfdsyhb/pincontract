@@ -27,6 +27,10 @@ import subprocess
 import sys
 from pathlib import Path
 
+# 复用 ingest 的归一化：netlistAvailable 在真机与手写快照里可能是字符串 "false"，
+# 只判 `is False` 会把静音页当可用页合并出假快照（Bug 审计第 1 条）。
+from pincontract.ingest import _FLAG_BAD, _as_flag
+
 for _stream in (sys.stdout, sys.stderr):
     try:
         _stream.reconfigure(encoding="utf-8", errors="replace")
@@ -298,25 +302,67 @@ def merge_pages(bodies: list[dict], page_ids: list[str] | None = None) -> dict:
     P1 的 LED_DIN 只有 U1.11，P3 的 LED_DIN 只有 D1.4，板上却是两者之和。
     `--all-pages` 也不做这个合并（LED_DIN 仍是 degree=1）。
     所以这里按网名求并集、按位号合并器件，否则三层校验必然误报"板上多"。
+    器件合并按**脚号并集**（同号不同内容记冲突），不同 primitiveId 的同名器件
+    直接拒绝——与 ingest 的守卫同一口径，别在这里把脚悄悄吞掉。
     """
     comps: dict[str, dict] = {}
     nets: dict[str, dict] = {}
     floating: list[str] = []
     netlist_ok = True
+    netlist_errors: list[str] = []
+    merge_conflicts: list[dict] = []
     for body in bodies:
-        if body.get("netlistAvailable") is False:
+        # 任一页不是明确的 true 就整份判静音，并把 netlistError 传下去——
+        # 合并结果写 netlistAvailable=false，ingest 解析时会抛 NETLIST_MUTED，
+        # 下游绝不会把静音数据当完整契约（退出码 0 的假绿）。
+        flag = _as_flag(body.get("netlistAvailable"))
+        if flag is not True:
             netlist_ok = False
+            if flag is _FLAG_BAD:
+                netlist_errors.append(
+                    f"netlistAvailable={body.get('netlistAvailable')!r} 既不是布尔也不是 true/false 字符串"
+                )
+            elif flag is False:
+                netlist_errors.append(str(body.get("netlistError") or "netlistAvailable=false（网表静音）"))
+            else:
+                netlist_errors.append("缺 netlistAvailable 字段，无法证明该页网表可信")
         for c in body.get("components") or []:
             des = str(c.get("designator") or "").strip()
             if not des:
                 continue
             prev = comps.get(des)
             if prev is None:
-                comps[des] = c
-            else:
-                # 同一器件多页出现：保留字段更全的那份
-                if len(c.get("pins") or []) > len(prev.get("pins") or []):
-                    comps[des] = c
+                # 浅拷贝避免原地改调用方的 body（下面并脚要往 pins 里 append）
+                comps[des] = {**c, "pins": list(c.get("pins") or [])}
+                continue
+            prev_pid = str(prev.get("primitiveId") or "")
+            cur_pid = str(c.get("primitiveId") or "")
+            if prev_pid and cur_pid and prev_pid != cur_pid:
+                raise SystemExit(
+                    f"位号 {des} 在不同图页对应两个 primitiveId（{prev_pid} / {cur_pid}），"
+                    "身份不明。同名器件不做静默二选一：先到 EDA 里改掉重复位号再重抓。"
+                )
+            # 同一器件跨页出现（同 primitiveId，或一方没带 id）：按脚号并集合并，
+            # 同号不同内容记进 mergeConflicts——不再用「保留脚更多的那份」把脚吞掉，
+            # 否则 nets 里还挂着 U1.4、契约里却没有这只脚，固件写 4 反被冤枉。
+            have = {str(p.get("number") or "").strip() for p in prev["pins"]}
+            for pin in c.get("pins") or []:
+                num = str(pin.get("number") or "").strip()
+                if not num:
+                    continue
+                old = next((p for p in prev["pins"] if str(p.get("number") or "").strip() == num), None)
+                if old is None:
+                    prev["pins"].append(pin)
+                    have.add(num)
+                elif (str(old.get("name") or ""), str(old.get("net") or "")) != (
+                    str(pin.get("name") or ""), str(pin.get("net") or "")
+                ):
+                    merge_conflicts.append({
+                        "designator": des,
+                        "pin": num,
+                        "keep": {"name": str(old.get("name") or ""), "net": str(old.get("net") or "")},
+                        "conflict": {"name": str(pin.get("name") or ""), "net": str(pin.get("net") or "")},
+                    })
         for n in body.get("nets") or []:
             name = str(n.get("net") or "").strip()
             if not name:
@@ -349,6 +395,11 @@ def merge_pages(bodies: list[dict], page_ids: list[str] | None = None) -> dict:
         "check": next((b.get("check") for b in bodies if b.get("check")), None),
         "mergedPages": len(bodies),
     }
+    if netlist_errors:
+        # ingest 的 NETLIST_MUTED 会把这段原因原样带给人，别让它只剩一句布尔。
+        merged["netlistError"] = "；".join(netlist_errors)
+    if merge_conflicts:
+        merged["mergeConflicts"] = merge_conflicts
     # 溯源：合并结果的图页字段不能是「整张原理图」或第一页的名字——
     # 验收目标要求生成物能说清数据来自哪几张图。这里显式带上页名列表，
     # ingest 会把它拼成「5 页合并：P1 + P2 + …」，头文件 banner 才有据可依。
@@ -448,7 +499,7 @@ def main() -> int:
         # 官方返回可能是 {result: ...} 包裹，也可能直接是正文；两种都存原样，交给 ingest 判。
         body = doc.get("result") if isinstance(doc, dict) and "result" in doc else doc
         enrich_page = args.page
-    if isinstance(body, dict) and body.get("netlistAvailable") is False:
+    if isinstance(body, dict) and _as_flag(body.get("netlistAvailable")) is False:
         print(
             "警告：这次快照 netlistAvailable=false（网表没生成出来）。\n"
             "      快照已存下来备查，但 pincontract 会拒绝用它生成契约——先修原理图里的未解析符号。",
