@@ -1,4 +1,4 @@
-# 当前状态（2026-12-12 更新，含 P0/P1 全部功能 + 展示与 CI 三件套 + selfcheck 一键验收 + 立项自证 + 页面数据驱动 + 展示层修复 + 审计修复必修 1-5 与建议修 6-13 + PCB 对账机械焊盘降级与 PCB 文档自动发现，v0.11.1）
+# 当前状态（2026-12-12 更新，含 P0/P1 全部功能 + 展示与 CI 三件套 + selfcheck 一键验收 + 立项自证 + 页面数据驱动 + 展示层修复 + 审计修复必修 1-5 与建议修 6-13 + PCB 对账机械焊盘降级与 PCB 文档自动发现 + 固件侧设备树回流，v0.12.0）
 
 ## P0 功能：基线 / 改版影响 / HTML 看板（v0.4.0）
 
@@ -602,7 +602,7 @@ pcbcheck 直接 import 并复用 is_mcu，主控清单与契约、--list-control
   新增 ruff lint job；矩阵扩到 ubuntu/windows × 3.10–3.13；覆盖率门禁 85%（当前 88.75%）。
 
 新增回归用例在 `tests/test_robustness.py`（33 条）与 `tests/test_ingest_edges.py`（29 条），
-每条对应评审里的一项。文档口径（版本 0.11.1 / 当前测试数 463 / 覆盖率 85.95% / 成片 16 幕 3 分 27 秒）已统一；上文各历史段落保留当时实测数。
+每条对应评审里的一项。文档口径（版本 0.12.0 / 当前测试数 476 / 覆盖率 86.32%（3896 语句漏 533）/ 成片 16 幕 3 分 27 秒）已统一；上文各历史段落保留当时实测数。
 
 ## 视频已重录并上线（当时 main = 2373b39，CI 两条 success）
 
@@ -710,7 +710,7 @@ python capture.py --project pincontract-demo --header board_pins.h
 ### 测试与遗留
 
 - 全量 463 条全绿（skipped=4）；覆盖率 85.95%（pytest --cov，3802 语句漏 534）。
-- 遗留：DTS / zephyr overlay 的属性写法（`&gpio0 13` 这类）暂不支持——扫描器是 C-only，
+- 遗留（已由下一轮解决）：DTS / zephyr overlay 的属性写法（`&gpio0 13` 这类）当时不支持——扫描器是 C-only。
 
 ## PCB 对账第二轮：机械焊盘降级 + PCB 文档自动发现（2026-12-12，v0.11.1）
 
@@ -743,4 +743,37 @@ python capture.py --project pincontract-demo --header board_pins.h
   新码可查 / 码表 45 条。
 - 全量 463 条全绿（skipped=4）。
 - `docs/ERRORS.md` 按 45 条重生成；README 码数与测试数同步。
-  后续单开一轮。
+
+## 固件侧设备树回流（2026-12-12，v0.12.0）
+
+上一轮遗留的 DTS 缺口补上了：Zephyr 工程把引脚写在 `.dts` / `.dtsi` / `.overlay` 里，
+以前扫描器是 C-only，整份设备树被当成「没有宏」直接跳过。
+
+### 认哪些写法
+
+- 后缀扩到 `.dts` / `.dtsi` / `.overlay`（`DTS_SUFFIXES`），`_iter_files` 与 `watch` 共用 `SCAN_SUFFIXES`。
+- 只认**性质名里带 `gpio`** 的赋值：`cs-gpios = <&gpio0 13 GPIO_ACTIVE_HIGH>`、`gpios = <&gpioa 5 0>`。
+  中断（`interrupts`）、时钟（`clocks`）、DMA（`dmas`）里的 `<...>` 不当引脚。
+- 控制器归一：`gpio0` → 裸编号 `13`，`gpioa` → `PA5`；`gpio` 后面既不是 0-9 也不是 a-k 的形态，
+  记 note 承认认不出，不猜。
+- 宏名靠节点栈补上下文：节点 label 优先，没有 label 用性质名；同一节点多个 gpio 性质时
+  加性质名后缀防撞名。
+
+### 为什么 dts 只做脚位校验
+
+设备树没有「宏名 = 网络名」这个约定（宏名来自节点标签，`led_ctrl: led { gpios = ... }` 里
+网络名根本不出现），所以对 dts 引脚不做宏名比对，只校验三件事：脚在不在原理图
+（`PIN_NOT_IN_SCHEMATIC`，消息带「（设备树）」）、是不是空闲脚（`FIRMWARE_PIN_ON_SPARE`）、
+是不是锁定功能脚（`FIRMWARE_PIN_ON_RESERVED`）。
+
+同时在 `covered_nets` 预扫里把 dts 引脚所在网络算作已认领，否则同一条网络会既被 dts 认领
+又报一遍「固件里没有对应宏」，一片红。
+
+### 测试
+
+- 新增 `tests/test_round14_dts.py`（13 条）：解析（单脚/多脚/phandle 忽略/中断不算/无 label 命名/
+  宏名取节点标签/同名性质分节点不撞/认不出控制器记 note）、后缀集合、校验三分支。
+- 宏命名踩过一次坑：`gpios` 是通用性质名，早先把性质名叠在节点标签后面，
+  出来是 `DTS_LED_GPIOS_GPIOS`；现在标签优先、通用名不叠，重名才加行号区分。
+- 全量 476 条全绿（skipped=4）；覆盖率 86.32%（3896 语句漏 533）。
+- README 第六节加「设备树能回读」两段。

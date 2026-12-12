@@ -20,9 +20,9 @@
 每份 `demo/compat/*.md` 头部补了同一行；`explain` 现在会自动在结果头写入
 `运行版本：pincontract X.Y.Z（commit xxxx）`，以后重跑不用手填。
 
-## 复跑计划（v0.11.1，key 就位后执行）
+## 复跑计划（v0.12.0，key 就位后执行）
 
-兼容性加分条款要求「同一作品版本」。v0.11.1 已发布；四家重跑在 API key 就位后执行
+兼容性加分条款要求「同一作品版本」。v0.12.0 已发布；四家重跑在 API key 就位后执行
 （2026-12-12 核实本机没有 DEEPSEEK_API_KEY / DASHSCOPE_API_KEY / ARK_API_KEY /
 ZHIPU_API_KEY 四个环境变量）：
 

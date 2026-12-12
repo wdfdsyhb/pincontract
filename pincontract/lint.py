@@ -48,6 +48,23 @@ _NET_DECL_SUFFIX = re.compile(r"_NET$")
 # lint 少扫一个 .ino，watch 就少盯一个文件，两边必须同源。
 SOURCE_SUFFIXES = {".h", ".hh", ".hpp", ".c", ".cc", ".cpp", ".inc", ".ino", ".cxx", ".hxx"}
 
+# 设备树源（Zephyr overlay / Linux dts）。单独一份：C 解析器看不懂它们，
+# 走 _scan_dts_text；但目录扫描要一起收，否则 src/ 里放 overlay 就等于没扫。
+DTS_SUFFIXES = {".dts", ".dtsi", ".overlay"}
+
+# DTS 里带引脚号的性质名（gpios / led-gpios / cs-gpios ...）。判据是名字里含 gpio，
+# 因为自定义性质（motor-gpios）也常见；不含 gpio 的性质一律不当引脚声明。
+_DTS_PROP = re.compile(r"^\s*(?:([A-Za-z_][\w-]*)\s*:\s*)?([A-Za-z_][\w-]*)\s*=\s*(.*);\s*$")
+_DTS_NODE_OPEN = re.compile(r"^\s*(?:([A-Za-z_][\w-]*)\s*:\s*)?([A-Za-z_][\w@.,-]*)\s*\{\s*$")
+_DTS_REF_OPEN = re.compile(r"^\s*&\s*([A-Za-z_][\w]*)\s*\{\s*$")
+# <&gpio0 13 GPIO_ACTIVE_HIGH> / <&gpioa 5 0>：phandle + 引脚号 + 可选标志
+_DTS_PHANDLE = re.compile(r"<\s*&\s*([A-Za-z_][\w]*)\s+(\d+)\b")
+_DTS_GPIO_PORT = re.compile(r"^gpio([a-k])$", re.IGNORECASE)
+_DTS_GPIO_NUM = re.compile(r"^gpio(\d{1,2})$", re.IGNORECASE)
+
+# 目录扫描认的全部后缀：C 源码 + 设备树。watch 与 lint 共用这一份。
+SCAN_SUFFIXES = SOURCE_SUFFIXES | DTS_SUFFIXES
+
 # 认不出的宏逐条记 note 的上限。巨型第三方日志库一拖几百个 #define，
 # 全列会把 notes 刷成几百行，评委看不到重点；超出只计数，明细在 unparsed 字段。
 _MAX_UNPARSED_NOTES = 40
@@ -309,13 +326,13 @@ def _iter_files(paths: Iterable[str | Path], scan: FirmwareScan,
             # 再按后缀挑，代价是原来的九分之一。
             found = sorted(
                 p2 for p2 in fp.rglob("*")
-                if p2.is_file() and p2.suffix.lower() in SOURCE_SUFFIXES
+                if p2.is_file() and p2.suffix.lower() in SCAN_SUFFIXES
             )
             if not found:
                 scan.problems.append(
                     ScanProblem(
                         str(fp), "FIRMWARE_NO_SOURCE",
-                        "目录里没有 " + "/".join(sorted(SOURCE_SUFFIXES)) + " 文件",
+                        "目录里没有 " + "/".join(sorted(SCAN_SUFFIXES)) + " 文件",
                     )
                 )
             if dir_members is not None:
@@ -357,7 +374,10 @@ def scan_firmware(paths: Iterable[str | Path], *, from_directory: set[str] | Non
             scan.problems.append(ScanProblem(str(f), "FIRMWARE_ENCODING", enc))
             continue
         scan.files.append(str(f))
-        _scan_text(text, str(f), scan)
+        if f.suffix.lower() in DTS_SUFFIXES:
+            _scan_dts_text(text, str(f), scan)
+        else:
+            _scan_text(text, str(f), scan)
     _pair_stm32_hal(scan)
     if scan.skipped_defines > scan.unparsed_noted:
         scan.notes.append(
@@ -447,6 +467,99 @@ def _scan_text(text: str, filename: str, scan: FirmwareScan) -> None:
                 style=style,
             )
         )
+
+
+def _scan_dts_text(text: str, filename: str, scan: FirmwareScan) -> None:
+    """扫设备树（Zephyr overlay / Linux dts）里的引脚声明。
+
+    形态是 `cs-gpios = <&gpio0 13 GPIO_ACTIVE_HIGH>;`——phandle 指控制器，
+    后面第一个数字是引脚号。C 的 #define 解析器完全看不懂，硬塞进去只会
+    把它当认不出的宏刷 note。
+
+    只认"性质名里含 gpio"的赋值：dts 里 <...> 遍地都是（中断、时钟、DMA），
+    一律当引脚会把整棵树误读成引脚表。
+
+    引脚号归一按控制器名字猜：gpio0/gpio1 → 裸编号 13；gpioa/gpiob → PA5。
+    猜不出控制器形态就记 note 不猜——宁可少认，不把时钟号当引脚。
+    """
+    # 逐行处理，但要能跟上节点块：节点标签用来给宏名补上下文（led_ctrl: led_0）。
+    node_stack: list[tuple[str, str]] = []
+    for lineno, raw_line in enumerate(text.splitlines(), start=1):
+        line = raw_line.split("//", 1)[0]
+        if not line.strip() or line.lstrip().startswith(("/*", "*", "*/")):
+            continue
+        open_m = _DTS_NODE_OPEN.match(line)
+        if open_m:
+            label, name = open_m.group(1), open_m.group(2)
+            node_stack.append((label or "", name))
+            continue
+        ref_m = _DTS_REF_OPEN.match(line)
+        if ref_m:
+            # &spi1 { ... }：引用既有节点，没有标签，用节点名当上下文
+            node_stack.append(("", ref_m.group(1)))
+            continue
+        if line.strip().startswith("}"):
+            if node_stack:
+                node_stack.pop()
+            continue
+        m = _DTS_PROP.match(line)
+        if not m:
+            continue
+        label, prop, value = m.group(1), m.group(2), m.group(3)
+        if "gpio" not in prop.lower():
+            continue
+        for ctrl, num in _DTS_PHANDLE.findall(value):
+            pin = _dts_pin_of(ctrl, num)
+            if pin is None:
+                scan.skipped_defines += 1
+                if scan.unparsed_noted < _MAX_UNPARSED_NOTES:
+                    scan.unparsed_noted += 1
+                    scan.notes.append(
+                        f"{filename}:{lineno} {prop} 的控制器 &{ctrl} 认不出端口形态，"
+                        f"引脚 {num} 已跳过"
+                    )
+                continue
+            # 宏名取节点标签（没有标签用节点名）；性质标签只有在自己写了 label
+            # 时才顶用。通用性质名 gpios 不再叠一遍，避免 DTS_LED_GPIOS_GPIOS。
+            node_label = node_stack[-1][0] if node_stack else ""
+            node_name = node_stack[-1][1] if node_stack else ""
+            base = label or node_label or node_name or prop
+            macro = "DTS_" + _dts_ident(base)
+            if prop.lower() not in ("gpios", "gpio") or not (node_label or node_name):
+                # 同一节点里多个 gpio 性质（cs-gpios + dc-gpios）不能撞名：
+                # 撞了后面 _macro_target 会把它当别名，两次声明变一条。
+                macro += "_" + _dts_ident(prop)
+            seen = {p.macro for p in scan.pins}
+            if macro in seen:
+                # 两个节点同名性质都叫 gpios：加行号区分，不让它们并成一条。
+                macro += f"_L{lineno}"
+            scan.pins.append(
+                FirmwarePin(
+                    macro=macro,
+                    raw_value="&{} {}".format(ctrl, num),
+                    pin=pin,
+                    line=lineno,
+                    file=filename,
+                    style="dts_gpio",
+                )
+            )
+
+
+def _dts_ident(raw: str) -> str:
+    """dts 名字 → 宏名片段（大写，非字母数字压成下划线）。"""
+    return re.sub(r"[^0-9A-Za-z]+", "_", raw).strip("_").upper()
+
+
+def _dts_pin_of(ctrl: str, num: str) -> str | None:
+    """控制器名 + 引脚号 → 固件写法；认不出控制器形态返回 None。"""
+    port = _DTS_GPIO_PORT.match(ctrl)
+    if port:
+        # gpioa/gpiob：STM32 风格，固件写 PA5
+        return ("P" + port.group(1) + num).upper()
+    if _DTS_GPIO_NUM.match(ctrl):
+        # gpio0/gpio1：Zephyr/ESP32 风格，固件写裸编号
+        return num
+    return None
 
 
 def parse_firmware(paths: Iterable[str | Path]) -> list[FirmwarePin]:
@@ -621,6 +734,14 @@ def check(
     # 固件这只脚明明挂在某个网络上，却没有任何宏指向那个网络，就是漏了。
     covered_nets: set[str] = set()
     for fp in firmware_pins:
+        if fp.style == "dts_gpio":
+            # 设备树没有"宏名=网络名"的约定，宏名是节点标签。它指向的脚挂在
+            # 哪条网络，就算那条网络被认领了——否则每条 dts 引脚都会掉进
+            # MACRO_MISSING_FOR_NET 的 error 里，一片红。
+            recs = sch_by_fw.get(_norm(fp.pin), [])
+            if recs and recs[0][2]:
+                covered_nets.add(_norm(recs[0][2]))
+            continue
         _net, _d = _macro_target(fp.macro, doc, prefix)
         if _net:
             covered_nets.add(_norm(_net))
@@ -645,6 +766,40 @@ def check(
                 )
         sch_entries = sch_by_fw.get(_norm(fp.pin), [])
         entry = next((e for e in sch_entries if not _is_alias(fp)), sch_entries[0] if sch_entries else None)
+
+        if fp.style == "dts_gpio":
+            # 设备树只声明"哪个控制器第几脚"，没有网络名可比。硬套宏名匹配
+            # 会把每条声明都报成"宏名指向的网络不存在"。所以只做脚位校验：
+            # 脚在不在原理图、角色是不是可分配。
+            if entry is None:
+                conflicts.append(Conflict(
+                    code="PIN_NOT_IN_SCHEMATIC", severity="warn", macro=fp.macro,
+                    firmware_pin=fp.pin, schematic_pin=None, net=None,
+                    message="{}={}（设备树），原理图里没有这个固件引脚号".format(fp.macro, fp.pin),
+                    fix="核对控制器与引脚号；若属于未识别主控，检查 pin-rules 规则表",
+                    file=fp.file, line=fp.line,
+                ))
+            elif entry[4] == "spare":
+                conflicts.append(Conflict(
+                    code="FIRMWARE_PIN_ON_SPARE", severity="warn", macro=fp.macro,
+                    firmware_pin=fp.pin,
+                    schematic_pin="{}.{}".format(entry[0], entry[1]), net=entry[2],
+                    message="{}={}（设备树）指向空闲脚 {}.{}".format(
+                        fp.macro, fp.pin, entry[0], entry[1]),
+                    fix="确认是有意借用空闲脚就保留；否则改到原理图上接了这根线的脚",
+                    file=fp.file, line=fp.line,
+                ))
+            elif not entry[3]:
+                conflicts.append(Conflict(
+                    code="FIRMWARE_PIN_ON_RESERVED", severity="warn", macro=fp.macro,
+                    firmware_pin=fp.pin,
+                    schematic_pin="{}.{}".format(entry[0], entry[1]), net=entry[2],
+                    message="{0}={1}（设备树）指向原理图的 {2}.{3}（{4}），该脚角色是 {5}".format(
+                        fp.macro, fp.pin, entry[0], entry[1], entry[2] or "未接网络", entry[4]),
+                    fix="若这是想复用固定功能脚，明写注释说明；否则换到可分配脚",
+                    file=fp.file, line=fp.line,
+                ))
+            continue
 
         # gen 生成的 _SPARE_ / _LOCKED_ 宏是"文档性"定义，不是接线声明
         gen_kind = _generated_macro_kind(fp.macro, doc, prefix)

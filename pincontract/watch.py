@@ -14,7 +14,7 @@ import os
 import time
 from pathlib import Path
 
-from .lint import SOURCE_SUFFIXES
+from .lint import SCAN_SUFFIXES
 
 
 def _norm(p: Path) -> str:
@@ -39,7 +39,7 @@ def _iter_files(targets: list[str]) -> list[Path]:
         elif p.is_dir():
             for root, _dirs, files in os.walk(p):
                 for name in files:
-                    if Path(name).suffix.lower() in SOURCE_SUFFIXES:
+                    if Path(name).suffix.lower() in SCAN_SUFFIXES:
                         out.append(Path(root) / name)
     return out
 
