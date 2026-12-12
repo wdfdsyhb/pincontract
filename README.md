@@ -410,6 +410,7 @@ DeepSeek `deepseek-flash`、通义 `qwen-plus`、豆包 `doubao-seed-2-1-pro-260
 | 30 | 编辑器里直接 pinpoint 问题行 | `.vscode/tasks.json` + problemMatcher，docs/VSCODE.md | ✅ check/selfcheck 两个 Task，错误带文件:行号进 Problems 面板
 | 31 | 报名立项目标逐条可核验，不是自说自话 | `python -m pincontract evidence -o docs/AI-EVIDENCE.md` | ✅ 逐字引用 goal-v2.txt 原文 14 条，每条给实现位置 + 复跑命令 + 真跑证据，复用 selfcheck 引擎真跑，14/14 兑现；`selfcheck --with-evidence` 一次出两份报告
 | 32 | 在线演示页的数据不手写，永远与真产物一致 | `python tools/render_site.py` 从 `out/selfcheck.md` 与 `docs/AI-EVIDENCE.md` 解析注入 `index.html`；`render_site.py --check` 校验 | ✅ 两处表格共 28 行全部由产物生成，CI 加 `--check` 门禁，时间戳归一化避免误报
+| 33 | Zephyr 工程引脚写在设备树里也能校验 | `check snapshot.json --firmware zephyr/`，目录里放 `.overlay`/`.dts`/`.dtsi` | ✅ 认 `gpios = <&gpio0 13 ...>`，`gpio0`→裸编号、`gpioa`→`PA5`；中断/时钟/DMA 不算引脚；只做脚位校验，不猜宏名与网络对应 |
 
 ## 十一、当前状态与边界
 
