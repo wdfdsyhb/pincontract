@@ -1,4 +1,4 @@
-# 当前状态（2026-12-12 更新，含 P0/P1 全部功能 + 展示与 CI 三件套 + selfcheck 一键验收 + 立项自证 + 页面数据驱动 + 展示层修复 + 审计修复必修 1-5 与建议修 6-13，v0.11.0）
+# 当前状态（2026-12-12 更新，含 P0/P1 全部功能 + 展示与 CI 三件套 + selfcheck 一键验收 + 立项自证 + 页面数据驱动 + 展示层修复 + 审计修复必修 1-5 与建议修 6-13 + PCB 对账机械焊盘降级与 PCB 文档自动发现，v0.11.1）
 
 ## P0 功能：基线 / 改版影响 / HTML 看板（v0.4.0）
 
@@ -602,7 +602,7 @@ pcbcheck 直接 import 并复用 is_mcu，主控清单与契约、--list-control
   新增 ruff lint job；矩阵扩到 ubuntu/windows × 3.10–3.13；覆盖率门禁 85%（当前 88.75%）。
 
 新增回归用例在 `tests/test_robustness.py`（33 条）与 `tests/test_ingest_edges.py`（29 条），
-每条对应评审里的一项。文档口径（版本 0.11.0 / 当前测试数 452 / 覆盖率 85.95% / 成片 16 幕 3 分 27 秒）已统一；上文各历史段落保留当时实测数。
+每条对应评审里的一项。文档口径（版本 0.11.1 / 当前测试数 463 / 覆盖率 85.95% / 成片 16 幕 3 分 27 秒）已统一；上文各历史段落保留当时实测数。
 
 ## 视频已重录并上线（当时 main = 2373b39，CI 两条 success）
 
@@ -704,10 +704,43 @@ python capture.py --project pincontract-demo --header board_pins.h
   转义；`_print_controllers` 无主控退出码 3→0（让位给 fix dry-run）。
 - **规则表**：加 `msp430-p` / `pic-gp` 两个家族（`P1.0` / `GP5` 固件写法透传），家族 5→7。
 - **诊断码 41→44**：新增 `CONTROLLER_WITHOUT_PINS` / `FIRMWARE_NO_PINS` / `FIRMWARE_PIN_ON_SPARE`。
+  （本轮之后又加到 45，见下节。）
 - action.yml `install-ref` 默认钉 v0.10.1。
 
 ### 测试与遗留
 
-- 全量 452 条全绿（skipped=4）；覆盖率 85.95%（pytest --cov，3802 语句漏 534）。
+- 全量 463 条全绿（skipped=4）；覆盖率 85.95%（pytest --cov，3802 语句漏 534）。
 - 遗留：DTS / zephyr overlay 的属性写法（`&gpio0 13` 这类）暂不支持——扫描器是 C-only，
+
+## PCB 对账第二轮：机械焊盘降级 + PCB 文档自动发现（2026-12-12，v0.11.1）
+
+上一轮把三层校验打通后，真机上最常撞的两件事：板上安装孔被铜皮挂到 GND 就报 error，
+以及 `--with-pcb` 非要人肉给 `--pcb-doc`。
+
+### 机械焊盘不算连接差异
+
+- 位号 `MH1` / `MP2` / `NP3`（安装孔、无网络脚挂电源平面）用正则
+  `^(MH|MP|NP)\d+$` 识别，大小写不敏感。
+- 纯机械差异给新码 `PCB_EXTRA_MECHANICAL_PAD`（info），不卡 CI。
+- 与真差异（缺脚/多脚）混在一起时，error 只按真实成员报，机械焊盘在消息尾附注
+  「另有机械焊盘 MH1.1，不算差异」，不会混进「板上多」那一串。
+- 原理图侧有、板上没有的机械脚**仍是 error**：板上孔没连平面是真发现，不能放过。
+- 没有点的裸位号（`MH1`）不参与对账，匹配器直接放过。
+
+### PCB 文档自动发现
+
+- 新增 `capture.list_pcb_docs()`：从 `doc ls` 取 PCB 行（行格式 `type name uuid`，
+  `★` 是当前激活标记，位置不固定）。
+- `--with-pcb` 不给 `--pcb-doc` 时自动取第一个 PCB 文档；多个时 stderr 提示用
+  `--pcb-doc` 指定，单个时 stdout 打印「自动发现 PCB 文档 X」。
+- 真机未验的假设：PCB 行首 token 按 `startswith("pcb")` 匹配，官方若改叫
+  `pcb_doc` 也仍命中。
+
+### 测试与文档
+
+- 新增 `tests/test_round13_pcb.py`（11 条）：纯机械 info / MP·NP 前缀 / 混合差异只报真实成员 /
+  原理图侧机械脚仍 error / 匹配器边界 / `doc ls` 解析（★ 行、失败返空、`--project` 透传）/
+  新码可查 / 码表 45 条。
+- 全量 463 条全绿（skipped=4）。
+- `docs/ERRORS.md` 按 45 条重生成；README 码数与测试数同步。
   后续单开一轮。
