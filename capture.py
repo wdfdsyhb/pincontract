@@ -468,6 +468,11 @@ def main() -> int:
     ap.add_argument("--list", action="store_true", help="列出现打开的工程")
     args = ap.parse_args()
 
+    # --out 先校验：抓一轮原理图要几十秒，等抓到一半才发现写不进去太亏。
+    # --health / --list 不写文件，跳过。
+    if not (args.health or args.list) and not _ensure_out_is_file(Path(args.out)):
+        return 1
+
     cli = args.cli or find_cli()
 
     if args.health:
@@ -577,8 +582,6 @@ def main() -> int:
             print(f"PCB 网络抓取失败（不毁原理图快照）：{note}", file=sys.stderr)
 
     out_path = Path(args.out)
-    if not _ensure_out_is_file(out_path):
-        return 1
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     n_comp = len(body.get("components") or []) if isinstance(body, dict) else 0

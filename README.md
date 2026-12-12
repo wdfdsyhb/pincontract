@@ -281,12 +281,22 @@ python -m pincontract check fixtures/case2-esp32s3-repin.json --firmware fixture
 | `FIRMWARE_PIN_DUPLICATE` | error | 同一只脚被指向**不同网络**的多个宏占用 |
 | `PIN_NOT_IN_SCHEMATIC` | warn | 宏的编号不存在于任何主控 |
 | `SIGNAL_MISSING_IN_FIRMWARE` | info | 原理图接了信号，固件没有对应宏 |
+| `FIRMWARE_CONDITIONAL_DEFINE` | warn | 宏落在 `#if`/`#ifdef` 分支里且分支求不出来，无法判定哪条生效 |
 
 几条特意留的余地：
 
 - `GPIO_NUM_5` 和 `(gpio_num_t)5` 是同一只脚的两种写法，不算冲突——只有指向**不同网络**才算。
 - 电源/地脚、固定功能脚不进 `SIGNAL_MISSING_IN_FIRMWARE`，否则每条板子刷十几条噪音。
 - `warn` / `info` 不影响退出码。CI 只该被真错误拦住；要连 warn 一起拦就加 `--strict`。
+- 板卡版本这类条件编译，`#if 0` 整块跳过，认得出来的分支按 `--define` 求值；求不出来的降级成 `FIRMWARE_CONDITIONAL_DEFINE`（warn），不会硬报 mismatch：
+
+```bash
+# 头文件里是 #if BOARD_REV == 1 ... #else ... #endif
+python -m pincontract check snapshot.json --firmware src/ --define BOARD_REV=2
+```
+
+  不给 `--define` 时两条分支的定义都会进扫描并标 conditional，报告里明说"无法判定活动分支"，退出码仍是 0。
+- 零填充脚号按 C 语义解析：`010` 是八进制 8，`08` 直接报非法八进制；生成头文件时一律输出十进制，不会写出 `#define X 08` 这种编译器拒绝的东西。
 
 ## 九、接进 CI
 
