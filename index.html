@@ -109,7 +109,7 @@
   <section>
     <h2>立项自证 <span class="badge ok" id="ev-badge">14 / 14 兑现</span></h2>
     <!-- EVIDENCE:START 由 tools/render_site.py 从 docs/AI-EVIDENCE.md 生成，勿手改 -->
-    <p class="src">逐条对照报名时提交的项目目标 <code>docs/goal-v2.txt</code>，逐字引用原文。复现：<code>python -m pincontract evidence -o docs/AI-EVIDENCE.md</code>，2026-12-11T14:11:35Z 跑出，判定 14/14 条兑现。</p>
+    <p class="src">逐条对照报名时提交的项目目标 <code>docs/goal-v2.txt</code>，逐字引用原文。复现：<code>python -m pincontract evidence -o docs/AI-EVIDENCE.md</code>，2026-12-12T07:01:04Z 跑出，判定 14/14 条兑现。</p>
     <div class="tbl-box">
       <table class="fixed">
         <colgroup><col style="width:5%"><col style="width:8%"><col style="width:31%">
@@ -119,9 +119,9 @@
           <tr><td class="id">E01</td><td class="sec">输入与接入</td><td class="quote">工具通过官方 easyeda CLI 的 sch read 命令读取当前打开的工程页，取得每个器件、每个引脚及其所属网络的 JSON 快照。</td><td class="impl">capture.py 调 easyeda sch read；不碰 GUI</td><td class="cmd">grep -n 'sch read' capture.py</td><td class="ev">含 sch read</td><td class="res">✅</td></tr>
           <tr><td class="id">E02</td><td class="sec">输入与接入</td><td class="quote">引脚到网络的映射来自官方制造网表，与原理图设计检查同源。</td><td class="impl">fixtures 每脚带权威 net；NETLIST_MUTED 拒绝出结论</td><td class="cmd">python -m pincontract selfcheck  # V07</td><td class="ev">netlistAvailable=True；43/43 脚带权威 net 字段（26 脚接网）</td><td class="res">✅</td></tr>
           <tr><td class="id">E03</td><td class="sec">输入与接入</td><td class="quote">不解析截图，不做几何猜测，不绕过图形界面。</td><td class="impl">只读网表；V04 旧图配新固件不误报</td><td class="cmd">python -m pincontract selfcheck  # V04</td><td class="ev">rc=0</td><td class="res">✅</td></tr>
-          <tr><td class="id">E04</td><td class="sec">引脚契约输出</td><td class="quote">gen 子命令把快照推导成固件侧契约，产出三类文件：board_pins.h 头文件（每个已连接网络一条宏，注释带工程名、图页、快照指纹和重生成命令）、PlatformIO 环境片段、逐脚中文表格。</td><td class="impl">pincontract/gen.py + cli cmd_gen</td><td class="cmd">python -m pincontract selfcheck  # V01,V13</td><td class="ev">rc=0</td><td class="res">✅</td></tr>
+          <tr><td class="id">E04</td><td class="sec">引脚契约输出</td><td class="quote">gen 子命令把快照推导成固件侧契约，产出三类文件：board_pins.h 头文件（每个已连接网络一条宏，注释带工程名、图页、快照指纹和重生成命令）、PlatformIO 环境片段、逐脚中文表格。</td><td class="impl">pincontract/contract.py + emit/c_header.py + cli gen</td><td class="cmd">python -m pincontract selfcheck  # V01,V13</td><td class="ev">rc=0</td><td class="res">✅</td></tr>
           <tr><td class="id">E05</td><td class="sec">引脚契约输出</td><td class="quote">注释带工程名、图页、快照指纹和重生成命令</td><td class="impl">头文件 banner（selfcheck artifact: header_evidence）</td><td class="cmd">python -m pincontract selfcheck  # V01</td><td class="ev">rc=0</td><td class="res">✅</td></tr>
-          <tr><td class="id">E06</td><td class="sec">引脚契约输出</td><td class="quote">check 子命令扫描固件源码中已有的宏定义，逐条与原理图对照，报出编号漂移、网络改名、多主控争用同一网络等冲突</td><td class="impl">pincontract/check.py + cli cmd_check</td><td class="cmd">python -m pincontract selfcheck  # V03,V05,V06</td><td class="ev">rc=2；命中 3/3</td><td class="res">✅</td></tr>
+          <tr><td class="id">E06</td><td class="sec">引脚契约输出</td><td class="quote">check 子命令扫描固件源码中已有的宏定义，逐条与原理图对照，报出编号漂移、网络改名、多主控争用同一网络等冲突</td><td class="impl">pincontract/lint.py + cli check</td><td class="cmd">python -m pincontract selfcheck  # V03,V05,V06</td><td class="ev">rc=2；命中 3/3</td><td class="res">✅</td></tr>
           <tr><td class="id">E07</td><td class="sec">引脚契约输出</td><td class="quote">每条给出文件、行号、宏名、期望值与原因</td><td class="impl">差异报告含 file/line/macro/expected/reason</td><td class="cmd">python -m pincontract selfcheck  # V03</td><td class="ev">rc=2；命中 3/3</td><td class="res">✅</td></tr>
           <tr><td class="id">E08</td><td class="sec">引脚契约输出</td><td class="quote">退出码 0、1、2，可直接挂进 CI 拦截合并请求。</td><td class="impl">cmd_check 退出码语义 + action.yml</td><td class="cmd">python -m pincontract selfcheck  # V02(0)/V07(1)/V03(2)</td><td class="ev">rc=1；命中 1/1</td><td class="res">✅</td></tr>
           <tr><td class="id">E09</td><td class="sec">引脚契约输出</td><td class="quote">fix 子命令对答案唯一的冲突就地改写并保留原代码风格，有歧义的只报不改。</td><td class="impl">pincontract/fix.py；V09 fix→check 复验</td><td class="cmd">python -m pincontract selfcheck  # V09</td><td class="ev">rc=0；命中 2/2</td><td class="res">✅</td></tr>
