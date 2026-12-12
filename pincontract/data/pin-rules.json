@@ -41,6 +41,22 @@
       },
       "gpio": "$1",
       "evidence": "RP2040/RP2350 符号 GPIO<n>，n 即固件 GPIO 号"
+    },
+    {
+      "id": "msp430-p",
+      "match": {
+        "pinName": "^P(\\d)\\.(\\d{1,2})$"
+      },
+      "gpio": "P$1.$2",
+      "evidence": "TI MSP430 符号用 P<端口>.<脚>（如 P1.0），一位序号与 nRF 的两位写法同形"
+    },
+    {
+      "id": "pic-gp",
+      "match": {
+        "pinName": "^GP(\\d{1,2})$"
+      },
+      "gpio": "$1",
+      "evidence": "Microchip PIC 符号用 GP<n> 命名（XC8 固件惯写 GP5）"
     }
   ],
   "reservedPins": [

@@ -40,10 +40,14 @@ def render_markdown(report: dict) -> str:
             "| 级别 | 代码 | 位置 | 说明 |",
             "|---|---|---|---|",
         ]
+        def _cell(v) -> str:
+            # 网络名/说明里带竖线会把 Markdown 表格撑错列（审计实测）
+            return str(v).replace("|", "\\|")
+
         for c in conflicts:
             loc = f"{Path(c['file']).name}:{c['line']}" if c.get("file") else "-"
             lines.append(
-                f"| {c['severity']} | {c['code']} | {loc} | {c['message']} |"
+                f"| {_cell(c['severity'])} | {_cell(c['code'])} | {_cell(loc)} | {_cell(c['message'])} |"
             )
         lines.append("")
         lines.append("_修法见完整报告或 README 案例 C2。_")

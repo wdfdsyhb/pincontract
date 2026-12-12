@@ -80,8 +80,12 @@ def build_user_prompt(report: dict[str, Any]) -> str:
 
 def chat_completions(base_url: str, api_key: str, model: str,
                      system: str, user: str,
-                     timeout: int = REQUEST_TIMEOUT) -> str:
-    """同步调一次 OpenAI 兼容接口，返回首条回复文本。HTTP 错直接抛 RuntimeError。"""
+                     timeout: int = REQUEST_TIMEOUT) -> dict[str, str]:
+    """同步调一次 OpenAI 兼容接口。
+
+    返回 {"content": 首条回复文本, "responseModel": 服务端报的模型名}；
+    HTTP 错直接抛 RuntimeError。原来注解写成 -> str，实际一直返回字典。
+    """
     url = base_url.rstrip("/") + "/chat/completions"
     body = json.dumps({
         "model": model,

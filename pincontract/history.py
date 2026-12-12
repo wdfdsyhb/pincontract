@@ -13,6 +13,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .ingest import _as_flag
+
 DEFAULT_DIR = ".pincontract"
 LOG_NAME = "history.jsonl"
 
@@ -108,7 +110,9 @@ def render_markdown(entries: list[dict[str, Any]], directory: "os.PathLike[str] 
         return str(value if value not in (None, "") else "-").replace("|", "\\|")
 
     for i, e in enumerate(entries, 1):
-        net = "yes" if e.get("netlistAvailable") else ("no" if e.get("netlistAvailable") is False else "?")
+        # 字符串 "false" 是 truthy，直接 if 会显示成 yes；用 ingest 的 _as_flag 统一判定
+        _flag = _as_flag(e.get("netlistAvailable"))
+        net = "yes" if _flag is True else ("no" if _flag is False else "?")
         lines.append("| %d | %s | %s | %s | %s | %s | %s | %s | %s |" % (
             i, cell(e.get("ts")), cell(str(e.get("sha256", ""))[:8]), cell(e.get("project")),
             cell(e.get("page")), cell(e.get("components")), cell(e.get("nets")), net,

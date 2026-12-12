@@ -14,15 +14,32 @@ from ..pinnames import variants as pin_variants
 from .c_header import _san
 
 _STM32_NAME_RE = re.compile(r"^P([A-K])(\d{1,2})$")
+# 从主控型号名推 HAL 头文件：STM32F103C8T6 → stm32f1xx_hal.h。
+# 命中不了的型号回退 f1 并留注释，让用户用 --hal-include 显式指。
+_STM32_SERIES_RE = re.compile(r"STM32([FHGLW])(\d)", re.IGNORECASE)
 
 
-def render_stm32_hal(contract: Contract, prefix: str = "BOARD_") -> str:
+def render_stm32_hal(contract: Contract, prefix: str = "BOARD_",
+                     hal_include: str | None = None) -> str:
+    include = hal_include
+    src = "--hal-include"
+    if not include:
+        for ctrl in contract.controllers:
+            m = _STM32_SERIES_RE.search(ctrl.name or "")
+            if m:
+                include = "stm32{}{}xx_hal.h".format(m.group(1).lower(), m.group(2))
+                src = ctrl.name
+                break
+    if not include:
+        include = "stm32f1xx_hal.h"
+        src = "默认值（型号名里没认出系列）"
     lines: list[str] = [
         "/* STM32 HAL 引脚宏 —— 由 pincontract 从原理图快照生成，勿手改。 */",
         "#ifndef PINCONTRACT_STM32_HAL_H",
         "#define PINCONTRACT_STM32_HAL_H",
         "",
-        "#include \"stm32f1xx_hal.h\"",
+        '#include "' + include + '"',
+        "/* 头文件来源：{}；不对就用 --hal-include 换成你的系列。 */".format(src),
         "",
     ]
     used: set[str] = set()

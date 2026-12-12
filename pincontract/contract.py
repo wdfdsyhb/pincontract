@@ -566,6 +566,19 @@ def build_contract(
             )
         controllers.append(ctrl)
         controller_by_desig[comp.designator] = ctrl
+        # 只判"有没有主控"不判"有没有脚"会漏掉另一种空壳：主控进了契约、
+        # 名下脚全被丢弃（PIN_WITHOUT_NUMBER 等 warn 只把脚降级），生成出
+        # 几十行空头文件还 exit 0。这里升级成 error 兜底。
+        if not ctrl.pins:
+            issues.append(
+                Issue(
+                    code="CONTROLLER_WITHOUT_PINS",
+                    severity="error",
+                    subject=comp.designator,
+                    message="主控 {} 进入了契约，但名下 0 只脚：全部被丢弃或没有可归类的脚，契约是空壳".format(comp.designator),
+                    fix="检查快照里该器件的脚（pin.pinNumber 是否为空）；用 --controller 换位号或修规则表",
+                )
+            )
 
     if not controllers:
         issues.append(

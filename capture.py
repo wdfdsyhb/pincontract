@@ -218,6 +218,10 @@ def fetch_pcb_nets(cli: str, project: str | None, pcb_doc: str | None = None) ->
     if doc is None:
         return {"available": False, "note": "pcb dump 输出里找不到 JSON：" + out[:200]}
 
+    # 官方返回可能是 {result: ...} 包裹（enrich_names 已按这个拆）。
+    # 这里原来直接 doc.get("components")，被包裹时永远判"板是空的"。
+    if isinstance(doc, dict) and isinstance(doc.get("result"), dict):
+        doc = doc["result"]
     comps = doc.get("components")
     if not isinstance(comps, list) or not comps:
         return {"available": False, "note": "pcb dump 里没有 components（板可能是空的或读取失败）"}
@@ -285,7 +289,8 @@ def read_page(cli: str, project: str | None, page: str) -> dict | None:
     cmd += ["--page", page, "--doc", page]
     code, out = run_cli(cli, *cmd)
     if code != 0:
-        print(f"警告：读图页 {page} 失败（退出码 {code}）：{out.strip().splitlines()[-1][:160]}", file=sys.stderr)
+        tail = out.strip().splitlines()[-1] if out.strip() else "(无输出)"
+        print(f"警告：读图页 {page} 失败（退出码 {code}）：{tail[:160]}", file=sys.stderr)
         return None
     doc = extract_json(out)
     if doc is None:
@@ -410,6 +415,14 @@ def merge_pages(bodies: list[dict], page_ids: list[str] | None = None) -> dict:
     return merged
 
 
+def _ensure_out_is_file(path: Path) -> bool:
+    """--out 守卫：指向目录时明确报错，而不是等 write_text 抛 IsADirectoryError。"""
+    if path.is_dir():
+        print(f"--out 指向的是目录，不是文件：{path}", file=sys.stderr)
+        return False
+    return True
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="从嘉立创EDA抓原理图快照并生成引脚契约")
     ap.add_argument("--cli", help="easyeda 可执行文件路径（默认自动找）")
@@ -499,7 +512,9 @@ def main() -> int:
         # 官方返回可能是 {result: ...} 包裹，也可能直接是正文；两种都存原样，交给 ingest 判。
         body = doc.get("result") if isinstance(doc, dict) and "result" in doc else doc
         enrich_page = args.page
+    muted = False
     if isinstance(body, dict) and _as_flag(body.get("netlistAvailable")) is False:
+        muted = True
         print(
             "警告：这次快照 netlistAvailable=false（网表没生成出来）。\n"
             "      快照已存下来备查，但 pincontract 会拒绝用它生成契约——先修原理图里的未解析符号。",
@@ -521,6 +536,8 @@ def main() -> int:
             print(f"PCB 网络抓取失败（不毁原理图快照）：{note}", file=sys.stderr)
 
     out_path = Path(args.out)
+    if not _ensure_out_is_file(out_path):
+        return 1
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     n_comp = len(body.get("components") or []) if isinstance(body, dict) else 0
@@ -554,6 +571,11 @@ def main() -> int:
         proc = subprocess.run(gen, capture_output=True, text=True, encoding="utf-8", errors="replace")
         print((proc.stdout or "") + (proc.stderr or ""))
         return proc.returncode
+    if muted:
+        # 网表静音的快照没有下游产物：按"输入有问题"退出 1。原来返回 0，
+        # CI 把"没生成契约"当成一切正常——审计实测的假绿路径。
+        print("快照网表不可用且未要求任何生成产物，按失败退出（退出码 1）。", file=sys.stderr)
+        return 1
     return 0
 
 

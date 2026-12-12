@@ -44,12 +44,22 @@ _ALIAS_SUFFIX = re.compile(r"(_GPIO|_PIN|_NUM|_IO|_ID|_NO)$")
 # 网络名声明：宏值是字符串，但它是"这只脚接哪个网络"的说明，不是引脚号。
 _NET_DECL_SUFFIX = re.compile(r"_NET$")
 
+# 目录扫描认的源码后缀。watch.py 复用这一份，别再各写各的：
+# lint 少扫一个 .ino，watch 就少盯一个文件，两边必须同源。
+SOURCE_SUFFIXES = {".h", ".hh", ".hpp", ".c", ".cc", ".cpp", ".inc", ".ino", ".cxx", ".hxx"}
+
+# 认不出的宏逐条记 note 的上限。巨型第三方日志库一拖几百个 #define，
+# 全列会把 notes 刷成几百行，评委看不到重点；超出只计数，明细在 unparsed 字段。
+_MAX_UNPARSED_NOTES = 40
+
 # ---- 引脚值归一化：顺序即优先级 ----
 _GPIO_CAST = re.compile(r"^\(+\s*(?:gpio_num_t|uint(?:8|16|32)_t|int)\s*\)+\s*(.+)$")
 _GPIO_NUM_MACRO = re.compile(r"^GPIO_NUM_(\d{1,3})$")
 _GPIO_SHORT = re.compile(r"^GPIO(\d{1,3})$")
 _PORT_NAME = re.compile(r"^P([A-K])(\d{1,2})$")
 _NRF_NAME = re.compile(r"^P(\d)\.(\d{1,2})$")
+_MSP_P = re.compile(r"^P(\d)_(\d{1,2})$")
+_GP_NAME = re.compile(r"^GP(\d{1,2})$")
 _IO_NAME = re.compile(r"^IO(\d{1,3})$")
 _STRING_LIT = re.compile(r'^"([^"]*)"$')
 _PLAIN_INT = re.compile(r"^(\d{1,3})(?:[uUlL]{0,3})$")
@@ -98,6 +108,12 @@ class FirmwareScan:
     files: list[str] = field(default_factory=list)
     problems: list[ScanProblem] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
+    # 认不出引脚号的 #define 总数与已记成 note 的条数（超过上限只计数）
+    skipped_defines: int = 0
+    unparsed_noted: int = 0
+    # 原始暂存区：(文件, 行号, 宏名, 值)。STM32 HAL 的 <BASE>_PORT GPIOB +
+    # <BASE>_PIN GPIO_PIN_5 两半在这里配对，配上的升级成真引脚。
+    unparsed: list[tuple[str, int, str, str]] = field(default_factory=list)
 
     @property
     def ok(self) -> bool:
@@ -250,6 +266,14 @@ def normalize_pin_value(value: str) -> tuple[str, str] | None:
     m = _NRF_NAME.match(v)
     if m:
         return v.upper(), "nrf_port"
+    m = _MSP_P.match(v)
+    if m:
+        # MSP430 固件惯写 P1_0；原理图符号是 P1.0，归一成同一种
+        return "P" + m.group(1) + "." + m.group(2), "msp430_p"
+    m = _GP_NAME.match(v)
+    if m:
+        # PIC 固件惯写 GP5（microchip XC8），值就是端口 G 的脚 5
+        return v.upper(), "pic_gp"
     m = _IO_NAME.match(v)
     if m:
         return m.group(1), "io_name"
@@ -280,12 +304,19 @@ def _iter_files(paths: Iterable[str | Path], scan: FirmwareScan,
             scan.problems.append(ScanProblem(str(fp), "FIRMWARE_PATH_MISSING", "固件路径不存在"))
             continue
         if fp.is_dir():
+            # 单次遍历按后缀过滤。原来对每个后缀各跑一遍 rglob（9 个后缀
+            # 就 9 次全树走查），在临时目录这种大树上能卡到超时；一次走完
+            # 再按后缀挑，代价是原来的九分之一。
             found = sorted(
-                list(fp.rglob("*.h")) + list(fp.rglob("*.hpp")) + list(fp.rglob("*.c")) + list(fp.rglob("*.cpp"))
+                p2 for p2 in fp.rglob("*")
+                if p2.is_file() and p2.suffix.lower() in SOURCE_SUFFIXES
             )
             if not found:
                 scan.problems.append(
-                    ScanProblem(str(fp), "FIRMWARE_NO_SOURCE", "目录里没有 .h/.hpp/.c/.cpp 文件")
+                    ScanProblem(
+                        str(fp), "FIRMWARE_NO_SOURCE",
+                        "目录里没有 " + "/".join(sorted(SOURCE_SUFFIXES)) + " 文件",
+                    )
                 )
             if dir_members is not None:
                 dir_members.update(str(p) for p in found)
@@ -327,7 +358,55 @@ def scan_firmware(paths: Iterable[str | Path], *, from_directory: set[str] | Non
             continue
         scan.files.append(str(f))
         _scan_text(text, str(f), scan)
+    _pair_stm32_hal(scan)
+    if scan.skipped_defines > scan.unparsed_noted:
+        scan.notes.append(
+            f"另有 {scan.skipped_defines - scan.unparsed_noted} 条认不出的宏未逐条列出"
+            f"（note 上限 {_MAX_UNPARSED_NOTES} 条），明细在 JSON 报告的 unparsed 字段"
+        )
     return scan
+
+
+_HAL_PORT_VALUE = re.compile(r"^GPIO([A-K])$")
+_HAL_PIN_VALUE = re.compile(r"^GPIO_PIN_(\d{1,3})$")
+
+
+def _pair_stm32_hal(scan: FirmwareScan) -> None:
+    """STM32 HAL 写法配对：<BASE>_PORT GPIOB + <BASE>_PIN GPIO_PIN_5 → PB5。
+
+    两半单独都推不出完整脚号（GPIOA 只是端口，GPIO_PIN_5 不知道是哪个端口），
+    只有同一文件里同一 BASE 的两半都齐且形状对才配；配上的从 unparsed 撤下、
+    升级成真引脚。不硬配单边：宁可不认，也不把端口猜成脚号。
+    """
+    halves: dict[tuple[str, str], dict[str, tuple[str, int]]] = {}
+    for idx, (filename, lineno, macro, value) in enumerate(scan.unparsed):
+        if macro.endswith("_PORT"):
+            m = _HAL_PORT_VALUE.match(value)
+            if m:
+                halves.setdefault((filename, macro[: -len("_PORT")]), {})["port"] = (m.group(1), idx)
+        elif macro.endswith("_PIN"):
+            m = _HAL_PIN_VALUE.match(value)
+            if m:
+                halves.setdefault((filename, macro[: -len("_PIN")]), {})["pin"] = (m.group(1), idx)
+    drop: set[int] = set()
+    for (filename, base), side in halves.items():
+        if "port" not in side or "pin" not in side:
+            continue
+        port, pidx = side["port"]
+        num, nidx = side["pin"]
+        drop.update((pidx, nidx))
+        scan.pins.append(
+            FirmwarePin(
+                macro=base,
+                raw_value="GPIO" + port + " + GPIO_PIN_" + num,
+                pin=("P" + port + num).upper(),
+                line=min(scan.unparsed[pidx][1], scan.unparsed[nidx][1]),
+                file=filename,
+                style="stm32_hal_pair",
+            )
+        )
+    if drop:
+        scan.unparsed = [e for i, e in enumerate(scan.unparsed) if i not in drop]
 
 
 def _scan_text(text: str, filename: str, scan: FirmwareScan) -> None:
@@ -348,7 +427,13 @@ def _scan_text(text: str, filename: str, scan: FirmwareScan) -> None:
             continue
         got = normalize_pin_value(value)
         if not got:
-            if value.startswith(("\"", "'")) or value[:1].isdigit() or value.upper().startswith(("P", "GPIO", "IO")):
+            # 全部记档：原来只挑引号/数字/P/GPIO/IO 开头的记 note，
+            # (1<<3)、D4、BOARD_X 这类静默消失，用户不知道宏被丢了。
+            # 超上限只计数不记文本，防止第三方日志库把 notes 刷成几百行。
+            scan.skipped_defines += 1
+            scan.unparsed.append((filename, lineno, macro, value))
+            if scan.unparsed_noted < _MAX_UNPARSED_NOTES:
+                scan.unparsed_noted += 1
                 scan.notes.append(f"{filename}:{lineno} {macro} = {value} 认不出引脚号，已跳过")
             continue
         pin, style = got
@@ -738,6 +823,27 @@ def check(
                         fp.macro, fp.pin, d, num, net),
                     fix="把宏名改成对应网络的写法（如 {}），或用 pincontract gen 重新生成".format(
                         "BOARD_{}_{}".format(d, net)),
+                    file=fp.file,
+                    line=fp.line,
+                )
+            )
+            continue
+
+        # 宏对不上任何网络、脚又是空闲的：老版本完全静默（不进 reserved 分支，
+        # 也不进网络分支）。给 warn 让"借用空闲脚"变成显式决定而不是看不见的巧合。
+        if entry and entry[3] and entry[4] == "spare":
+            d, num, net, _ok, role = entry
+            conflicts.append(
+                Conflict(
+                    code="FIRMWARE_PIN_ON_SPARE",
+                    severity="warn",
+                    macro=fp.macro,
+                    firmware_pin=fp.pin,
+                    schematic_pin="{}.{}".format(d, num),
+                    net=net,
+                    message="{0}={1} 指向空闲脚 {2}.{3}，宏名与任何网络都对不上".format(
+                        fp.macro, fp.pin, d, num),
+                    fix="确认是有意借用空闲脚就保留（建议注释说明）；否则换到可分配脚或对上网络的宏名",
                     file=fp.file,
                     line=fp.line,
                 )

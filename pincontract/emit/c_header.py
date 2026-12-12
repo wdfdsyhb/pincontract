@@ -89,8 +89,10 @@ def render_header(
     lines = [
         _BANNER.format(
             filename=filename,
-            project=src.get("project", "-"),
-            page=src.get("page", "-"),
+            # project/page 来自快照（--project 还能自由覆盖），带 */ 会提前
+            # 终结 banner 注释；统一过 _c_comment。
+            project=_c_comment(src.get("project", "-")),
+            page=_c_comment(src.get("page", "-")),
             snapshot_sha=str(src.get("snapshotSha256") or "-")[:16],
             generated_at=doc["generatedAt"],
             rule_sha=rules_sha[:16],

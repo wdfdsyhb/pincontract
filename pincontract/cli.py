@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -119,6 +120,19 @@ def _dump_json(obj, out: str | None) -> bool:
     return True
 
 
+def _valid_prefix(value: str) -> str:
+    """--prefix 校验：必须能拼出合法 C 宏名。
+
+    原来 'my-' 或 '3X_' 这种会一路漏进头文件，产出 #define my-U1_LED_CTRL，
+    要等编译器报错才回头查是哪来的。在参数入口就拦下（argparse 退出码 2）。
+    """
+    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", value):
+        raise argparse.ArgumentTypeError(
+            f"宏前缀 {value!r} 不合法：要字母或下划线开头，只含字母/数字/下划线（如 BOARD_）"
+        )
+    return value
+
+
 def _print_controllers(snap) -> int:
     """列出快照里所有候选主控，供 --controller 挑位号。
 
@@ -137,7 +151,9 @@ def _print_controllers(snap) -> int:
             print("脚数 ≥20 的器件（可能是封装怪或非标准符号，可试 --controller）：", file=sys.stderr)
             for c in loose:
                 print(f"  {c.designator:6} {len(c.pins):3} 脚  {c.name}", file=sys.stderr)
-        return 3
+        # 查询类子命令：列出来了就是成功。原来返回 3 与 fix dry-run 的
+        # "有待改补丁"撞码，CI 没法把两种含义分开。
+        return 0
     print(f"识别到 {len(rows)} 个候选主控：")
     for c in rows:
         # sch read 的 name 常是 ={Manufacturer Part} 占位符（真名在 sch list 里，
@@ -223,7 +239,7 @@ def cmd_gen(args: argparse.Namespace) -> int:
             return 1
 
     if args.family == "stm32" and args.hal:
-        hal = render_stm32_hal(contract, prefix=args.prefix)
+        hal = render_stm32_hal(contract, prefix=args.prefix, hal_include=getattr(args, "hal_include", None))
         if not _write_text(args.hal, hal):
             return 1
         print(f"  STM32 HAL 片段 {len(hal.splitlines())} 行）")
@@ -466,6 +482,11 @@ def cmd_fix(args: argparse.Namespace) -> int:
             for c in errors:
                 print(f"  [{c.code}] {c.message}", file=sys.stderr)
             return 2
+        if getattr(args, "strict", False):
+            warns = [c for c in conflicts if c.severity == "warn"]
+            if warns:
+                print(f"--strict：{len(warns)} 条 warn 也按失败算（fix --strict 的承诺）", file=sys.stderr)
+                return 2
         print("没有可自动修的引脚号；剩下的差异需要人判断（网络名/角色问题）")
         return 0
 
@@ -507,7 +528,10 @@ def cmd_fix(args: argparse.Namespace) -> int:
     after = lint_check(contract, rescan.pins, prefix=args.prefix, firmware_read=bool(rescan.pins),
                        strict=bool(getattr(args, "strict", False)))
     remaining = sum(1 for c in after if c.severity == "error")
-    print(f"复验：剩余 {remaining} 条 error")
+    strict_warns = (sum(1 for c in after if c.severity == "warn")
+                    if getattr(args, "strict", False) else 0)
+    tail = f"，{strict_warns} 条 warn（--strict 也算失败）" if strict_warns else ""
+    print(f"复验：剩余 {remaining} 条 error{tail}")
     # 计划了 N 处但一处都没落地（行号漂了/写不进去）不能报成功
     if result.applied == 0:
         print("一处也没写成功，别当已修复", file=sys.stderr)
@@ -515,7 +539,7 @@ def cmd_fix(args: argparse.Namespace) -> int:
     if result.mismatched:
         print(f"有 {len(result.mismatched)} 处写完自检不符，回去看文件再判断", file=sys.stderr)
         return 2
-    return 0 if remaining == 0 else 2
+    return 0 if remaining == 0 and strict_warns == 0 else 2
 
 
 def _conflict_markdown(payload: dict) -> str:
@@ -633,7 +657,7 @@ def cmd_render(args: argparse.Namespace) -> int:
     elif args.format == "c":
         text = render_header(contract, prefix=args.prefix, rules_sha="-", filename="board_pins.h")
     elif args.format == "hal":
-        text = render_stm32_hal(contract, prefix=args.prefix)
+        text = render_stm32_hal(contract, prefix=args.prefix, hal_include=getattr(args, "hal_include", None))
     elif args.format == "zephyr":
         from .emit.firmware import render_zephyr_overlay
         text = render_zephyr_overlay(contract, prefix=args.prefix)
@@ -798,6 +822,9 @@ def cmd_impact(args: argparse.Namespace) -> int:
 
     # 只看"这次改版引入的"：图没动就永远 0，不会因为历史欠债一直红。
     errors = sum(1 for c in report.new_conflicts if c.severity == "error")
+    if not errors and getattr(args, "strict", False):
+        # 与 check --strict 对齐：改版新引入的 warn 也算失败。
+        errors = sum(1 for c in report.new_conflicts if c.severity == "warn")
     return 2 if errors else 0
 
 
@@ -1016,15 +1043,19 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--arduino", help="Arduino pins_arduino.h 风格头文件输出路径")
     g.add_argument("--pio-board", default="BOARD_ID", help="PlatformIO board 值")
     g.add_argument("--pio-env", default="app", help="PlatformIO env 名")
-    g.add_argument("--prefix", default="BOARD_", help="宏前缀，默认 BOARD_")
+    g.add_argument("--prefix", default="BOARD_", type=_valid_prefix,
+                   help="宏前缀，字母或下划线开头（默认 BOARD_）")
     g.add_argument("--family", choices=["esp32", "stm32"], default="esp32", help="芯片家族；stm32 时配合 --hal 输出 HAL 宏")
     g.add_argument("--hal", help="STM32 HAL 片段输出路径（需 --family stm32）")
+    g.add_argument("--hal-include", dest="hal_include", default=None,
+                   help="HAL 片段 include 的头文件名；默认按主控型号推断，认不出时回退 stm32f1xx_hal.h")
     g.set_defaults(func=cmd_gen)
 
     c = sub.add_parser("check", help="用固件里的宏反查原理图，报漂移")
     common(c)
     c.add_argument("--firmware", help="固件源码目录或单个 .h/.c 文件（--list-controllers 时可省）")
-    c.add_argument("--prefix", default="BOARD_", help="生成头文件时用的宏前缀，默认 BOARD_")
+    c.add_argument("--prefix", default="BOARD_", type=_valid_prefix,
+                   help="宏前缀，字母或下划线开头（默认 BOARD_）")
     c.add_argument("--strict", action="store_true",
                    help="warn 也算失败，且把契约里的 warn（如悬空网络）一并报出")
     c.add_argument("--json", help="差异报告 JSON 输出路径")
@@ -1040,7 +1071,8 @@ def build_parser() -> argparse.ArgumentParser:
     x = sub.add_parser("fix", help="把引脚号写错的宏就地改对（默认只打印 diff）")
     common(x)
     x.add_argument("--firmware", help="固件源码目录或单个 .h/.c 文件（--list-controllers 时可省）")
-    x.add_argument("--prefix", default="BOARD_", help="生成头文件时用的宏前缀，默认 BOARD_")
+    x.add_argument("--prefix", default="BOARD_", type=_valid_prefix,
+                   help="宏前缀，字母或下划线开头（默认 BOARD_）")
     x.add_argument("--strict", action="store_true", help="warn 也算失败")
     x.add_argument("--apply", action="store_true", help="真的写回文件；不加只打印 diff")
     x.add_argument("--patch", help="把改动写成 unified diff 文件（可直接 git apply），不写源码")
@@ -1053,7 +1085,9 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("contract", help="契约 JSON 文件")
     r.add_argument("--format", choices=["md", "c", "pio", "hal", "zephyr", "arduino"], default="md")
     r.add_argument("-o", "--out", help="输出路径；省略则打到 stdout")
-    r.add_argument("--prefix", default="BOARD_")
+    r.add_argument("--prefix", default="BOARD_", type=_valid_prefix)
+    r.add_argument("--hal-include", dest="hal_include", default=None,
+                   help="--format hal 时 include 的头文件名；默认按型号推断")
     r.add_argument("--pio-board", default="BOARD_ID")
     r.add_argument("--pio-env", default="app")
     r.set_defaults(func=cmd_render)
@@ -1095,8 +1129,9 @@ def build_parser() -> argparse.ArgumentParser:
     im.add_argument("--controller", help="只处理这些位号，逗号分隔，如 U1,U2")
     im.add_argument("--project", help="覆盖两个快照里的工程名")
     im.add_argument("--page", help="覆盖两个快照里的图页名")
-    im.add_argument("--prefix", default="BOARD_", help="宏前缀，默认 BOARD_")
-    im.add_argument("--strict", action="store_true", help="固件扫不动时也判失败")
+    im.add_argument("--prefix", default="BOARD_", type=_valid_prefix,
+                   help="宏前缀，默认 BOARD_")
+    im.add_argument("--strict", action="store_true", help="warn 也算失败（与 check --strict 一致）")
     im.add_argument("--json", help="影响报告 JSON 输出路径")
     im.add_argument("--markdown", help="影响报告 Markdown 输出路径")
     im.add_argument("--html", help="自包含 HTML 影响看板输出路径")

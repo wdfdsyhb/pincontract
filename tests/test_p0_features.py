@@ -168,7 +168,8 @@ class BaselineCliTest(unittest.TestCase):
                    "--baseline", str(old_base), "--write-baseline", str(new_base)]
         )
         self.assertEqual(code, 0)
-        self.assertIn("压掉 2 条", err)
+        # 0.11 起多了 FIRMWARE_PIN_ON_SPARE：APP_LED_ALT=4 在改版后落在空闲脚上
+        self.assertIn("压掉 3 条", err)
         self.assertTrue(new_base.exists())
 
     def test_same_path_write_and_read_does_not_swallow_itself(self):
@@ -471,7 +472,8 @@ class ImpactScanFailureTest(unittest.TestCase):
             md = Path(d, "r.md")
             _quiet(main, ["impact", CASE1, CASE2, "--firmware", DRIFT, "--markdown", str(md)])
             text = md.read_text(encoding="utf-8")
-        self.assertIn("新增冲突 1 条", text)
+        # 0.11 起多了 FIRMWARE_PIN_ON_SPARE（新增空闲脚告警），新增冲突 1→2 条
+        self.assertIn("新增冲突 2 条", text)
 
     def test_board_hides_green_zero_when_unscanned(self):
         """看板上的绿色 0 会被读成「查过、干净」，没核对就得写「未核对」。"""

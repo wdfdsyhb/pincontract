@@ -14,7 +14,7 @@ import os
 import time
 from pathlib import Path
 
-_SOURCE_SUFFIXES = {".h", ".hh", ".hpp", ".c", ".cc", ".cpp", ".inc"}
+from .lint import SOURCE_SUFFIXES
 
 
 def _norm(p: Path) -> str:
@@ -39,7 +39,7 @@ def _iter_files(targets: list[str]) -> list[Path]:
         elif p.is_dir():
             for root, _dirs, files in os.walk(p):
                 for name in files:
-                    if Path(name).suffix.lower() in _SOURCE_SUFFIXES:
+                    if Path(name).suffix.lower() in SOURCE_SUFFIXES:
                         out.append(Path(root) / name)
     return out
 
