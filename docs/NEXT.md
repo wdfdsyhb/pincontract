@@ -940,3 +940,16 @@ C10 修了三处正则（`firmware_pin` / `reserved_reason` / `classify_pin`）�
 条件分支、跳过规则、八进制、规则表、CLI 契约、Markdown 转义、采集回填。
 全量 **515 条全绿（skipped=4）**，覆盖率 86%（4075 语句漏 553）。
 诊断码 45 → 46（新增 `FIRMWARE_CONDITIONAL_DEFINE`）。
+
+## 发版 v0.14.0 与重录成片（2026-12-12 晚）
+
+第十八轮的代码进 main 后（5e9011e），旁白与结尾页的「486」改成「515」，成片按新词重录：
+`demo/video/pincontract-demo.mp4` 7,208,628 字节 / 229.71s / 5513 帧 / 17 幕（原 7,191,969）。
+旁白缓存坑又踩了一次——`demo/video/voice/end.mp3` 不删，改了词也照样念旧的。
+
+发版顺序：c46edbd（视频）→ 00b716c（覆盖率语句数改回实测 4075/553）→ tag v0.14.0 指向 00b716c →
+`gh release create v0.14.0 demo/video/pincontract-demo.mp4`。Release 带视频附件，
+README:461 的备用地址从 v0.1.0 改指 v0.14.0 后不再是死链，实测 302 → 200 / 7,208,628 字节。
+
+三条 CI（5e9011e / c46edbd / 00b716c）与对应 pages 部署全 success。线上页面 badge 仍是
+「17 幕 · 3 分 50 秒」，视频直链与 raw 直链均 200 / 7,208,628 字节。
