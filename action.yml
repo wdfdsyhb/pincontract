@@ -24,9 +24,9 @@ inputs:
     required: false
     default: ""
   install-ref:
-    description: "安装 pincontract 用的 git ref（tag/分支/commit）。默认钉 v0.13.0。只认 vX.Y.Z tag 与 40 位 commit，其它形状一律报错。值经 env 进入 bash（不是 ${{ }} 文本替换，$(...) 不会先执行），再按白名单放行"
+    description: "安装 pincontract 用的 git ref（tag/分支/commit）。默认钉 v0.14.0。只认 vX.Y.Z tag 与 40 位 commit，其它形状一律报错。值经 env 进入 bash（不是 ${{ }} 文本替换，$(...) 不会先执行），再按白名单放行"
     required: false
-    default: "v0.13.0"
+    default: "v0.14.0"
 
 runs:
   using: "composite"

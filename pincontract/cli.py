@@ -42,6 +42,7 @@ from . import history as history_mod
 from . import errors as errors_mod
 from . import evidence as evidence_mod
 from .model import IngestError
+from . import mdtext
 
 # 规则表默认位置：优先仓库里的 fixtures（开发时改了立刻生效），
 # 找不到就退回包内自带的副本——否则 pip 装完之后在任意目录运行都报"规则表不存在"。
@@ -66,12 +67,39 @@ def _display_path(p: Path) -> str:
         return p.name
 
 
+def _parse_defines(args: argparse.Namespace) -> dict[str, str]:
+    """把 --define KEY=VAL 解析成 dict，供 lint 的 #if 求值。
+
+    写法容错：--define BOARD_REV=2 或 --define BOARD_REV（后者记成 1）。
+    格式不对时退出 2 并说清是哪一个，不静默忽略——静默忽略等于分支永远求不出，
+    用户以为指定了版本，报告却还是"条件定义"。
+    """
+    out: dict[str, str] = {}
+    for raw in getattr(args, "define", None) or []:
+        text = str(raw).strip()
+        if not text:
+            continue
+        if "=" in text:
+            key, val = text.split("=", 1)
+        else:
+            key, val = text, "1"
+        key, val = key.strip(), val.strip()
+        if not key or not re.fullmatch(r"[A-Za-z_]\w*", key):
+            raise SystemExit(f"--define 的宏名不合法：{raw!r}（要写成 KEY=VAL）")
+        out[key] = val or "1"
+    return out
+
+
 def _load_rules(path: str | None) -> RuleSet:
     p = _resolve_rules(path)
     if not p.exists():
         raise SystemExit(f"规则表不存在：{p}（用 --rules 指定一个 JSON 规则表）")
+    if p.is_dir():
+        raise SystemExit(f"--rules 指的是目录，不是文件：{p}")
     try:
         return RuleSet.load(p)
+    except OSError as exc:
+        raise SystemExit(f"规则表 {p} 读不了：{exc}") from exc
     except (ValueError, KeyError, TypeError) as exc:
         raise SystemExit(f"规则表 {p} 解析失败：{exc}") from exc
 
@@ -295,7 +323,7 @@ def cmd_check(args: argparse.Namespace) -> int:
     if not args.firmware:
         print("check 需要 --firmware（固件源码目录或文件）", file=sys.stderr)
         return 1
-    scan = scan_firmware([args.firmware])
+    scan = scan_firmware([args.firmware], defines=_parse_defines(args))
     strict = bool(getattr(args, "strict", False))
     if not scan.ok and (scan.problems or strict):
         payload = {
@@ -445,7 +473,7 @@ def cmd_fix(args: argparse.Namespace) -> int:
     if not args.firmware:
         print("fix 需要 --firmware（固件源码目录或文件）", file=sys.stderr)
         return 1
-    scan = scan_firmware([args.firmware])
+    scan = scan_firmware([args.firmware], defines=_parse_defines(args))
     if scan.ok and not scan.pins:
         # 目录指对了但一个宏都没认出来：跟 check / impact 同一个口径。
         # 否则 fix 会照着空宏表算出"没有可修项"，再退 0——等于说"修好了"。
@@ -509,6 +537,15 @@ def cmd_fix(args: argparse.Namespace) -> int:
             return 1
         print(f"已写出 {target}")
         print(f"共 {len(patches)} 处改动已写进补丁；用 git apply 或 patch -p1 打上。")
+        # 补丁只覆盖可自动修的引脚号。剩下那些（网络名/角色/保留脚）还在，
+        # 这里返回 0 就等于让 CI 把"还有 error"当成"修好了"——和 --apply 口径对齐。
+        patched = {p.macro for p in patches}
+        left = [c for c in conflicts if c.severity == "error" and c.macro not in patched]
+        if left:
+            print(f"\n补丁之外还有 {len(left)} 条 error 需要人判断：", file=sys.stderr)
+            for c in left:
+                print(f"  [{c.code}] {c.message}", file=sys.stderr)
+            return 2
         return 0
     if not args.apply:
         # dry-run 用 3 而不是 0：CI 里"有东西待改"和"干净"必须能分开，
@@ -524,7 +561,7 @@ def cmd_fix(args: argparse.Namespace) -> int:
         print(f"  自检不符 {bad}", file=sys.stderr)
 
     # 改完复验：写回成功不代表差异消失（比如同一只脚还有别的错）。
-    rescan = scan_firmware([args.firmware])
+    rescan = scan_firmware([args.firmware], defines=_parse_defines(args))
     after = lint_check(contract, rescan.pins, prefix=args.prefix, firmware_read=bool(rescan.pins),
                        strict=bool(getattr(args, "strict", False)))
     remaining = sum(1 for c in after if c.severity == "error")
@@ -579,7 +616,9 @@ def _conflict_markdown(payload: dict) -> str:
         for c in payload["conflicts"]:
             loc = f"{Path(c['file']).name}:{c['line']}" if c["file"] else "-"
             lines.append(
-                f"| {c['severity']} | {c['code']} | {loc} | {c['macro'] or '-'} | {c['message']} | {c['fix']} |"
+                "| " + mdtext.cell(c["severity"]) + " | " + mdtext.cell(c["code"]) + " | "
+                + mdtext.cell(loc) + " | " + mdtext.cell(c["macro"] or "-") + " | "
+                + mdtext.cell(c["message"]) + " | " + mdtext.cell(c["fix"]) + " |"
             )
     lines.append("")
     return "\n".join(lines)
@@ -732,7 +771,7 @@ def cmd_impact(args: argparse.Namespace) -> int:
     scan_failed = False
     firmware_note: str | None = None
     if args.firmware:
-        scanned = scan_firmware([args.firmware])
+        scanned = scan_firmware([args.firmware], defines=_parse_defines(args))
         # 扫成功但一个宏都没有（目录里有 .h 却全是注释/宏名不是引脚）：check 那边
         # 已经判成失败，这里必须同口径——空列表会让 lint 一条冲突都产不出来，
         # 报告上就变成"改版没有引入新的固件冲突"，比报错更骗人。
@@ -850,6 +889,11 @@ def cmd_explain(args: argparse.Namespace) -> int:
         return 1
     except json.JSONDecodeError as exc:
         print(f"报告不是合法 JSON（{args.report}）：{exc}", file=sys.stderr)
+        return 1
+    if not isinstance(report, dict):
+        # 顶层是数组时原来会在取字段处抛 AttributeError: list has no get，
+        # 用户看到的是栈而不是"你给的不是 check 报告"。
+        print(f"报告顶层不是对象（{args.report}）：拿到的是 {type(report).__name__}，要 pincontract check --format json 的产物", file=sys.stderr)
         return 1
     if getattr(args, "offline", False):
         record = run_offline(report)  # 不联网、不需要 key 的兜底通道
@@ -1075,6 +1119,8 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("--json", help="差异报告 JSON 输出路径")
     c.add_argument("--markdown", help="差异报告 Markdown 输出路径")
     c.add_argument("--html", help="自包含 HTML 看板输出路径（含差异表）")
+    c.add_argument("--define", action="append", metavar="KEY=VAL",
+                   help="已知宏，供 #if 求值；可重复。如 --define BOARD_REV=2")
     c.add_argument("--watch", action="store_true",
                    help="监视固件目录，文件一变就重跑（Ctrl+C 退出）")
     c.add_argument("--watch-interval", dest="watch_interval", type=float, default=1.0,
@@ -1088,6 +1134,8 @@ def build_parser() -> argparse.ArgumentParser:
     x.add_argument("--prefix", default="BOARD_", type=_valid_prefix,
                    help="宏前缀，字母或下划线开头（默认 BOARD_）")
     x.add_argument("--strict", action="store_true", help="warn 也算失败")
+    x.add_argument("--define", action="append", metavar="KEY=VAL",
+                   help="已知宏，供 #if 求值；可重复。如 --define BOARD_REV=2")
     x.add_argument("--apply", action="store_true", help="真的写回文件；不加只打印 diff")
     x.add_argument("--patch", help="把改动写成 unified diff 文件（可直接 git apply），不写源码")
     x.add_argument("--backup-dir", dest="backup_dir",
@@ -1146,6 +1194,8 @@ def build_parser() -> argparse.ArgumentParser:
     im.add_argument("--prefix", default="BOARD_", type=_valid_prefix,
                    help="宏前缀，默认 BOARD_")
     im.add_argument("--strict", action="store_true", help="warn 也算失败（与 check --strict 一致）")
+    im.add_argument("--define", action="append", metavar="KEY=VAL",
+                   help="已知宏，供 #if 求值；可重复。如 --define BOARD_REV=2")
     im.add_argument("--json", help="影响报告 JSON 输出路径")
     im.add_argument("--markdown", help="影响报告 Markdown 输出路径")
     im.add_argument("--html", help="自包含 HTML 影响看板输出路径")

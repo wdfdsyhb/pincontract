@@ -17,6 +17,7 @@ import re
 from pathlib import Path
 
 from ..contract import Contract
+from ..mdtext import cell
 
 _BANNER = """/*
  * {filename}
@@ -53,9 +54,14 @@ def _esc(text) -> str:
 
 
 def _pin_literal(firmware_pin: str) -> str:
-    """纯数字给数字字面量，PA5 这种给字符串。"""
+    """纯数字给数字字面量（十进制、无前导零），PA5 这种给字符串。
+
+    EDA 里脚名常写成 IO08 / IO010，直接抄进 #define 就是非法八进制：
+    08 编译报错，010 被 C 当八进制 8——工具按字符串 "010" 比，两头都不对。
+    这里一律落成十进制。
+    """
     if re.fullmatch(r"\d+", firmware_pin):
-        return firmware_pin
+        return str(int(firmware_pin, 10))
     return '"' + _esc(firmware_pin) + '"'
 
 
@@ -248,21 +254,21 @@ def render_markdown(contract: Contract) -> str:
                 use = "空闲可用"
             else:
                 use = "锁定"
-            out.append("| {} | {} | {} | {} | {} | {} |".format(
-                pin["number"], pin["name"], pin["net"] or "", pin["role"],
-                pin["firmwarePin"] or "-", use))
+            out.append("| " + " | ".join(cell(v) for v in (
+                    pin["number"], pin["name"], pin["net"], pin["role"],
+                    pin["firmwarePin"], use)) + " |")
         out.append("")
     if doc["issues"]:
         out += ["## 问题", "", "| 级别 | 代码 | 对象 | 说明 | 修法 |", "|---|---|---|---|---|"]
         for i in doc["issues"]:
-            out.append("| {} | {} | {} | {} | {} |".format(
-                i["severity"], i["code"], i["subject"], i["message"], i["fix"]))
+            out.append("| " + " | ".join(cell(v) for v in (
+                    i["severity"], i["code"], i["subject"], i["message"], i["fix"])) + " |")
         out.append("")
     if doc["unresolved"]:
         out += ["## 未解析", "", "| 位号 | 脚 | 脚名 | 网络 | 原因 |", "|---|---|---|---|---|"]
         for u in doc["unresolved"]:
-            out.append("| {} | {} | {} | {} | {} |".format(
-                u["designator"], u["pin"], u["pinName"], u["net"] or "", u["reason"]))
+            out.append("| " + " | ".join(cell(v) for v in (
+                    u["designator"], u["pin"], u["pinName"], u["net"], u["reason"])) + " |")
         out.append("")
     return "\n".join(out)
 

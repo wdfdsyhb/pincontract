@@ -259,7 +259,10 @@ def run_evidence(out: str | None = None, *, quiet: bool = False) -> int:
         p = Path(out)
         try:
             p.parent.mkdir(parents=True, exist_ok=True)
-            p.write_text(md, encoding="utf-8")
+            # 显式 LF：Windows 上 write_text 默认把 \n 翻成 \r\n，
+            # 整个文件会在 git diff 里显示成全重写，评审看不出改了什么。
+            with open(p, "w", encoding="utf-8", newline="\n") as fh:
+                fh.write(md)
         except OSError as exc:
             print("报告写不进 " + str(p) + "：" + str(exc), file=sys.stderr)
             return 1

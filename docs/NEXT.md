@@ -1,4 +1,4 @@
-# 当前状态（2026-12-12 更新，含 P0/P1 全部功能 + 展示与 CI 三件套 + selfcheck 一键验收 + 立项自证 + 页面数据驱动 + 展示层修复 + 审计修复必修 1-5 与建议修 6-13 + PCB 对账机械焊盘降级与 PCB 文档自动发现 + 固件侧设备树回流 + 真机现场再造，v0.13.0）
+# 当前状态（2026-12-12 更新，含 P0/P1 全部功能 + 展示与 CI 三件套 + selfcheck 一键验收 + 立项自证 + 页面数据驱动 + 展示层修复 + 审计修复必修 1-5 与建议修 6-13 + PCB 对账机械焊盘降级与 PCB 文档自动发现 + 固件侧设备树回流 + 真机现场再造 + 第二轮评审的误判与假绿修复，v0.14.0）
 
 ## P0 功能：基线 / 改版影响 / HTML 看板（v0.4.0）
 
@@ -602,7 +602,7 @@ pcbcheck 直接 import 并复用 is_mcu，主控清单与契约、--list-control
   新增 ruff lint job；矩阵扩到 ubuntu/windows × 3.10–3.13；覆盖率门禁 85%（当前 88.75%）。
 
 新增回归用例在 `tests/test_robustness.py`（33 条）与 `tests/test_ingest_edges.py`（29 条），
-每条对应评审里的一项。文档口径（版本 0.13.0 / 当前测试数 486 / 覆盖率 86%（3900 语句漏 534）/ 成片 17 幕 3 分 50 秒）已统一；上文各历史段落保留当时实测数。
+每条对应评审里的一项。文档口径（版本 0.14.0 / 当前测试数 515 / 覆盖率 86%（4074 语句漏 552）/ 成片 17 幕 3 分 50 秒）已统一；上文各历史段落保留当时实测数。
 
 ## 视频已重录并上线（当时 main = 2373b39，CI 两条 success）
 
@@ -854,3 +854,89 @@ python capture.py --project pincontract-demo --header board_pins.h
 - 线上播放页 https://wdfdsyhb.github.io/pincontract/ 已跟着 Pages 重建，
   页面 badge 显示「17 幕 · 3 分 50 秒」，视频直链实测 200 / 7,191,969 字节。
 
+## 第十八轮：第二轮评审的误判与假绿（2026-12-12，v0.14.0）
+
+第二轮评审（用户转述，原文见会话）指出的不是"几个边界 bug"，而是分类器和解析器对真实工程
+写法的假设太窄：电源网络名、带后缀脚名、板卡版本条件编译、零填充编号，四类都是现场高频写法。
+按"先修会误判/假绿的，再修采集闭环，再修生成闭环"的顺序改完。
+
+### 电源/地识别：同时过宽和过窄
+
+`roles.py` 的 `_RAIL_RE` 原来把 `VBAT_SENSE` / `PWR_EN` / `VDD_ADC` 全当供电轨，
+`contract.py` 又直接跳过这些网络——电池采样脚被判成 `power`、不可分配，信号从 `signals` 里
+消失，固件写 `BOARD_U1_VBAT_SENSE 4` 反被报 `NET_NOT_IN_SCHEMATIC`。而规则表自己的
+`directionHints` 里写着 `VBAT_SENSE` 该当模拟输入线索——规则自己打自己。
+
+反过来，`3.3V` / `+3.3V` / `5.0V` / `1.8V` / `3V3A` / `GNDA` / `AVCC` 这些最常见的
+电源地名一个都不认，`classify_pin("IO4", "4", "3.3V")` 返回 `gpio`。
+
+改法：判轨前先排除 `SENSE|EN|MON|ADC|FB|DIV|PG|PGOOD|FAULT|CTRL|GATE|ALERT|TRIM`
+这类信号后缀（名字带电源词不等于供电）；`_RAIL_RE` 支持小数电压、字母后缀与 `GNDA/AVCC`；
+新增独立的 `_GROUND_RE`，`is_power_net` 先判地再判轨。
+
+### is_mcu 的脚名匹配没走 pin_variants（第四处）
+
+C10 修了三处正则（`firmware_pin` / `reserved_reason` / `classify_pin`），
+`roles.py` 的 `io_like` 计数是第四处，还在用原始脚名做 `P[A-K]\d{1,2}\b` 匹配。
+`PB0_SPI1_SCK` 里的下划线让 `\b` 失效，`PA\d` 只救得了 PA。后果不只是 gen 报
+`NO_CONTROLLER`：pcbcheck 的主控换脚检测会降级、`--list-controllers` 漏候选。
+新增 `is_io_pin_name()`，逐个 `pin_variants` 套 `_GPIO_NAME_RE`，任一命中即算 IO 脚。
+
+### 条件编译：#if 0 与板卡版本分支
+
+`lint.py` 原来只剥注释，不理解 `#if/#ifdef/#else/#endif/#undef`。带板卡版本的头文件
+
+```c
+#if BOARD_REV == 1
+#define BOARD_U1_LED_CTRL 4
+#else
+#define BOARD_U1_LED_CTRL 7
+#endif
+```
+
+会被报"固件写的是 4"，哪怕 rev1 分支根本没启用。现在维护一个三态条件栈
+（on / off / maybe）：`#if 0` 整块跳过；`--define BOARD_REV=2` 能把分支求出来；
+求不出来的分支里的宏标 `conditional`，check 时降级成 `FIRMWARE_CONDITIONAL_DEFINE`（warn）
+并提示用 `--define` 指定，不再直接报 mismatch。
+
+`#ifdef/#ifndef` 只看名字在不在、不参与表达式求值——头文件卫哨 `#ifndef APP_PINS_H`
+如果按 `#if` 求值会因没有值而整份文件落进"求不出"，全表变条件定义（这坑踩过，21 条测试同时红）。
+
+### 跳过规则静默吞宏
+
+`_SKIP_PREFIX` 是前缀匹配，`DEBUG_LED 5` / `TAG_PIN 6` 这类真引脚宏被无声吞掉；
+`_NET$` 无条件跳过，`MOTOR_NET 5`（值是数字，不是网络名）也一起消失。固件里明明有
+引脚定义，报告却"全绿"——最危险的假绿。
+
+改成：配置词只允许出现在词尾（`DEBUG_LEVEL` 跳过、`DEBUG_LED` 照扫）；`*_NET` 只在
+值是字符串字面量时才当网络名声明；所有跳过都记 note（上限 20 条），用户至少知道哪几行没算。
+
+### 零填充脚号
+
+`IO08` 生成出 `#define BOARD_U1_LED 08`，C 编译器直接报错（8 不是八进制数字）；
+`010` 更隐蔽，C 解释成 8，工具按字符串 `"010"` 去比。现在生成侧一律十进制无前导零，
+扫描侧按 C 语义解析八进制，`08/09` 这种非法八进制给明确 note 而不是猜一个脚号。
+
+### 规则表两种静默失效
+
+- 常量 `gpio` 模板（`"gpio": "2"`，不含 `$`）原来永远 return None——模板替换不出变化就
+  当没命中。现在不含 `$` 直接返回模板值。
+- `reservedPins` 少写 `pattern` 时 `re.match("")` 命中所有脚，全家锁死，`rules check`
+  还说"没有发现问题"。现在 `RuleSet.load` 与 `reserved_reason` 都要求 pattern 非空。
+
+### CLI 与采集的崩溃面
+
+- `fix --patch` 剩 error 仍 exit 0 → 现在按剩余 error 返回 2（CI 只认退出码，假绿最贵）。
+- `--rules` 指到目录抛 `PermissionError` 栈 → 明确报"指的是目录"。
+- `explain` 读到 JSON 数组抛 `AttributeError` → 先校验顶层是对象。
+- `capture.py --all-pages` 只 enrich 第一页 → 逐页累加；型号落在 `device.name` 时回退。
+- `history` 把字符串 `"false"` 显示成 yes → 复用 `ingest._as_flag`。
+- 看板 `.mute/.ok` 类未定义、`ci_comment` HTTP 失败未捕获、`benchmark --sizes abc`
+  抛栈、视频工具硬编码 Windows 字体、Markdown 表格不转义竖线——一并修掉。
+
+### 测试
+
+新增 `tests/test_round18_audit.py`（29 条，10 个 TestCase）：电源/地分类、主控识别、
+条件分支、跳过规则、八进制、规则表、CLI 契约、Markdown 转义、采集回填。
+全量 **515 条全绿（skipped=4）**，覆盖率 86%（4074 语句漏 552）。
+诊断码 45 → 46（新增 `FIRMWARE_CONDITIONAL_DEFINE`）。

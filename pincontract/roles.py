@@ -14,13 +14,30 @@ from .pinnames import stem as pin_stem
 from .pinnames import variants as pin_variants
 
 # 电源/地网络名：先按语义，再按 isGlobal 兜底。
+# 第十八轮补两件事：
+#   1) 认得出小数电压（3.3V / 5.0V / 1.8V）、字母后缀（3V3A）和 GNDA / AVCC 这类
+#      带前缀或后缀的地与模拟电源。原来这些全被当成普通信号，接在上面的脚判成 gpio。
+#   2) 反过来，"名字里带电源词"不等于"是电源轨"。VBAT_SENSE / PWR_EN / VDD_ADC
+#      语义是采样、使能、模拟输入，把它们当电源轨会让接在上面的 GPIO 静默消失，
+#      固件写了对应宏反而报 NET_NOT_IN_SCHEMATIC；而规则表自己的 directionHints
+#      还把 VBAT_SENSE 标成模拟输入，前后自相矛盾（评审实测）。
+_RAIL_SIGNAL_SUFFIX = re.compile(
+    r"(?:_|^)(?:SENSE|SENSING|EN|ENABLE|MON|MONITOR|ADC|FB|DIV|PG|PGOOD|FAULT"
+    r"|CTRL|GATE|ALERT|TRIM)$",
+    re.IGNORECASE,
+)
+
 _RAIL_RE = re.compile(
-    r"^(?:[ADP]?GND|AGND|DGND|PGND|EARTH|VSS[A-Z0-9_]*"
-    r"|V(?:CC|DD|BAT|BUS|SYS|IN|OUT|REF|MOTOR|SERVO|LED)[A-Z0-9_]*"
-    r"|[+-]?\d+V\d*|[+-]\d+V\d*|VBUS|VUSB|VIN|VBAT|VREF[A-Z0-9_]*"
+    r"^(?:[ADP]?GND[A-Z]?|EARTH|VSS[A-Z0-9_]*"
+    r"|A?V(?:CC|DD|BAT|BUS|SYS|IN|OUT|REF|MOTOR|SERVO|LED)[A-Z0-9_]*"
+    r"|[+-]?\d+(?:\.\d+)?V\d*[A-Z]?"
+    r"|VBUS|VUSB|VIN|VBAT|VREF[A-Z0-9_]*"
     r"|POWER|PWR[A-Z0-9_]*)$",
     re.IGNORECASE,
 )
+
+# 地网络单独一张表：GND / AGND / DGND / PGND / GNDA / EARTH / VSS*
+_GROUND_RE = re.compile(r"^(?:[ADP]?GND[A-Z]?|EARTH|VSS[A-Z0-9_]*)$", re.IGNORECASE)
 
 # 引脚名里出现这些词，说明它由芯片内部固定功能占用，固件不能当普通 GPIO 用。
 _RESERVED_PIN_RE = re.compile(
@@ -90,6 +107,21 @@ _ROLE_UNKNOWN = "unknown"
 _GPIO_NAME_RE = re.compile(
     r"^(?:IO\d{1,2}|GPIO\d{1,2}|GP\d{1,2}|P[A-K]\d{1,2}|P\d\.\d{1,2})$", re.IGNORECASE
 )
+
+
+def is_io_pin_name(name: str) -> bool:
+    """脚名是否是通用 IO（整名或任一前缀段）。
+
+    真实器件库把功能后缀写进脚名：PB0_SPI1_SCK、PC0_USART1_TX。
+    只拿整名去套 _GPIO_NAME_RE，PB/PC/PD 这些带下划线的一个都认不出——
+    第四处漏网的正则（前三次在 contract.firmware_pin / reserved_reason /
+    classify_pin 修过，is_mcu 这里没跟上），后果是主控被判成排针，
+    gen 直接 NO_CONTROLLER，pcbcheck 的主控换脚检测也跟着降级。
+    """
+    for cand in pin_variants(name):
+        if _GPIO_NAME_RE.match(cand):
+            return True
+    return False
 
 
 # 连接器/排针/烧录座先排除，再做名称匹配。
@@ -179,24 +211,30 @@ class PinRole:
 def is_rail_net(net: str | None, is_global: bool = False) -> bool:
     if not net:
         return False
-    if _RAIL_RE.match(net.strip()):
+    n = net.strip()
+    # 采样/使能/反馈类网络先排除：名字里有 VBAT、VDD、PWR 不代表它供电。
+    if _RAIL_SIGNAL_SUFFIX.search(n):
+        return False
+    if _RAIL_RE.match(n):
         return True
-    return is_global and bool(re.search(r"gnd|vcc|vdd|vss|vbat|vbus", net, re.IGNORECASE))
+    return is_global and bool(re.search(r"gnd|vcc|vdd|vss|vbat|vbus", n, re.IGNORECASE))
 
 
 def is_power_net(net: str | None, is_global: bool = False) -> bool:
     if not net:
         return False
-    n = net.strip()
-    if re.fullmatch(r"[ADP]?GND|AGND|DGND|PGND|VSS[A-Z0-9_]*", n, re.IGNORECASE):
+    if is_ground_net(net, is_global):
         return False
-    return is_rail_net(n, is_global)
+    return is_rail_net(net, is_global)
 
 
 def is_ground_net(net: str | None, is_global: bool = False) -> bool:
     if not net:
         return False
-    return bool(re.fullmatch(r"[ADP]?GND|AGND|DGND|PGND|EARTH|VSS[A-Z0-9_]*", net.strip(), re.IGNORECASE))
+    n = net.strip()
+    if _RAIL_SIGNAL_SUFFIX.search(n):
+        return False
+    return bool(_GROUND_RE.match(n))
 
 
 def classify_pin(pin_name: str, pin_number: str, net: str | None, net_is_global: bool) -> PinRole:
@@ -281,10 +319,7 @@ def is_mcu(component) -> bool:
     #
     # GPn 是 Microchip PIC 的 GPIO 命名，Pn.m 是 TI MSP430 的端口命名，
     # 两种都不是 P[A-K]n 那一套，得单列，否则小脚数 MCU 会被当排针漏掉。
-    io_like = sum(
-        1 for p in component.pins
-        if re.match(r"^(?:IO|GPIO|GP\d|P[A-K]\d{1,2}\b|P\d\.\d|PA\d)", p.name, re.IGNORECASE)
-    )
+    io_like = sum(1 for p in component.pins if is_io_pin_name(p.name))
     if io_like == 0 and _DEBUGGER_NAME_RE.search(name):
         return False
 

@@ -143,7 +143,11 @@ def render_markdown(rows: list[dict]) -> str:
 
 
 def parse_sizes(text: str) -> list[int]:
-    sizes = [int(s.strip()) for s in text.split(",") if s.strip()]
+    try:
+        sizes = [int(s.strip()) for s in text.split(",") if s.strip()]
+    except ValueError:
+        # int("abc") 直接甩 ValueError 会变成 traceback，argparse 该给的是用法错误
+        raise argparse.ArgumentTypeError("--sizes 需要逗号分隔的正整数，例如 100,500,2000") from None
     if not sizes or any(n <= 0 for n in sizes):
         raise argparse.ArgumentTypeError("--sizes 需要逗号分隔的正整数，例如 100,500,2000")
     return sizes

@@ -173,9 +173,17 @@ def enrich_names(cli: str, project: str | None, body: dict, page: str | None = N
         desig = str(item.get("designator") or "").strip()
         if not desig:
             continue
-        real = str((item.get("component") or {}).get("name") or "").strip()
+        comp = item.get("component") or {}
+        # 真机两种落点都见过：型号在 component.name，也在 device.name（库器件层）。
+        # 只读前者时，device.name 里的真实型号永远回填不上，占位符器件继续 NO_CONTROLLER。
+        real = str(comp.get("name") or "").strip()
+        src = "sch list component.name"
+        if not real or _PLACEHOLDER.match(real):
+            alt = str((item.get("device") or {}).get("name") or "").strip()
+            if alt and not _PLACEHOLDER.match(alt):
+                real, src = alt, "sch list device.name"
         if real and not _PLACEHOLDER.match(real):
-            by_desig[desig] = (real, str(item.get("supplierId") or ""))
+            by_desig[desig] = (real, str(item.get("supplierId") or ""), src)
     filled = 0
     for item in body.get("components") or []:
         desig = str(item.get("designator") or "").strip()
@@ -185,7 +193,7 @@ def enrich_names(cli: str, project: str | None, body: dict, page: str | None = N
             continue
         if not name or _PLACEHOLDER.match(name):
             item["name"] = hit[0]
-            item["nameSource"] = "sch list component.name"
+            item["nameSource"] = hit[2]
             filled += 1
         if not item.get("supplierId") and hit[1]:
             item["supplierId"] = hit[1]
@@ -475,6 +483,7 @@ def main() -> int:
 
     gate(cli)
 
+    read_ids: list[str] = []
     if args.all_pages or args.pages:
         page_ids = [p.strip() for p in (args.pages or "").split(",") if p.strip()]
         if not page_ids:
@@ -505,7 +514,8 @@ def main() -> int:
         doc = {"result": body}
         print(f"多页合并：{len(bodies)}/{len(page_ids)} 页成功，{body['componentCount']} 个器件，{body['netCount']} 个网络")
         # 合并后的页名是「N 页合并：…」这种溯源标签，不能当 --doc 用（不是真实页 uuid）。
-        # enrich_names 需要一个真实图页钉住前台文档，用第一张成功读到的页。
+        # 旧逻辑只拿第一张页去 enrich，其它页的 ={Manufacturer Part} 一个都回填不上。
+        # 这里把成功读到的每一页都过一遍：enrich_names 只填占位符名，逐页累加不打架。
         enrich_page = read_ids[0] if read_ids else None
         args.page = args.page or body["page"]
     else:
@@ -537,7 +547,11 @@ def main() -> int:
             file=sys.stderr,
         )
 
-    filled = enrich_names(cli, args.project, body, enrich_page) if isinstance(body, dict) else 0
+    filled = 0
+    if isinstance(body, dict):
+        pages_to_enrich = read_ids if (args.all_pages or args.pages) and read_ids else [enrich_page]
+        for pid in pages_to_enrich:
+            filled += enrich_names(cli, args.project, body, pid)
     if filled:
         print(f"器件名回填 {filled} 个（来自 sch list 的库型号）")
 

@@ -43,8 +43,44 @@ FONT_SIZE = 21
 VOICE = "zh-CN-YunxiNeural"
 RATE = "+8%"
 
-MONO = "C:/Windows/Fonts/consola.ttf"
-CJK = "C:/Windows/Fonts/msyh.ttc"
+def _pick_font(cands: list[str]) -> str:
+    """按候选表挑第一个存在的字体文件，全都没有就退到 PIL 内置。
+
+    原来把 C:/Windows/Fonts/consola.ttf 写死，换到 macOS/Linux 复现视频直接
+    FileNotFoundError——评委想重录一段就卡在这一行。
+    """
+    for c in cands:
+        if Path(c).exists():
+            return c
+    return ""
+
+
+_MONO_CANDS = [
+    "C:/Windows/Fonts/consola.ttf", "C:/Windows/Fonts/Consolas.ttf",
+    "/System/Library/Fonts/Menlo.ttc",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+    "/usr/share/fonts/dejavu/DejaVuSansMono.ttf",
+]
+_CJK_CANDS = [
+    "C:/Windows/Fonts/msyh.ttc", "C:/Windows/Fonts/msyhbd.ttc",
+    "/System/Library/Fonts/PingFang.ttc",
+    "/System/Library/Fonts/Hiragino Sans GB.ttc",
+    "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
+    "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+    "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",
+]
+MONO = _pick_font(_MONO_CANDS)
+CJK = _pick_font(_CJK_CANDS)
+
+
+def _load(path: str, size: int, index: int = 0):
+    """字体文件缺失时退到 PIL 默认位图字体（中文会变方框，但不崩）。"""
+    if not path:
+        return ImageFont.load_default()
+    try:
+        return ImageFont.truetype(path, size, index=index)
+    except OSError:
+        return ImageFont.load_default()
 
 BG = (13, 17, 23)
 FG = (201, 209, 217)
@@ -56,12 +92,12 @@ WARN = (210, 153, 34)
 OK = (63, 185, 80)
 TITLE = (88, 166, 255)
 
-f_mono = ImageFont.truetype(MONO, FONT_SIZE)
-f_cjk = ImageFont.truetype(CJK, FONT_SIZE, index=0)
-f_big = ImageFont.truetype(CJK, 64, index=0)
-f_sub = ImageFont.truetype(CJK, 30, index=0)
-f_small = ImageFont.truetype(CJK, 19, index=0)
-f_tiny = ImageFont.truetype(CJK, 17, index=0)
+f_mono = _load(MONO, FONT_SIZE)
+f_cjk = _load(CJK, FONT_SIZE)
+f_big = _load(CJK, 64)
+f_sub = _load(CJK, 30)
+f_small = _load(CJK, 19)
+f_tiny = _load(CJK, 17)
 
 CHAR_DT = 0.016
 LINE_DT = 0.040
@@ -542,7 +578,7 @@ def build_scenes() -> list[Scene]:
     s.exit(rc)
     s.hold(1.2)
     scenes.append(s)
-    s = mk("end", "十四、测试", "486 条用例全部通过，零依赖纯标准库")
+    s = mk("end", "十四、测试", "515 条用例全部通过，零依赖纯标准库")
     rc, out = run([PY, "-m", "unittest", "discover", "-s", "tests"])
     s.cmd("python -m unittest discover -s tests")
     for ln in out.splitlines()[-4:]:

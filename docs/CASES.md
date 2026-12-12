@@ -1,8 +1,8 @@
 # 测试案例包（对应立项反馈：独立案例 + 复现命令 + 运行结果 + 异常处理证据）
 
 以下所有输出为 2026-12-07 在仓库根目录实测采集，非构造文本；退出码为命令本身返回值。
-测试版本：`python -m pincontract --version` = pincontract 0.13.0（commit 随本轮改动更新）。
-单元测试 486 条全绿（其中 4 条 bash 行为用例在本机 WSL 环境自动跳过，CI 的 ubuntu 真跑）：`python -m unittest discover -s tests`。
+测试版本：`python -m pincontract --version` = pincontract 0.14.0（commit 随本轮改动更新）。
+单元测试 515 条全绿（其中 4 条 bash 行为用例在本机 WSL 环境自动跳过，CI 的 ubuntu 真跑）：`python -m unittest discover -s tests`。
 
 ## 案例矩阵
 
@@ -114,7 +114,7 @@ capture.py 在打开的嘉立创EDA工程上现场跑过 `sch read` → `gen`：
 
 ```
 $ python -m unittest discover -s tests
-Ran 486 tests (skipped=4)
+Ran 515 tests (skipped=4)
 OK
 ```
 
@@ -374,6 +374,7 @@ PA5_SPI1_SCK      PA6/ADC12_IN6      PA13_SWDIO      IO4/U1TXD
 | `pincontract/contract.py:44` `firmware_pin()` | 脚名 → 固件引脚号 | 匹配不上 → 进 unresolved |
 | `pincontract/contract.py:67` `reserved_reason()` | 保留脚判定 | 漏判 → SWD 脚被当普通 GPIO |
 | `pincontract/roles.py:107` `classify_pin()` | 空脚/保留脚分类 | 空脚判不出 spare |
+| `pincontract/roles.py` `is_mcu()` 的 `io_like` 计数 | 判断这颗器件是不是主控 | 带后缀脚名一只都数不上 → `NO_CONTROLLER`，gen 直接拒跑 |
 
 第二处最危险：`PA13_SWDIO` 漏判成普通 GPIO 时，工具会给固件发一个"这只脚可以推挽输出"的许可。
 实际上那是 SWD 调试口，占了就下不进程序。
@@ -393,7 +394,7 @@ def variants(pin_name):
     return out
 ```
 
-三处调用点改成按候选序列逐个试，先中先用。**报告与注释继续用原始脚名**——
+四处调用点改成按候选序列逐个试，先中先用（第四处 `is_mcu` 是第二轮评审才发现的：前三处修好了，脚名能解析，但"这颗器件算不算主控"仍用原始脚名做 `\b` 边界匹配，`PB0_SPI1_SCK` 的下划线让边界失效，PB/PC/PD 全漏）。**报告与注释继续用原始脚名**——
 归一化只是查找手段，不能反过来改写证据。头文件里仍然是
 `/* U1.2 (PA5_SPI1_SCK) -> LED_CTRL */`，宏值是 `"PA5"`。
 

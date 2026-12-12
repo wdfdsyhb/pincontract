@@ -119,8 +119,10 @@ code{font:12.5px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;
 .tag{display:inline-block;font-size:11px;padding:1px 6px;border-radius:999px;
   border:1px solid currentColor;margin-left:6px;vertical-align:1px}
 .sev-error{color:#8b1f1f;font-weight:600}.sev-warn{color:#8a5a00;font-weight:600}.sev-info{color:#12457a}
+.empty-note,.mute{color:var(--mute)}code.ok{color:#14532d;font-weight:600}
 @media (prefers-color-scheme:dark){
   .sev-error{color:#e0938f}.sev-warn{color:#d4b06a}.sev-info{color:#7fb0e0}
+  .empty-note{color:var(--mute)}
 }
 details{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin:8px 0}
 summary{cursor:pointer;font-weight:600;font-size:13.5px}

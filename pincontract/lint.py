@@ -31,18 +31,35 @@ DEFAULT_PREFIX = "BOARD_"
 
 _DEFINE_RE = re.compile(r"^\s*#\s*define\s+([A-Za-z_]\w*)\s+(.+?)\s*$")
 
-# 这些词开头的宏是配置而非引脚，跳过以免噪声
-_SKIP_PREFIX = re.compile(
-    r"^(?:_|CONFIG_|ESP_|ARDUINO|LOG_|TAG|DEBUG|VERSION|BUILD|HAS_|ENABLE_|USE_"
-    r"|SIZE_|LEN_|MAX_|MIN_|TIMEOUT|DELAY|BAUD|FREQ|CLOCK|STACK|PRIORITY|QUEUE|BUF|APP_LOG"
-    r"|PIN_COUNT|PART$)",
+# 名字像"配置项"的宏不是引脚，跳过以免噪声。
+# 第十八轮收窄：原来 TAG / DEBUG / VERSION / BUILD 是前缀匹配，DEBUG_LED 5、
+# TAG_PIN 6 这种真引脚宏被静默吞掉——固件里明明有引脚定义，报告却全绿，
+# 这是最危险的假绿（评审实测）。现在改成"配置词只能出现在词尾"：
+# DEBUG_LEVEL 跳过，DEBUG_LED 照常扫。
+_SKIP_NAME_RE = re.compile(
+    r"^(?:_|CONFIG_|ESP_|ARDUINO|LOG_|APP_LOG|HAS_|ENABLE_|USE_|SIZE_|LEN_|MAX_|MIN_)"
+    r"|(?:_|^)(?:LEVEL|BAUD|RATE|FREQ|CLOCK|TIMEOUT|DELAY|PERIOD|INTERVAL|COUNT"
+    r"|SIZE|LEN|MAX|MIN|STACK|PRIORITY|QUEUE|BUF|MS|HZ|KHZ|MHZ|VERSION|BUILD|PART)$",
 )
 
 # 别名判定：宏名里带这些后缀说明同一只脚的第二种写法
 _ALIAS_SUFFIX = re.compile(r"(_GPIO|_PIN|_NUM|_IO|_ID|_NO)$")
 
 # 网络名声明：宏值是字符串，但它是"这只脚接哪个网络"的说明，不是引脚号。
+# 只对字符串值成立——MOTOR_NET 5 是引脚 5，不是网络名（第十八轮）。
 _NET_DECL_SUFFIX = re.compile(r"_NET$")
+
+# 预处理器分支：#if / #ifdef / #ifndef / #elif / #else / #endif / #undef
+_COND_RE = re.compile(r"^\s*#\s*(ifdef|ifndef|if|elif|else|endif|undef)(?!\w)(.*)$")
+_DEFINED_CALL = re.compile(r"defined\s*\(\s*([A-Za-z_]\w*)\s*\)|defined\s+([A-Za-z_]\w*)")
+_IDENT_RE = re.compile(r"[A-Za-z_]\w*")
+_EXPR_OK = re.compile(r"^[\s0-9A-Za-z_()!<>=&|+\-*/%]+$")
+
+# C 里 08 / 09 不是合法八进制常量，编译器会直接报错；按引脚号收下等于替它猜。
+_BAD_OCTAL = re.compile(r"^0\d*[89]")
+
+# 按规则跳过的宏逐条记 note 的上限（与认不出的宏分开计数）
+_MAX_SKIP_NOTES = 20
 
 # 目录扫描认的源码后缀。watch.py 复用这一份，别再各写各的：
 # lint 少扫一个 .ino，watch 就少盯一个文件，两边必须同源。
@@ -91,6 +108,10 @@ class FirmwarePin:
     line: int
     file: str
     style: str
+    # 这条定义落在"条件分支求不出来"的区域里（#if 表达式认不出，或同名宏被
+    # 重复定义）。核对时按 warn 报，不按 error——工具不知道该取哪个分支，
+    # 就不能把另一个分支的值说成错的。
+    conditional: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -100,6 +121,7 @@ class FirmwarePin:
             "line": self.line,
             "file": self.file,
             "style": self.style,
+            "conditional": self.conditional,
         }
 
 
@@ -128,6 +150,8 @@ class FirmwareScan:
     # 认不出引脚号的 #define 总数与已记成 note 的条数（超过上限只计数）
     skipped_defines: int = 0
     unparsed_noted: int = 0
+    # 按规则跳过（配置项名字 / 网络名声明）的宏：已记 note 的条数
+    skipped_noted: int = 0
     # 原始暂存区：(文件, 行号, 宏名, 值)。STM32 HAL 的 <BASE>_PORT GPIOB +
     # <BASE>_PIN GPIO_PIN_5 两半在这里配对，配上的升级成真引脚。
     unparsed: list[tuple[str, int, str, str]] = field(default_factory=list)
@@ -142,6 +166,7 @@ class FirmwareScan:
             "problems": [p.to_dict() for p in self.problems],
             "notes": self.notes,
             "macros": len(self.pins),
+            "conditionalMacros": sum(1 for p in self.pins if p.conditional),
         }
 
 
@@ -273,7 +298,14 @@ def normalize_pin_value(value: str) -> tuple[str, str] | None:
         return m.group(1), "gpio_short"
     m = _PLAIN_INT.match(v)
     if m:
-        return m.group(1), "plain_int"
+        digits = m.group(1)
+        if len(digits) > 1 and digits.startswith("0"):
+            # C 里 010 是八进制 8，不是十进制的 10。按编译器看到的值归一，
+            # 否则工具会替固件"猜"一个编译器不认的脚号。
+            if _BAD_OCTAL.match(v):
+                return None  # 08 / 09 连合法常量都不是，交给调用方记 note
+            return str(int(digits, 8)), "octal_int"
+        return digits, "plain_int"
     m = _HEX_INT.match(v)
     if m:
         return str(int(m.group(1), 16)), "hex_int"
@@ -343,12 +375,15 @@ def _iter_files(paths: Iterable[str | Path], scan: FirmwareScan,
     return out
 
 
-def scan_firmware(paths: Iterable[str | Path], *, from_directory: set[str] | None = None) -> FirmwareScan:
+def scan_firmware(paths: Iterable[str | Path], *, from_directory: set[str] | None = None,
+                  defines: dict[str, str] | None = None) -> FirmwareScan:
     """扫固件源码，返回引脚宏与全部诊断信息。
 
     from_directory：由 _iter_files 填的每个文件是否来自目录扫描。
     目录里有一个空 .c 很常见（未完成的草稿），不能让整目录校验失败；
     显式指定的单文件是空的才是真错（用户就是在指它）。
+    defines：--define KEY=VAL 给的已知宏，供 #if 求值。求不出来的分支不算错，
+    只把里面的宏标成 conditional，check 时按 warn 报。
     """
     scan = FirmwareScan()
     from_dir = from_directory if from_directory is not None else set()
@@ -377,7 +412,7 @@ def scan_firmware(paths: Iterable[str | Path], *, from_directory: set[str] | Non
         if f.suffix.lower() in DTS_SUFFIXES:
             _scan_dts_text(text, str(f), scan)
         else:
-            _scan_text(text, str(f), scan)
+            _scan_text(text, str(f), scan, defines)
     _pair_stm32_hal(scan)
     if scan.skipped_defines > scan.unparsed_noted:
         scan.notes.append(
@@ -429,21 +464,151 @@ def _pair_stm32_hal(scan: FirmwareScan) -> None:
         scan.unparsed = [e for i, e in enumerate(scan.unparsed) if i not in drop]
 
 
-def _scan_text(text: str, filename: str, scan: FirmwareScan) -> None:
+def _eval_cond(kind: str, expr: str, defines: dict[str, str]) -> bool | None:
+    """求 #if / #elif 的表达式：True / False / None（认不出）。
+
+    只有两种结果能给：字面量（#if 0 / #if 1）和 --define 给得出值的标识符。
+    认不出就返回 None，让调用方把这段代码标成"条件定义、无法判定活动分支"——
+    猜一个分支当现状，正是评审实测到的假红（rev1 的定义被当成 rev2 的）。
+    """
+    text = expr.strip()
+    if not text:
+        return None
+    if kind in ("ifdef", "ifndef"):
+        # #ifdef/#ifndef 只看名字在不在，不参与表达式求值。
+        # 头文件卫哨 #ifndef APP_PINS_H 是这类最常见的用法：按 #if 求值会
+        # 因为 APP_PINS_H 没有值而整份文件落进"求不出"，全表变条件定义。
+        name = _IDENT_RE.match(text)
+        if not name:
+            return None
+        hit = name.group(0) in defines
+        return hit if kind == "ifdef" else not hit
+
+    def _defined(m: re.Match) -> str:
+        return "1" if (m.group(1) or m.group(2)) in defines else "0"
+
+    text = _DEFINED_CALL.sub(_defined, text)
+    unknown = False
+
+    def _ident(m: re.Match) -> str:
+        nonlocal unknown
+        val = defines.get(m.group(0))
+        if val is None:
+            unknown = True
+            return "0"
+        return val
+
+    text = _IDENT_RE.sub(_ident, text)
+    if unknown:
+        return None
+    if not _EXPR_OK.match(text):
+        return None
+    # C 的 && || ! 换成 Python 的写法；单个 & | 两边都是整数，语义一致
+    py = text.replace("&&", " and ").replace("||", " or ")
+    py = re.sub(r"!(?!=)", " not ", py)
+    try:
+        return bool(eval(py, {"__builtins__": {}}, {}))  # noqa: S307 - 字符集已限死
+    except Exception:
+        return None
+
+
+def _push_cond(stack: list[dict], kind: str, expr: str, defines: dict[str, str]) -> None:
+    """按 #if/#ifdef/#ifndef/#elif/#else 改条件栈。
+
+    每层 state 三值：on（确定编译）/ off（确定不编译）/ maybe（求不出来）。
+    maybe 会一路往下传：外层求不出，内层再确定也还是"可能"。
+    """
+    if kind in ("elif", "else"):
+        # #elif / #else 改的是当前这一层，不是压新帧——压新帧会让
+        # "外层已判定 off" 的判断把整个 else 分支也关掉（第十八轮实测：
+        # --define BOARD_REV=2 时 #else 里的定义一条都收不到）。
+        if not stack:
+            return
+        frame = stack[-1]
+        if frame["state"] == "on":
+            frame["state"] = "off"
+        elif frame["state"] == "maybe" or frame["prev_maybe"]:
+            frame["state"] = "maybe"
+            frame["prev_maybe"] = True
+        else:
+            cond = True if kind == "else" else _eval_cond(kind, expr, defines)
+            if cond is True:
+                frame["state"] = "on"
+            elif cond is False:
+                frame["state"] = "off"
+            else:
+                frame["state"] = "maybe"
+                frame["prev_maybe"] = True
+        return
+    if not all(f["state"] != "off" for f in stack):
+        # 外层已经确定不编译：里面再写 #if 也只是整块跳过
+        stack.append({"state": "off", "prev_maybe": False})
+        return
+    cond = _eval_cond(kind, expr, defines)
+    state = "on" if cond is True else "off" if cond is False else "maybe"
+    stack.append({"state": state, "prev_maybe": state == "maybe"})
+
+
+def _scan_text(text: str, filename: str, scan: FirmwareScan,
+               defines: dict[str, str] | None = None) -> None:
+    known = dict(defines or {})
     in_block = False
+    stack: list[dict] = []
+
+    def _active() -> bool:
+        return all(f["state"] == "on" for f in stack)
+
+    def _maybe() -> bool:
+        return all(f["state"] != "off" for f in stack)
+
     for lineno, raw_line in enumerate(text.splitlines(), start=1):
         line, in_block = strip_comments(raw_line, in_block)
         if not line.strip():
             continue
+
+        # ---- 预处理器：条件分支与 #undef ----
+        cond = _COND_RE.match(line)
+        if cond:
+            kind, expr = cond.group(1), cond.group(2).strip()
+            if kind == "endif":
+                if stack:
+                    stack.pop()
+            elif kind == "undef":
+                name = expr.split()[0] if expr.split() else ""
+                known.pop(name, None)
+                # #undef 之后的旧定义不再代表现状，别留在宏表里当"现在写着"
+                scan.pins = [p for p in scan.pins if p.macro != name]
+            else:
+                _push_cond(stack, kind, expr, known)
+            continue
+
         m = _DEFINE_RE.match(line)
         if not m:
             continue
+        if not _maybe():
+            continue  # 确定不编译的分支：#if 0 里的旧定义、#else 的另一半
         macro, value = m.group(1), m.group(2).strip()
-        if _SKIP_PREFIX.match(macro):
+        conditional = not _active()
+
+        # 记进已知宏表：后面的 #if 才求得出值。值不是数字也照记（#ifdef 只问在不在）
+        if value and re.fullmatch(r"\d+[uUlL]{0,3}", value):
+            known[macro] = value.rstrip("uUlL")
+        else:
+            known.setdefault(macro, value)
+
+        if _SKIP_NAME_RE.search(macro):
+            # 跳过的宏必须留痕：评审实测 DEBUG_LED / TAG_PIN 这类真引脚宏
+            # 被前缀规则静默吞掉，报告全绿却什么都没校验。
+            if scan.skipped_noted < _MAX_SKIP_NOTES:
+                scan.skipped_noted += 1
+                scan.notes.append(f"{filename}:{lineno} {macro} 名字像配置项，未当引脚扫描")
             continue
-        # *_NET 是网络名声明。它的值形如 "IO0"/"PC13"，会被当成引脚号——
-        # 于是拿网络名去查引脚表，查不到就报"原理图上没有这个网络"。
-        if _NET_DECL_SUFFIX.search(macro):
+        # *_NET 只在值是字符串字面量时才是"网络名声明"。
+        # MOTOR_NET 5 是引脚 5，跳过它同样是假绿。
+        if _NET_DECL_SUFFIX.search(macro) and _STRING_LIT.match(value):
+            if scan.skipped_noted < _MAX_SKIP_NOTES:
+                scan.skipped_noted += 1
+                scan.notes.append(f"{filename}:{lineno} {macro} = {value} 是网络名声明，未当引脚扫描")
             continue
         got = normalize_pin_value(value)
         if not got:
@@ -454,9 +619,19 @@ def _scan_text(text: str, filename: str, scan: FirmwareScan) -> None:
             scan.unparsed.append((filename, lineno, macro, value))
             if scan.unparsed_noted < _MAX_UNPARSED_NOTES:
                 scan.unparsed_noted += 1
-                scan.notes.append(f"{filename}:{lineno} {macro} = {value} 认不出引脚号，已跳过")
+                reason = "是非法八进制常量（C 编译器会直接报错）" if _BAD_OCTAL.match(value.strip()) \
+                    else "认不出引脚号"
+                scan.notes.append(f"{filename}:{lineno} {macro} = {value} {reason}，已跳过")
             continue
         pin, style = got
+        if not conditional:
+            # 确定生效的重定义：C 里后一条覆盖前一条，旧值不是现状
+            scan.pins = [p for p in scan.pins if p.macro != macro]
+        else:
+            # 同一宏在别的分支也定义过 → 两条都标条件定义，check 按 warn 报
+            for p in scan.pins:
+                if p.macro == macro:
+                    p.conditional = True
         scan.pins.append(
             FirmwarePin(
                 macro=macro,
@@ -465,6 +640,7 @@ def _scan_text(text: str, filename: str, scan: FirmwareScan) -> None:
                 line=lineno,
                 file=filename,
                 style=style,
+                conditional=conditional,
             )
         )
 
@@ -1063,6 +1239,18 @@ def check(
                 line=0,
             )
         )
+    # 条件编译分支里的宏：工具不知道哪条生效，就不能把另一条的值说成错的。
+    # error 降成 warn，码换成"条件定义、无法判定"，fix 也不给（别自动改）。
+    cond_macros = {fp.macro for fp in firmware_pins if fp.conditional}
+    if cond_macros:
+        for c in conflicts:
+            if c.severity == "error" and c.macro in cond_macros:
+                c.code = "FIRMWARE_CONDITIONAL_DEFINE"
+                c.severity = "warn"
+                c.message = "宏在条件编译分支里定义，无法判定活动分支：" + c.message \
+                    + "（用 --define KEY=VAL 指定活动分支后再判）"
+                c.fix = "用 --define 指定板卡版本等条件，或把分支里的定义拆到独立头文件"
+                c.expected = None
     return conflicts
 
 

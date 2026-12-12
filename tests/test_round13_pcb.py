@@ -157,9 +157,10 @@ class ErrorTableTest(unittest.TestCase):
         self.assertIn("PCB_EXTRA_MECHANICAL_PAD", out)
         self.assertIn("图板对账", out)
 
-    def test_table_has_45_codes(self):
+    def test_table_has_46_codes(self):
         from pincontract.errors import _TABLE
-        self.assertEqual(len(_TABLE), 45)
+        # 45 → 46：第十八轮加 FIRMWARE_CONDITIONAL_DEFINE（条件编译分支求不出时降级用）
+        self.assertEqual(len(_TABLE), 46)
 
 
 if __name__ == "__main__":

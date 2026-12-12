@@ -147,6 +147,16 @@ class RuleSet:
                         continue
                     if key in ("pinName", "netName") or key.endswith("Pattern"):
                         _compile_or_raise(value, f"{label} 的 {rid}.{key}")
+                if label == "reservedPins":
+                    # 少写 pattern 会让 re.match("") 命中所有脚，整颗芯片锁死，
+                    # 而 rules check 还会说"没发现问题"。这里直接拒收。
+                    pat = rule.get("pattern")
+                    if not isinstance(pat, str) or not pat.strip():
+                        raise ValueError(
+                            f"reservedPins 的 {rid} 缺 pattern（或为空）。"
+                            "空 pattern 会命中全部引脚，请写明要锁的脚名正则，"
+                            "例如 \"^PA13\" 或 \"^(?:IO0|IO3)$\""
+                        )
                 match = rule.get("match")
                 if isinstance(match, dict):
                     for key, value in match.items():
@@ -175,6 +185,12 @@ class RuleSet:
                 if not m:
                     continue
                 template = str(rule.get("gpio") or "")
+                if not template:
+                    continue
+                # 不含 $1 的模板是"固定编号"写法（pinName: ^LED_BUILTIN$ / gpio: "2"）。
+                # 旧逻辑用"替换后是否变了"当命中判据，常量模板替换前后一样，永远不命中。
+                if "$" not in template:
+                    return template, str(rule.get("id") or "unnamed")
                 out = template
                 for idx, group in enumerate(m.groups(), start=1):
                     out = out.replace(f"${idx}", group or "")
@@ -198,7 +214,11 @@ class RuleSet:
             for rule in self.reserved:
                 if not _family_matches(rule, blob):
                     continue
-                if re.match(str(rule.get("pattern") or ""), name):
+                pat = str(rule.get("pattern") or "")
+                if not pat.strip():
+                    # 空 pattern 等于"锁全部"，宁可漏锁也不静默全锁
+                    continue
+                if re.match(pat, name):
                     return str(rule.get("reason") or "保留脚")
         return None
 

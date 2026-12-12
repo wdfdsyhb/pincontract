@@ -27,6 +27,7 @@ from .lint import check as lint_check
 from .model import Snapshot
 from .schdiff import Change, diff_snapshots
 from . import baseline as baseline_mod
+from .mdtext import cell
 
 
 @dataclass
@@ -240,7 +241,8 @@ def render_markdown(report: ImpactReport, *, old_label: str = "旧快照",
         out.append("|---|---|---|---|---|")
         for c in report.changes:
             spot = c.designator + ("" if c.pin == "-" else "." + c.pin)
-            out.append(f"| {c.code} | {spot} | {c.old} | {c.new} | {c.message} |")
+            out.append("| " + cell(c.code) + " | " + cell(spot) + " | " + cell(c.old) + " | "
+                       + cell(c.new) + " | " + cell(c.message) + " |")
         out.append("")
 
     if report.impacts:
@@ -268,7 +270,8 @@ def render_markdown(report: ImpactReport, *, old_label: str = "旧快照",
                 p = patch_of.get((c.file, c.line))
                 now = c.firmware_pin or "-"
                 want = _patched_value(p) or c.expected or "需人工判断"
-                out.append(f"| {c.macro or '-'} | {now} | {want} | {c.code} | {c.severity} |")
+                out.append("| " + cell(c.macro or "-") + " | " + cell(now) + " | " + cell(want)
+                           + " | " + cell(c.code) + " | " + cell(c.severity) + " |")
             auto = list(imp.patches)
             if auto:
                 out.append("")

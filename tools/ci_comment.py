@@ -107,8 +107,14 @@ def main() -> int:
         repo = args.repo or os.environ.get("GITHUB_REPOSITORY")
         pr = args.pr or pr_number_from_env(os.environ.get("GITHUB_REF"))
         if token and repo and pr:
-            upsert_pr_comment(token, repo, pr, body)
-            posted.append(f"pr-comment#{pr}")
+            # 评论失败不该把已经完成 check 的 job 弄红（docstring 的承诺），
+            # 但也不能静默：429/403/网络抖动都打到 stderr，让人知道没发出去。
+            try:
+                upsert_pr_comment(token, repo, pr, body)
+                posted.append(f"pr-comment#{pr}")
+            except Exception as exc:  # noqa: BLE001 - 任何失败都只警告
+                print(f"警告：PR 评论没发出去（{type(exc).__name__}: {exc}），差异内容见上面的输出",
+                      file=sys.stderr)
 
     sys.stdout.write(body)
     if posted:
