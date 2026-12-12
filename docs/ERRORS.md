@@ -13,9 +13,9 @@ warn 和 info 不阻断。
 | <a id="snapshot_unreadable"></a>[SNAPSHOT_UNREADABLE](#snapshot_unreadable) | error | 读不到快照文件（路径错或权限问题） | 检查 --snapshot 路径与文件权限 |
 | <a id="snapshot_not_json"></a>[SNAPSHOT_NOT_JSON](#snapshot_not_json) | error | 快照文件不是合法 JSON | 用 easyeda sch read 重新生成，别手写一半 |
 | <a id="snapshot_shape"></a>[SNAPSHOT_SHAPE](#snapshot_shape) | error | 快照顶层不是对象 | 确认导出的是 sch read 的完整 JSON |
-| <a id="netlist_flag_invalid"></a>[NETLIST_FLAG_INVALID](#netlist_flag_invalid) | error | netlistAvailable 不是布尔也不是 true/false 字符串 | 用 easyeda 1.24.0 的 sch read 重取 |
+| <a id="netlist_flag_invalid"></a>[NETLIST_FLAG_INVALID](#netlist_flag_invalid) | error | netlistAvailable 不是布尔也不是 true/false 字符串 | 用 easyeda 1.25.2 的 sch read 重取 |
 | <a id="netlist_muted"></a>[NETLIST_MUTED](#netlist_muted) | error | 网表不可用（netlistAvailable=false），所有脚 net 都是 null | 先看 netlistError 原因，修 EDA 连接后重取快照 |
-| <a id="netlist_flag_missing"></a>[NETLIST_FLAG_MISSING](#netlist_flag_missing) | error | 快照缺 netlistAvailable 字段，无法证明网表可信 | 用 easyeda 1.24.0 的 sch read 重取 |
+| <a id="netlist_flag_missing"></a>[NETLIST_FLAG_MISSING](#netlist_flag_missing) | error | 快照缺 netlistAvailable 字段，无法证明网表可信 | 用 easyeda 1.25.2 的 sch read 重取 |
 | <a id="duplicate_designator"></a>[DUPLICATE_DESIGNATOR](#duplicate_designator) | error | 同一位号出现在多个 primitiveId 上，身份不明 | 到 EDA 里改掉重复位号再重新抓 |
 | <a id="no_components"></a>[NO_COMPONENTS](#no_components) | error | 快照里没有任何器件，通常是空页或页没加载 | 确认原理图页已加载且非空 |
 

@@ -178,7 +178,7 @@ python -m pincontract gen snapshot.json --list-controllers
 `capture.py` 调的是官方 `easyeda sch read`，那一步返回的每只脚都带 JSON 权威网表（来自官方制造网表，与 `sch check` 同源，不是几何推断）。链路没通就退出，不生成任何东西。
 
 本机 CLI 路径与官方命令不同名：官方文档写 `lceda-pro doctor`，实际命令是
-`easyeda health`（本仓库按 v1.24.0 验证）。两者查的是同一条链路
+`easyeda health`（本仓库按 CLI v1.25.2 / EDA 4.1.123 验证）。两者查的是同一条链路
 （daemon / 连接器 / 工程窗口），`capture.py --health` 内部调的就是它。
 
 链路前提四条，缺一条都会拦在第一步：daemon 在跑、扩展 Enabled、Config 页签勾了「允许外部交互」、EDA 里打开着工程。
