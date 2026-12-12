@@ -828,6 +828,19 @@ def cmd_impact(args: argparse.Namespace) -> int:
     return 2 if errors else 0
 
 
+def _git_commit() -> str:
+    """尽量取当前仓库 commit（兼容性实测要记版本对账）；拿不到就给 -。"""
+    try:
+        import subprocess
+        out = subprocess.run(
+            ["git", "rev-parse", "--short", "HEAD"],
+            capture_output=True, text=True, timeout=5,
+            cwd=str(Path(__file__).resolve().parent.parent),
+        )
+        return out.stdout.strip() if out.returncode == 0 else "-"
+    except Exception:
+        return "-"
+
 def cmd_explain(args: argparse.Namespace) -> int:
     """把 check 报告交给指定厂商的模型逐条解释，输出存档供兼容性实测核对。"""
     try:
@@ -857,6 +870,7 @@ def cmd_explain(args: argparse.Namespace) -> int:
         f"- 输入报告：{args.report}\n"
         f"- 冲突条数：{record['conflicts']}\n"
         f"- API 返回模型版本：{record.get('responseModel', '-')}\n"
+        f"- 运行版本：pincontract {__version__}（commit {_git_commit()}）\n"
         f"- 时间：{record['generatedAt']}\n\n"
         f"## 模型输出\n\n{record['answer']}\n"
     )

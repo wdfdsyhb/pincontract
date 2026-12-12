@@ -8,6 +8,24 @@
 `pincontract explain` 子命令（2026-12-07 起）：把 check 产出的冲突报告交给指定厂商的
 模型逐条解释。零依赖，标准库 urllib 直调各家的 OpenAI 兼容接口，key 只走环境变量。
 
+## 运行版本对账
+
+| 厂商 | 实测模型 | 运行版本 | commit | 时间 |
+|---|---|---|---|---|
+| DeepSeek | deepseek-flash | 0.1.0 | c2d9bc1 | 2026-12-07 |
+| 阿里通义 | qwen-plus | 0.1.0 | c2d9bc1 | 2026-12-07 |
+| 字节豆包 | doubao-seed-2-1-pro-260915 | 0.1.0 | c2d9bc1 | 2026-12-07 |
+| 智谱 GLM | glm-4.5-flash | 0.1.0 | c2d9bc1 | 2026-12-07 |
+
+每份 `demo/compat/*.md` 头部补了同一行；`explain` 现在会自动在结果头写入
+`运行版本：pincontract X.Y.Z（commit xxxx）`，以后重跑不用手填。
+
+## 复跑计划（作品提交冻结前）
+
+兼容性加分条款要求「同一作品版本」。作品最终 tag 定下来后，用该 tag 重跑四家
+（命令见下节），每份记录头部自动带当时的版本与 commit；若版本与上表不同，
+评审以最终 tag 那轮为准，本轮 0.1.0 记录保留作历史证据。
+
 ## 统一测试样例（三家完全同一份输入）
 
 - 场景：fixtures/case2-esp32s3-repin.json（改版后 IO7 漂移）× fixtures/firmware/esp32s3-drift（固件仍写 IO4）

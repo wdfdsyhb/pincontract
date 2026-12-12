@@ -1,5 +1,6 @@
 # LLM 冲突解释 —— deepseek / deepseek-chat
 
+- 运行版本：pincontract 0.1.0（commit c2d9bc1，2026-12-07 实测，事后补记）
 - 输入报告：demo/compat/report.json
 - 冲突条数：1
 - API 返回模型版本：deepseek-flash
