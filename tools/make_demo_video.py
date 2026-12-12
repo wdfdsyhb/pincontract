@@ -314,7 +314,7 @@ END_ROWS = [
     ("反向 check   扫固件 #define，抓编号漂移、网络改名、多主控抢线", FG),
     ("修复 fix     答案唯一的冲突直接改，保留原写法风格", FG),
     ("", FG),
-    ("仓库自带七份构造快照 + 两份真机导出快照，评委不装 EDA 也能验完整链路。", DIM),
+    ("仓库自带七份构造快照 + 三份真机导出快照，评委不装 EDA 也能验完整链路。", DIM),
     ("", FG),
     ("github.com/wdfdsyhb/pincontract", (120, 160, 200)),
 ]
@@ -416,7 +416,28 @@ def build_scenes() -> list[Scene]:
     s.hold(0.6)
     scenes.append(s)
 
-    s = mk("pcb", "五、图与板对账", "快照带 PCB 实测网络时自动加一层，打样前该拦的都在这里")
+    s = mk("live", "五、真机现场：今天从空页画的板", "图框和电源标记不是器件，修掉这层噪声后零警告")
+    hdrL = tmp / "live.h"
+    rc, out = run([PY, "-m", "pincontract", "gen",
+                   str(ROOT / "fixtures/live-esp32s3-led.json"), "-o", str(hdrL)])
+    s.cmd("python -m pincontract gen fixtures/live-esp32s3-led.json -o live.h")
+    for ln in out.splitlines()[:4]:
+        s.out(ln)
+    s.exit(rc)
+    s.hold(0.4)
+    lfw = tmp / "live-firmware"
+    lfw.mkdir(exist_ok=True)
+    (lfw / "app_pins.h").write_text("#define BOARD_U1_LED_CTRL 5\n", encoding="utf-8")
+    rc, out = run([PY, "-m", "pincontract", "check",
+                   str(ROOT / "fixtures/live-esp32s3-led.json"), "--firmware", str(lfw)])
+    s.cmd("python -m pincontract check fixtures/live-esp32s3-led.json --firmware live-firmware/")
+    for ln in out.splitlines()[:5]:
+        s.out(ln)
+    s.exit(rc)
+    s.hold(0.8)
+    scenes.append(s)
+
+    s = mk("pcb", "六、图与板对账", "快照带 PCB 实测网络时自动加一层，打样前该拦的都在这里")
     rc, out = run([PY, "-m", "pincontract", "check",
                    str(ROOT / "fixtures/case4-pcb-drift.json"),
                    "--firmware", str(ROOT / "fixtures/firmware/esp32s3-good")])
@@ -427,7 +448,7 @@ def build_scenes() -> list[Scene]:
     s.hold(1.0)
     scenes.append(s)
 
-    s = mk("realnames", "六、真实器件库的脚名带功能后缀", "PA5_SPI1_SCK 这种写法，规则表按裸端口名匹配一条也命中不了")
+    s = mk("realnames", "七、真实器件库的脚名带功能后缀", "PA5_SPI1_SCK 这种写法，规则表按裸端口名匹配一条也命中不了")
     hdr6 = tmp / "case6.h"
     rc, out = run([PY, "-m", "pincontract", "gen",
                    str(ROOT / "fixtures/case6-suffix-pins.json"), "-o", str(hdr6)])
@@ -444,7 +465,7 @@ def build_scenes() -> list[Scene]:
     s.hold(1.0)
     scenes.append(s)
 
-    s = mk("clean", "七、现有固件对得上原理图", "先证明它不乱叫，否则后面报的错没人信")
+    s = mk("clean", "八、现有固件对得上原理图", "先证明它不乱叫，否则后面报的错没人信")
     rc, out = run([PY, "-m", "pincontract", "check",
                    str(ROOT / "fixtures/case1-esp32s3-clean.json"),
                    "--firmware", str(ROOT / "fixtures/firmware/esp32s3-good")])
@@ -455,7 +476,7 @@ def build_scenes() -> list[Scene]:
     s.hold(0.5)
     scenes.append(s)
 
-    s = mk("drift", "八、改版漂移被拦住", "哪一行、哪个宏、应该是几、为什么，全给出来")
+    s = mk("drift", "九、改版漂移被拦住", "哪一行、哪个宏、应该是几、为什么，全给出来")
     rc, out = run([PY, "-m", "pincontract", "check",
                    str(ROOT / "fixtures/case2-esp32s3-repin.json"),
                    "--firmware", str(ROOT / "fixtures/firmware/esp32s3-drift")])
@@ -466,7 +487,7 @@ def build_scenes() -> list[Scene]:
     s.hold(1.4)
     scenes.append(s)
 
-    s = mk("fix", "九、改对再校验", "编号漂移答案唯一就改；网络名怎么改由人定")
+    s = mk("fix", "十、改对再校验", "编号漂移答案唯一就改；网络名怎么改由人定")
     fw = tmp / "firmware"
     if not fw.exists():
         shutil.copytree(ROOT / "fixtures/firmware/esp32s3-drift", fw)
@@ -486,7 +507,7 @@ def build_scenes() -> list[Scene]:
     s.hold(0.6)
     scenes.append(s)
 
-    s = mk("muted", "十、异常一：网表静音不硬猜", "没拿到数据 ≠ 设计结论，直接报错退出")
+    s = mk("muted", "十一、异常一：网表静音不硬猜", "没拿到数据 ≠ 设计结论，直接报错退出")
     rc, out = run([PY, "-m", "pincontract", "check",
                    str(ROOT / "fixtures/case3-netlist-muted.json"),
                    "--firmware", str(ROOT / "fixtures/firmware/esp32s3-good")])
@@ -497,7 +518,7 @@ def build_scenes() -> list[Scene]:
     s.hold(0.6)
     scenes.append(s)
 
-    s = mk("shared", "十一、异常二：两只主控抢一根线", "板上短接比脚号写错严重，先报这个并列出两个 owner")
+    s = mk("shared", "十二、异常二：两只主控抢一根线", "板上短接比脚号写错严重，先报这个并列出两个 owner")
     rc, out = run([PY, "-m", "pincontract", "check",
                    str(ROOT / "fixtures/case3-multi-controller.json"),
                    "--firmware", str(ROOT / "fixtures/firmware/mcu-b")])
@@ -508,7 +529,7 @@ def build_scenes() -> list[Scene]:
     s.hold(0.8)
     scenes.append(s)
 
-    s = mk("noscan", "十二、异常三：空扫不装干净", "固件侧没核对就直说；图板对账靠 PCB 快照照查")
+    s = mk("noscan", "十三、异常三：空扫不装干净", "固件侧没核对就直说；图板对账靠 PCB 快照照查")
     noscan_fw = tmp / "noscan-firmware"
     noscan_fw.mkdir(exist_ok=True)
     (noscan_fw / "empty.h").write_text("/* only a comment, no pin macro */\n", encoding="utf-8")
@@ -521,7 +542,7 @@ def build_scenes() -> list[Scene]:
     s.exit(rc)
     s.hold(1.2)
     scenes.append(s)
-    s = mk("end", "十三、测试", "317 条用例全部通过，零依赖纯标准库")
+    s = mk("end", "十四、测试", "486 条用例全部通过，零依赖纯标准库")
     rc, out = run([PY, "-m", "unittest", "discover", "-s", "tests"])
     s.cmd("python -m unittest discover -s tests")
     for ln in out.splitlines()[-4:]:
