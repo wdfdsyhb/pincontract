@@ -105,7 +105,7 @@ cd pincontract
 # 一键演示六幕：生成 → 校验 → 改版报错 → 修复回归 → 改版影响 → 看板
 python demo.py
 
-# 单元测试（515 条，纯标准库，不需要装 pytest）
+# 单元测试（517 条，纯标准库，不需要装 pytest）
 python -m unittest discover -s tests -v
 
 # 一键验收自检：真跑所有案例 + 单元测试 + 立项自证，出两份报告
@@ -445,7 +445,7 @@ DeepSeek `deepseek-flash`、通义 `qwen-plus`、豆包 `doubao-seed-2-1-pro-260
 
 `tests/test_pincontract.py::TestRealEdaSnapshot` 里 5 条用例直接读这份真实快照，快照不存在时整组 skip —— CI 无 EDA 环境照样绿，有快照就自动升级成真数据校验。
 
-**已验证**：真实 EDA 采集、解析、契约生成、头文件/表格/PlatformIO 输出、反向校验、自动修复、515 个单元测试（含 5 条单页 + 5 条真实 3 页 + 6 条真实 5 页工程用例，以及一组专门盯「工具假装成功」的坏输入用例）、一键演示、CI workflow（Windows + Linux × Python 3.10–3.13，覆盖率门禁 85%）。全部实跑，跑法与输出见上。`out/` 是自行生成的目录，不入库。
+**已验证**：真实 EDA 采集、解析、契约生成、头文件/表格/PlatformIO 输出、反向校验、自动修复、517 个单元测试（含 5 条单页 + 5 条真实 3 页 + 6 条真实 5 页工程用例，以及一组专门盯「工具假装成功」的坏输入用例）、一键演示、CI workflow（Windows + Linux × Python 3.10–3.13，覆盖率门禁 85%）。全部实跑，跑法与输出见上。`out/` 是自行生成的目录，不入库。
 
 **真机现场再造**（2026-12-12）：不是只读现成工程，而是在嘉立创EDA 专业版 4.1.123 里用
 `easyeda sch place` / `sch connect` / `sch save` 从空页画出 ESP32-S3-WROOM-1 + 10k 限流 + 红色 LED，

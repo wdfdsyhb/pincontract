@@ -2,7 +2,7 @@
 
 以下所有输出为 2026-12-07 在仓库根目录实测采集，非构造文本；退出码为命令本身返回值。
 测试版本：`python -m pincontract --version` = pincontract 0.14.0（commit 随本轮改动更新）。
-单元测试 515 条全绿（其中 4 条 bash 行为用例在本机 WSL 环境自动跳过，CI 的 ubuntu 真跑）：`python -m unittest discover -s tests`。
+单元测试 517 条全绿（其中 4 条 bash 行为用例在本机 WSL 环境自动跳过，CI 的 ubuntu 真跑）：`python -m unittest discover -s tests`。
 
 ## 案例矩阵
 
@@ -20,6 +20,7 @@
 | C9 | 网络名与引脚名重名 | `*_NET` 声明不得被当引脚 | 见 C9 节 | — |
 | C14 | **真机现场再造** | 空页里用 CLI 画出的板，整条链路可跑通 | `python -m pincontract gen fixtures/live-esp32s3-led.json -o out/live/board_pins.h --markdown out/live/pins.md`；`check ... --firmware out/live/fw_bad.h` | 0 / 2 |
 | C10 | 真实器件库的带后缀脚名 | `PA5_SPI1_SCK` 类脚名照样能解析，保留脚不漏判 | `python -m pincontract gen fixtures/case6-suffix-pins.json -o out/case6.h` | 0 |
+| C15 | **板卡版本条件编译** | `#if BOARD_REV == 1` 双分支：求不出活动分支时降级成 warn，指定后按分支判 | `python -m pincontract check fixtures/case2-esp32s3-repin.json --firmware fixtures/firmware/esp32s3-boardrev`；加 `--define BOARD_REV=1` / `=2` | 0 / 2 / 0 |
 
 ## C1 干净工程正向生成
 
@@ -564,3 +565,67 @@ exit=2
 `sch read` 的 `components[]` 里还带着图框（`sheet`）与 5 个电源标记（`netflag`），它们天生没有位号。
 工具改成按 `componentType` 放过非器件类型，真正的 `part` 缺位号仍然报；警告数 6 → 0。
 回归锁在 `tests/test_round15_live.py`（10 条，含「真 part 缺位号仍要报」的反向断言）。
+
+## C15 板卡版本条件编译（假红与假绿的分界线）
+
+现场最常见的写法：
+
+```c
+#if BOARD_REV == 1
+#define BOARD_U1_LED_CTRL 4
+#else
+#define BOARD_U1_LED_CTRL 7
+#endif
+```
+
+同一份头文件，v1 板 LED 在 IO4、v2 板在 IO7。工具如果只会逐行正则，就会把两条都当现状，
+对着 v2 的原理图必然报"固件写的是 4"。用例固件在 `fixtures/firmware/esp32s3-boardrev/app_pins.h`，
+里面同时混了四种现场写法：条件分支、配置形状名（`DEBUG_LED` / `LED_BAUD_RATE`）、
+字符串网络名声明（`MOTOR_NET "MOTOR"`）、`#undef` 后重定义。
+
+三条命令的输出（2026-12-12 实测）：
+
+```
+$ python -m pincontract check fixtures/case2-esp32s3-repin.json --firmware fixtures/firmware/esp32s3-boardrev
+  注意 ...:16 LED_BAUD_RATE 名字像配置项，未当引脚扫描
+  注意 ...:17 BOARD_REV_LABEL = "v1" 认不出引脚号，已跳过
+  注意 ...:20 MOTOR_NET = "MOTOR" 是网络名声明，未当引脚扫描
+扫了 5 个引脚宏，发现 4 条差异
+  [WARN ] FIRMWARE_CONDITIONAL_DEFINE app_pins.h:8  宏在条件编译分支里定义，无法判定活动分支：…
+  [WARN ] FIRMWARE_PIN_ON_SPARE       app_pins.h:15 TAG_PIN=6 指向空闲脚 U1.6，…
+exit=0
+```
+
+```
+$ python -m pincontract check ... --define BOARD_REV=1
+扫了 4 个引脚宏，发现 4 条差异
+  [ERROR] PIN_NUMBER_MISMATCH app_pins.h:8  … 原理图上该网络挂在 U1.7（脚名 IO7，应写 7），固件写的是 4
+exit=2
+
+$ python -m pincontract check ... --define BOARD_REV=2
+扫了 4 个引脚宏，发现 3 条差异
+  （LED_CTRL 那条消失，只剩 TAG_PIN 借空闲脚的 warn 与两条 info）
+exit=0
+```
+
+三态的区别就是这条用例的意义：
+
+| 输入 | 扫描到的宏 | 对 LED_CTRL 的判定 | 退出码 |
+|---|---|---|---|
+| 不给 `--define` | 5 个（两条分支都在，标 conditional） | `FIRMWARE_CONDITIONAL_DEFINE` warn | 0 |
+| `--define BOARD_REV=1` | 4 个（只留 v1 分支） | `PIN_NUMBER_MISMATCH` error，应改 7 | 2 |
+| `--define BOARD_REV=2` | 4 个（只留 v2 分支） | 无（写的就是 7） | 0 |
+
+不给 `--define` 时**不硬判**是刻意的：猜错分支会给出错误结论，比"说不知道"更糟。
+但也不能什么都不说——所以降级成 warn 并在消息里点名该加什么参数。
+
+另外两个细节同在这条用例里：
+
+- `BOARD_REV 1` 本身不是引脚。原来它会被当"引脚 1"扫进来，在多报一条 `PIN_NOT_IN_SCHEMATIC` 的同时
+  掩盖真正的配置项语义。配置词表补了 `REV` 词尾。
+- `BOARD_U1_BUTTON` 先被 `#undef` 再重定义，最终值 `5` 才作数。若把旧值 0 也收下，
+  会多报一条指向"脚 0"的假差异。
+
+回归用例在 `tests/test_round18_audit.py` 的 `PreprocessorBranches` 与 `SkipRules` 两组
+（该文件共 31 条），覆盖 `#if 0`、`#ifdef`/`#ifndef` 卫哨、`#undef`、`--define` 三态、
+配置词尾、`*_NET` 字符串值与数值值的区分、跳过记录上限。

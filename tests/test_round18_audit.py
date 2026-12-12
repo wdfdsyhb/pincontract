@@ -197,6 +197,18 @@ class SkipRules(unittest.TestCase):
         self.assertEqual([p.macro for p in scan.pins], ["BOARD_U1_LED"])
         self.assertTrue(any("APP_I2C_TIMEOUT_MS" in n for n in scan.notes), "跳过必须留痕")
 
+    def test_board_rev_is_config_not_pin(self):
+        # 板卡版本宏最常见：#define BOARD_REV 1 被当成"引脚 1"扫进来，
+        # 在真实板子上就会多报一条 PIN_NOT_IN_SCHEMATIC。
+        scan = _scan("#define BOARD_REV 1\n#define BOARD_U1_LED 4\n")
+        self.assertEqual([p.macro for p in scan.pins], ["BOARD_U1_LED"])
+
+    def test_skipped_notes_are_capped(self):
+        text = "".join(f"#define CONFIG_ITEM_{i} {i}\n" for i in range(40))
+        scan = _scan(text)
+        self.assertEqual(scan.pins, [])
+        self.assertLessEqual(len(scan.notes), 20, "跳过记录要有上限，别把报告刷满")
+
 
 class OctalHandling(unittest.TestCase):
     """零填充脚号：C 的八进制语义要认，非法八进制要报。"""
