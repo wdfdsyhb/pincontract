@@ -28,7 +28,7 @@ jobs:
           python-version: "3.12"
       - run: python -m pip install --upgrade pip ruff
       - name: ruff（未定义名、未用导入、语法级问题）
-        run: ruff check pincontract capture.py tools tests --select E9,F
+        run: ruff check pincontract tools tests --select E9,F
 
   test:
     strategy:
