@@ -1,4 +1,125 @@
-# 当前状态（2026-12-13 更新，含 P0/P1 全部功能 + 展示与 CI 三件套 + selfcheck 一键验收 + 立项自证 + 页面数据驱动 + 展示层修复 + 审计修复必修 1-5 与建议修 6-13 + PCB 对账机械焊盘降级与 PCB 文档自动发现 + 固件侧设备树回流 + 真机现场再造 + 第二轮评审的误判与假绿修复 + 第十九轮证据链与数据完整性修复 + MCP 接入口，v0.16.0）
+# 当前状态（2026-12-13 更新，含 P0/P1 全部功能 + 展示与 CI 三件套 + selfcheck 一键验收 + 立项自证 + 页面数据驱动 + 展示层修复 + 审计修复必修 1-5 与建议修 6-13 + PCB 对账机械焊盘降级与 PCB 文档自动发现 + 固件侧设备树回流 + 真机现场再造 + 第二轮评审的误判与假绿修复 + 第十九轮证据链与数据完整性修复 + MCP 接入口 + 三种真实固件方言，v0.17.0）
+
+## 第二十一轮：真实工程里长什么样（v0.17.0）
+
+前面二十轮都在补"工具自己准不准"。这一轮补的是另一件事：**别人的固件长什么样**。
+
+写规则表时容易犯一个错——按自己脑子里最规整的写法设计。`#define LED_CTRL 4`，干净，
+一眼能认。但真实的工程不是这样：AVR 那拨人写 `PORTD2`，沁恒的官方例程写 `GPIO_Pin_5`，
+Arduino 用户压根不用 `#define`，他们写 `const uint8_t ledPin = 13;`。这三种写法在旧版里
+一条都认不出来——不是报错，是**静默进 `unparsed`**，用户看到的是"扫了 0 个引脚宏"。
+
+### 三个缺口，三种成因
+
+**AVR 寄存器名**。`PORTD2` 不是 `PD2` 的别名，它是"PORTD 寄存器的第 2 位"。但物理上就是
+D 口的第 2 只脚，和原理图上的 `PD2` 是同一根铜。所以归一化必须落到 `PD2`，否则固件写
+`PORTD2`、图上写 `PD2`，工具会报一条根本不存在的漂移。
+
+同一只脚有三个名字：`PORTD2`（输出）、`PIND2`（输入）、`DDRD2`（方向）。归一化时三者
+都归到 `PD2`——它们是同一根铜。但 `fix` 改号时**保留原前缀**：把 `PORTD2` 改成 `PIND2`
+等于把输出改成输入，编译能过，灯不亮。那不是修编号，那是改电路。
+
+裸 `PORTB` / `PIND` / `DDRA` 是整只 8 位口，不是某只脚。这类值单列一条跳过理由：
+「是整只端口（8 只脚）不是单只脚」，而不是含糊的"认不出引脚号"——用户看到前者会立刻明白
+自己写错了，看到后者只会怀疑工具坏了。
+
+**HAL 与 SPL 的驼峰**。`_pair_stm32_hal` 原本只认 `GPIO_PIN_5`（全大写），这是 STM32 HAL 的
+写法。但 STM32 标准外设库（SPL）和沁恒 CH32 的官方例程写的是 `GPIO_Pin_5`——只有首字母大写。
+一个字母的差别，让整类工程一个脚都配不上。修法是把正则改成 `re.IGNORECASE`，同时认两种。
+
+配不上对时不能猜。`LED_PIN GPIO_Pin_5` 单独出现、没有对应的 `LED_PORT`，那是半截信息，
+猜个端口出来比不猜更危险。这类留在 `unparsed` 里，理由写「认不出引脚号」——它确实认不出。
+
+配对成功之后还得收拾现场：原来 `LED_PIN` 认不出时会记一条 note「认不出引脚号，已跳过」，
+配上对之后这句话就成了假话——pins 里明明有 LED。所以配对后按 `文件:行号 宏名` 前缀把
+对应的 note 摘掉。报告里同时出现"认不出 LED_PIN"和"LED 在 PA5"，用户只会觉得工具在胡说。
+
+**C 常量声明**。Arduino 生态里 `const uint8_t ledPin = 13;` 是标准写法，比 `#define` 还常见
+（有类型检查）。扫描器原来只认 `#define`，这类工程直接 0 命中。
+
+加这条时最危险的不是"认不出"，是"认太多"。三条收窄，每条都对应一个真实的误判：
+
+- **函数体内的常量不收**。`const int i = 0;` 在循环里满地都是，收进来就是一片指向"脚 0"的
+  假冲突。目录扫描时记 note 说明跳过了，单文件扫描不啰嗦。
+- **没有 `const`/`constexpr`/`static` 的变量不收**，除非名字一眼是引脚。`int count = 0;`
+  是个计数器，随时会变；`int ledPin = 13;` 是老 Arduino 的标准写法，名字摆在那儿，收。
+- **名字不像引脚的不收**。`const int bufferSize = 64;` 收进来就是"引脚 64"，一条假红。
+  假红比漏收更伤——漏收用户会发现"这个宏没扫到"，假红会让用户开始不信整份报告。
+
+名字词表最后长这样：`PIN|GPIO|IO|LED|BTN|BUTTON|BUZ|BUZZER|RELAY|SSR|REED|SDA|SCL|MOSI|MISO|
+SCK|CS|TX|RX|TXD|RXD|SWDIO|SWCLK|SWO|RESET|NRST`，外加 Arduino 驼峰尾缀（`ledPin`/`btnPin`）。
+`SDA`/`SCL` 那组是写完才发现漏的——`BOARD_U1_I2C_SDA` 这种名字，去掉 `BOARD_U1_I2C_` 前缀
+只剩 `SDA`，不在词表里就整条漏收。
+
+### 判断顺序也是设计
+
+改这条时把判定顺序调了一遍。原来是"没有 const 且名字不像 → 跳过"，结果是
+`const int bufferSize = 64` 被当引脚 64（有 const，所以不跳），而 `int retry_count = 3`
+被静默跳过（没 const 且名字不像）。两个都不对。
+
+现在的顺序是：**先看是不是在函数体内**（是就跳过并记 note）→ **再看名字像不像引脚**
+（不像就跳过，有 const 才记 note，没 const 静默）→ 最后才入库。先排除最确定的噪声，
+再判断模糊的，剩下的才当引脚。这个顺序不是随便排的，是先排除确定性高的假阳性。
+
+### 实测
+
+三份真实写法各配一份对准的快照，`check` 全部 0 条差异：
+
+```
+$ python -m pincontract check fixtures/case5-stm32f103.json --firmware fixtures/firmware/avr-attiny
+  注意 fixtures/firmware/avr-attiny/app_pins.h:17 LED_PORT = PORTB 是整只端口（8 只脚）不是单只脚，未当引脚扫描，已跳过
+扫了 4 个引脚宏，发现 0 条差异
+
+$ python -m pincontract check fixtures/case5-stm32f103.json --firmware fixtures/firmware/ch32-spl
+扫了 4 个引脚宏，发现 0 条差异
+
+$ python -m pincontract check fixtures/case1-esp32s3-clean.json --firmware fixtures/firmware/arduino-const
+  注意 ...:17 delayMs 在函数体内声明，未当引脚扫描（只收文件级常量）
+  注意 ...:18 counter 在函数体内声明，未当引脚扫描（只收文件级常量）
+扫了 4 个引脚宏，发现 0 条差异
+```
+
+改号也验过。`avr-attiny-drift` 四条各差一号，`fix --apply` 后：
+
+```
+--- app_pins.h:8
+- #define BOARD_U1_LED_CTRL   PORTA4
++ #define BOARD_U1_LED_CTRL   PORTA5
+--- app_pins.h:9
+- #define BOARD_U1_BUTTON     PINB1
++ #define BOARD_U1_BUTTON     PINB0
+--- app_pins.h:10
+- #define BOARD_U1_I2C_SCL    DDRB5
++ #define BOARD_U1_I2C_SCL    DDRB6
+--- app_pins.h:11
+- #define BOARD_U1_I2C_SDA    PORTB6
++ #define BOARD_U1_I2C_SDA    PORTB7
+
+已改写 1 个文件（4 处）
+复验：剩余 0 条 error
+```
+
+四条的前缀全部保住：`PORT` 还是 `PORT`、`PIN` 还是 `PIN`、`DDR` 还是 `DDR`。要是统一改成
+`PA5`，编译能过，但那四行代码的语义全变了。
+
+Arduino 常量那条验的是另一件事——改完不能把分号吃掉：
+
+```
+- const uint8_t BOARD_U1_LED_CTRL = 4;   // 该改成 7
++ const uint8_t BOARD_U1_LED_CTRL = 7;   // 该改成 7
+```
+
+值的分组如果包含分号，改出来会变成 `= 7   // 该改成 7`——分号没了，编不过。
+
+### 数字
+
+| 项 | v0.16.0 | v0.17.0 |
+|---|---|---|
+| 单元测试 | 569（skipped 4） | 591（skipped 4） |
+| 诊断码 | 50 | 50 |
+| 覆盖率 | 86%（4367 语句漏 605） | 86%（4446 语句漏 616） |
+| 新增文件 | — | tests/test_round20_dialects.py（22 条）+ 5 份方言 fixture |
+| 成片 | 17 幕 3 分 50 秒 | 逐字节相同（结尾页不写数字） |
 
 ## 第二十轮：给 Agent 的接入口（v0.16.0）
 
@@ -752,7 +873,7 @@ pcbcheck 直接 import 并复用 is_mcu，主控清单与契约、--list-control
   新增 ruff lint job；矩阵扩到 ubuntu/windows × 3.10–3.13；覆盖率门禁 85%（当前 88.75%）。
 
 新增回归用例在 `tests/test_robustness.py`（33 条）与 `tests/test_ingest_edges.py`（29 条），
-每条对应评审里的一项。文档口径（版本 0.16.0 / 当前测试数 569 / 覆盖率 86%（4367 语句漏 605）/ 成片 17 幕 3 分 50 秒）已统一；上文各历史段落保留当时实测数。
+每条对应评审里的一项。文档口径（版本 0.17.0 / 当前测试数 591 / 覆盖率 86%（4446 语句漏 616）/ 成片 17 幕 3 分 50 秒）已统一；上文各历史段落保留当时实测数。
 
 ## 视频已重录并上线（当时 main = 2373b39，CI 两条 success）
 

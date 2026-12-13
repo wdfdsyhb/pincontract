@@ -1,8 +1,8 @@
 # 测试案例包（对应立项反馈：独立案例 + 复现命令 + 运行结果 + 异常处理证据）
 
 以下所有输出为 2026-12-07 在仓库根目录实测采集，非构造文本；退出码为命令本身返回值。
-测试版本：`python -m pincontract --version` = pincontract 0.16.0（commit 随本轮改动更新）。
-单元测试 569 条全绿（其中 4 条 bash 行为用例在本机 WSL 环境自动跳过，CI 的 ubuntu 真跑）：`python -m unittest discover -s tests`。
+测试版本：`python -m pincontract --version` = pincontract 0.17.0（commit 随本轮改动更新）。
+单元测试 591 条全绿（其中 4 条 bash 行为用例在本机 WSL 环境自动跳过，CI 的 ubuntu 真跑）：`python -m unittest discover -s tests`。
 
 ## 案例矩阵
 
@@ -21,6 +21,7 @@
 | C14 | **真机现场再造** | 空页里用 CLI 画出的板，整条链路可跑通 | `python -m pincontract gen fixtures/live-esp32s3-led.json -o out/live/board_pins.h --markdown out/live/pins.md`；`check ... --firmware out/live/fw_bad.h` | 0 / 2 |
 | C10 | 真实器件库的带后缀脚名 | `PA5_SPI1_SCK` 类脚名照样能解析，保留脚不漏判 | `python -m pincontract gen fixtures/case6-suffix-pins.json -o out/case6.h` | 0 |
 | C15 | **板卡版本条件编译** | `#if BOARD_REV == 1` 双分支：求不出活动分支时降级成 warn，指定后按分支判 | `python -m pincontract check fixtures/case2-esp32s3-repin.json --firmware fixtures/firmware/esp32s3-boardrev`；加 `--define BOARD_REV=1` / `=2` | 0 / 2 / 0 |
+| C16 | **三种真实固件方言** | AVR 寄存器名 / SPL 驼峰配对 / Arduino 常量声明都能认，且 `fix` 改号不毁语义 | 见 C16 节三条命令 | 0 / 0 / 0 |
 
 ## C1 干净工程正向生成
 
@@ -115,7 +116,7 @@ capture.py 在打开的嘉立创EDA工程上现场跑过 `sch read` → `gen`：
 
 ```
 $ python -m unittest discover -s tests
-Ran 569 tests (skipped=4)
+Ran 591 tests (skipped=4)
 OK
 ```
 
@@ -629,3 +630,93 @@ exit=0
 回归用例在 `tests/test_round18_audit.py` 的 `PreprocessorBranches` 与 `SkipRules` 两组
 （该文件共 31 条），覆盖 `#if 0`、`#ifdef`/`#ifndef` 卫哨、`#undef`、`--define` 三态、
 配置词尾、`*_NET` 字符串值与数值值的区分、跳过记录上限。
+
+## C16 三种真实固件方言（AVR 寄存器名 / SPL 驼峰配对 / Arduino 常量）
+
+### 现象
+
+规则表按"最规整的写法"设计时，会漏掉三种在真实工程里很常见的写法。三种的共同症状一样：
+**不报错，静默进 `unparsed`**，用户看到的是「扫了 0 个引脚宏」或「这个宏没扫到」。
+
+| 写法 | 例子 | 谁这么写 |
+|---|---|---|
+| AVR 寄存器名 | `#define LED PORTD2` / `PIND2` / `DDRB5` | AVR / ATtiny / 老 Arduino core |
+| SPL 驼峰配对 | `LED_PORT GPIOA` + `LED_PIN GPIO_Pin_5` | STM32 标准外设库、沁恒 CH32 官方例程 |
+| C 常量声明 | `const uint8_t ledPin = 13;` | Arduino / 一切有类型洁癖的工程 |
+
+### 修法
+
+- `_AVR_REG = ^(?:PORT|PIN|DDR)([A-K])(\d{1,2})$`（忽略大小写）归一成 `Pxn`。三种前缀指向
+  同一只物理脚，所以归一化一致；但 `fix` 改号时保留原前缀，因为 `PORT`/`PIN`/`DDR` 分别
+  是输出/输入/方向寄存器，换前缀等于改电路语义。
+- `_HAL_PIN_VALUE` 改成 `re.IGNORECASE`，`GPIO_Pin_5` 与 `GPIO_PIN_5` 都认。配对成功后
+  把原来那条「认不出引脚号」的 note 摘掉——配上对了那句话就成了假话。
+- 加 `_C_CONST_DECL` / `_CONST_PAIR` / `_split_declarators`，`#define` 与 C 常量走同一条入库路。
+  三条收窄：函数体内的常量不收；没有 `const`/`constexpr`/`static` 的变量除非名字一眼是引脚
+  否则不收；名字不在引脚词表里的不收。
+
+### 真实输出（2026-12-13 实测）
+
+```
+$ python -m pincontract check fixtures/case5-stm32f103.json --firmware fixtures/firmware/avr-attiny
+  注意 fixtures\firmware\avr-attiny\app_pins.h:17 LED_PORT = PORTB 是整只端口（8 只脚）不是单只脚，未当引脚扫描，已跳过
+扫了 4 个引脚宏，发现 0 条差异
+exit=0
+
+$ python -m pincontract check fixtures/case5-stm32f103.json --firmware fixtures/firmware/ch32-spl
+扫了 4 个引脚宏，发现 0 条差异
+exit=0
+
+$ python -m pincontract check fixtures/case1-esp32s3-clean.json --firmware fixtures/firmware/arduino-const
+  注意 fixtures\firmware\arduino-const\app_pins.h:17 delayMs 在函数体内声明，未当引脚扫描（只收文件级常量）
+  注意 fixtures\firmware\arduino-const\app_pins.h:18 counter 在函数体内声明，未当引脚扫描（只收文件级常量）
+扫了 4 个引脚宏，发现 0 条差异
+exit=0
+```
+
+漂移与修复（`avr-attiny-drift`，四条各差一号）：
+
+```
+$ python -m pincontract check fixtures/case5-stm32f103.json --firmware fixtures/firmware/avr-attiny-drift
+扫了 4 个引脚宏，发现 4 条差异
+  [ERROR] PIN_NUMBER_MISMATCH  app_pins.h:8  BOARD_U1_LED_CTRL 指向网络 LED_CTRL，原理图上该网络挂在 U1.2（脚名 PA5，应写 PA5），固件写的是 PA4
+  [ERROR] PIN_NUMBER_MISMATCH  app_pins.h:9  BOARD_U1_BUTTON 指向网络 BUTTON，原理图上该网络挂在 U1.3（脚名 PB0，应写 PB0），固件写的是 PB1
+  [ERROR] PIN_NUMBER_MISMATCH  app_pins.h:10 BOARD_U1_I2C_SCL 指向网络 I2C_SCL，原理图上该网络挂在 U1.4（脚名 PB6，应写 PB6），固件写的是 PB5
+  [ERROR] PIN_NUMBER_MISMATCH  app_pins.h:11 BOARD_U1_I2C_SDA 指向网络 I2C_SDA，原理图上该网络挂在 U1.5（脚名 PB7，应写 PB7），固件写的是 PB6
+
+$ python -m pincontract fix fixtures/case5-stm32f103.json --firmware <copy> --apply
+- #define BOARD_U1_LED_CTRL   PORTA4      + PORTA5
+- #define BOARD_U1_BUTTON     PINB1       + PINB0
+- #define BOARD_U1_I2C_SCL    DDRB5       + DDRB6
+- #define BOARD_U1_I2C_SDA    PORTB6      + PORTB7
+已改写 1 个文件（4 处）
+复验：剩余 0 条 error
+```
+
+四条前缀全保住。若统一改成 `PA5`，编译能过，但那四行代码的语义全变了。
+
+Arduino 常量那条验的是不能把分号吃掉：
+
+```
+- const uint8_t BOARD_U1_LED_CTRL = 4;   // 该改成 7
++ const uint8_t BOARD_U1_LED_CTRL = 7;   // 该改成 7
+```
+
+### 对应的回归测试
+
+`tests/test_round20_dialects.py`（22 条，四组）：
+
+- `AvrRegisterTest`：三种前缀归一一致（含小写 `portd2`）、`PB5` 仍走 port_name、裸端口返回
+  None 且理由含「整只端口」、fixture 四脚值/样式断言、对 case5 无 error。
+- `SplPairTest`：驼峰配对出 `stm32_hal_pair`、HAL 下划线仍 work、单边不猜、配对后 note 被摘。
+- `ConstDeclTest`：四种拼写、一行多声明按顶层逗号切、`map(1, 2, 3)` 不当分隔符、
+  函数体内带 note、`int retry_count = 3` 静默、`const int bufferSize = 64` 有 note 但不收、
+  `int ledPin = 13` 能收。
+- `DialectFixTest`：常量改完保住 `;` 与注释、AVR 前缀保留、drift 四条全改（`applied == 4`）
+  且改完 0 error。
+
+### 为什么"假红"比"漏收"更该防
+
+漏收，用户会发现"这个宏没扫到"，然后去查；假红，用户会开始不信整份报告——一旦有一份报告
+把 `bufferSize` 报成引脚 64，后面十七条真冲突也会被当成噪声划过去。所以三条收窄宁可漏，
+不可错。
