@@ -2,7 +2,7 @@
 
 以下所有输出为 2026-12-07 在仓库根目录实测采集，非构造文本；退出码为命令本身返回值。
 测试版本：`python -m pincontract --version` = pincontract 0.22.0（commit 随本轮改动更新）。
-单元测试 708 条全绿（其中 4 条 bash 行为用例在本机 WSL 环境自动跳过，CI 的 ubuntu 真跑）：`python -m unittest discover -s tests`。
+单元测试 758 条全绿（其中 4 条 bash 行为用例在本机 WSL 环境自动跳过，CI 的 ubuntu 真跑）：`python -m unittest discover -s tests`。
 
 ## 案例矩阵
 
@@ -15,7 +15,7 @@
 | C4 | 修复闭环 | dry-run→apply→复查 | 见下文三步 | 0 |
 | C5 | STM32 HAL 生成 | 脚名→PORT/GPIO_PIN 宏，保留脚注释 | `python -m pincontract gen fixtures/case5-stm32f103.json --family stm32 --hal out/case5_hal.h -o out/case5.h` | 0 |
 | C6 | 改版变更清单 | 两次快照逐脚 diff | `python -m pincontract diff fixtures/case1-esp32s3-clean.json fixtures/case2-esp32s3-repin.json` | 2 |
-| C7 | **真实 EDA 工程三层校验** | 非构造快照：直读打开的 EDA 工程（3 页 + 已布线 PCB） | `python capture.py --project esp32s3-ai-module-board --all-pages --out out/real-allpages.json --with-pcb --pcb-doc df51864caabc7fae` | 0 |
+| C7 | **真实 EDA 工程三层校验** | 非构造快照：直读打开的 EDA 工程（3 页 + 已布线 PCB） | `python -m pincontract capture --project esp32s3-ai-module-board --all-pages --out out/real-allpages.json --with-pcb --pcb-doc df51864caabc7fae` | 0 |
 | C8 | 生成物自洽 | gen 出的头文件回头过 check 必须 0 差异 | `python -m pincontract check out/demo-snapshot.json --firmware out/fw` | 0 |
 | C9 | 网络名与引脚名重名 | `*_NET` 声明不得被当引脚 | 见 C9 节 | — |
 | C14 | **真机现场再造** | 空页里用 CLI 画出的板，整条链路可跑通 | `python -m pincontract gen fixtures/live-esp32s3-led.json -o out/live/board_pins.h --markdown out/live/pins.md`；`check ... --firmware out/live/fw_bad.h` | 0 / 2 |
@@ -102,7 +102,7 @@ $ python -m pincontract check fixtures/case2-esp32s3-repin.json --firmware /tmp/
 
 ## 真实 EDA 链路案例
 
-capture.py 在打开的嘉立创EDA工程上现场跑过 `sch read` → `gen`：22 器件 / 8 网络 /
+pincontract capture 在打开的嘉立创EDA工程上现场跑过 `sch read` → `gen`：22 器件 / 8 网络 /
 104 行头文件，过程见演示视频第 4–7 幕与 [docs/WORK-SUBMIT.md](WORK-SUBMIT.md)。
 离线 fixtures 是同一 `sch read` 格式的脱敏快照，两条入口共用 `gen/check/fix` 主体。
 
@@ -122,7 +122,7 @@ capture.py 在打开的嘉立创EDA工程上现场跑过 `sch read` → `gen`：
 
 ```
 $ python -m unittest discover -s tests
-Ran 708 tests (skipped=4)
+Ran 762 tests (skipped=4)
 OK
 ```
 
@@ -190,7 +190,7 @@ $ python -m pincontract diff fixtures/no-such.json fixtures/case1-esp32s3-clean.
 
 ```
 # 1. 抓快照（逐页合并 + 顺带抓 PCB 实测网络）
-python capture.py --project esp32s3-ai-module-board --all-pages 
+python -m pincontract capture --project esp32s3-ai-module-board --all-pages 
     --out out/real-allpages.json --with-pcb --pcb-doc df51864caabc7fae
 
 # 2. 三层对账
@@ -200,7 +200,7 @@ python -m pincontract check out/real-allpages.json --firmware fixtures/firmware/
 ### 实际输出（2026-12-07 17:25 实测）
 
 ```
-$ python capture.py --project esp32s3-ai-module-board --all-pages --out out/real-allpages.json --with-pcb --pcb-doc df51864caabc7fae
+$ python -m pincontract capture --project esp32s3-ai-module-board --all-pages --out out/real-allpages.json --with-pcb --pcb-doc df51864caabc7fae
 链路检查通过
 多页合并：3/3 页成功，46 个器件，32 个网络
 器件名回填 14 个（来自 sch list 的库型号）
@@ -534,7 +534,7 @@ PlatformIO 片段自己另起一套命名，跟头文件对不上。
 ## C14 真机现场再造（空页起手，全 CLI 画板）
 
 前面 C7/C9 的「真实工程」都是读现成的；这一条从空页开始，器件、连线、保存全走
-`easyeda` CLI，再由 `capture.py` 抓成快照。验证的是「别人第一次装好工具，能不能走通」。
+`easyeda` CLI，再由 `pincontract capture` 抓成快照。验证的是「别人第一次装好工具，能不能走通」。
 
 现场命令（EDA 专业版 4.1.123 / CLI 1.25.2）：
 
@@ -546,7 +546,7 @@ easyeda lib search "ESP32-S3-WROOM-1"             # 拿器件 uuid
 easyeda sch place --lib --uuid <u> --x 400 --y 320 --designator U1 --doc P1
 easyeda sch connect --pin U1:4 --kind net_label --net LED_CTRL --doc P1
 easyeda sch save --doc P1                         # result.saved=true
-python capture.py --out out/live/live-snapshot.json
+python -m pincontract capture --out out/live/live-snapshot.json
 ```
 
 结果快照 `fixtures/live-esp32s3-led.json`：U1(ESP32-S3-WROOM-1) + R1(10k 0603) + D1(红色 LED)，

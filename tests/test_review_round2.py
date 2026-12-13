@@ -221,14 +221,14 @@ class BadInputTest(unittest.TestCase):
 class CaptureGateTest(unittest.TestCase):
     def test_gate_rejects_empty_windows(self):
         sys.path.insert(0, str(ROOT))
-        import capture as cap
+        from pincontract import capture as cap
         cap.run_cli = lambda cli, cmd: (0, '{\n  "windows": [], "checks": {}\n}')
         with self.assertRaises(SystemExit):
             cap.gate("dummy")
 
     def test_extract_json_prefers_result_payload(self):
         sys.path.insert(0, str(ROOT))
-        import capture as cap
+        from pincontract import capture as cap
         text = ('[info] hello {\n "level": "info", "msg": "started" }\n'
                 '{"result": {"components": [1,2], "netlistAvailable": true}}')
         obj = cap.extract_json(text)

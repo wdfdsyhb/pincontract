@@ -42,9 +42,9 @@ CLAIMS: tuple[Claim, ...] = (
     Claim(
         "E01", "输入与接入",
         "工具通过官方 easyeda CLI 的 sch read 命令读取当前打开的工程页，取得每个器件、每个引脚及其所属网络的 JSON 快照。",
-        "capture.py 调 easyeda sch read；不碰 GUI",
-        "grep -n 'sch read' capture.py",
-        ("file", "capture.py", "sch read"),
+        "pincontract/capture.py 调 easyeda sch read；不碰 GUI",
+        "grep -n 'sch read' pincontract/capture.py",
+        ("file", "pincontract/capture.py", "sch read"),
         "采集脚本只走官方 CLI 的 sch read，拿不到就报错退出，不生成假数据。",
     ),
     Claim(
@@ -239,8 +239,7 @@ def render_markdown(rows: list[dict], *, version: str, elapsed: float) -> str:
 
 def run_evidence(out: str | None = None, *, quiet: bool = False) -> int:
     if not (FIX / "case1-esp32s3-clean.json").is_file():
-        print("验收样例缺失：" + str(FIX / "case1-esp32s3-clean.json"), file=sys.stderr)
-        return 1
+        return sc._missing_fixtures("evidence")
     t0 = time.monotonic()
     rows: list[dict] = []
     with tempfile.TemporaryDirectory(prefix="pincontract-evidence-") as tmp:

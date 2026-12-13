@@ -167,7 +167,7 @@ def _artifact_ok(path: Path, how: str) -> bool:
         return "http://" not in text and "https://" not in text
     if how == "header_evidence":
         return ("#define BOARD_U1_LED_CTRL 4" in text
-                and "python capture.py" in text
+                and "python -m pincontract capture" in text
                 and "pin-rules.json" in text)
     if how == "json_signals":
         try:
@@ -286,11 +286,26 @@ def _unit_tests() -> Result:
     return Result(proc.returncode, (proc.stdout or "") + (proc.stderr or ""))
 
 
+def _missing_fixtures(what: str) -> int:
+    """仓库外跑 selfcheck / evidence 时的明确提示。
+
+    这两个命令核对的是「README 验收表 / 报名目标」与仓库内 fixtures 的真跑结果，
+    装出来的 wheel 里没有 fixtures，也没有 docs——所以在仓库外它们必然失败。
+    失败要说清是"位置不对"而不是"工具坏了"，并给出仓库外该用的命令。
+    """
+    print(
+        what + " 依赖仓库内的 fixtures/ 与 docs/，只能在仓库根运行。\n"
+        "当前目录（" + str(Path.cwd()) + "）找不到 fixtures/case1-esp32s3-clean.json。\n"
+        "仓库外（pip install 之后）用这些命令：gen / check / fix / impact / capture / rules。",
+        file=sys.stderr,
+    )
+    return 1
+
+
 def run_selfcheck(out: str | None = None, *, with_tests: bool = False,
                   quiet: bool = False) -> int:
     if not (FIX / "case1-esp32s3-clean.json").is_file():
-        print("验收样例缺失：" + str(FIX / "case1-esp32s3-clean.json"), file=sys.stderr)
-        return 1
+        return _missing_fixtures("selfcheck")
 
     t0 = time.monotonic()
     rows: list[dict] = []

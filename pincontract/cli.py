@@ -90,6 +90,26 @@ def _parse_defines(args: argparse.Namespace) -> dict[str, str]:
     return out
 
 
+def _parse_excludes(args: argparse.Namespace) -> list[str]:
+    """把 --exclude 解析成目录名列表，交给 lint 的目录剪枝。
+
+    只认目录名（不是路径），因为剪枝发生在 os.walk 进入之前，那时手里只有
+    目录名。给绝对路径不会报错，但也不会命中——所以在 help 里写明。
+    """
+    out: list[str] = []
+    for raw in getattr(args, "exclude", None) or []:
+        name = str(raw).strip().strip("/\\")
+        if not name:
+            continue
+        if "/" in name or "\\" in name:
+            # 用 2 而不是默认的 1：这是用法错误，和「跑完了但有差异」（1/2/3 各有含义）
+            # 必须分开，CI 才不会把敲错参数当成"检查发现问题"。
+            print(f"--exclude 只收目录名，不收路径：{raw!r}（如 --exclude libdeps）", file=sys.stderr)
+            raise SystemExit(2)
+        out.append(name)
+    return out
+
+
 def _load_rules(path: str | None) -> RuleSet:
     p = _resolve_rules(path)
     if not p.exists():
@@ -185,10 +205,10 @@ def _print_controllers(snap) -> int:
     print(f"识别到 {len(rows)} 个候选主控：")
     for c in rows:
         # sch read 的 name 常是 ={Manufacturer Part} 占位符（真名在 sch list 里，
-        # capture.py 会回填）。裸看快照时退回封装名，别让用户对着占位符发愣。
+        # capture 会回填）。裸看快照时退回封装名，别让用户对着占位符发愣。
         label = c.name
         if not label or label.startswith("={"):
-            label = c.footprint or "（名称未回填，跑 capture.py 可取真名）"
+            label = c.footprint or "（名称未回填，跑 pincontract capture 可取真名）"
         print(f"  {c.designator:6} {len(c.pins):3} 脚  {label}")
     return 0
 
@@ -323,7 +343,8 @@ def cmd_check(args: argparse.Namespace) -> int:
     if not args.firmware:
         print("check 需要 --firmware（固件源码目录或文件）", file=sys.stderr)
         return 1
-    scan = scan_firmware([args.firmware], defines=_parse_defines(args))
+    scan = scan_firmware([args.firmware], defines=_parse_defines(args),
+                                exclude=_parse_excludes(args))
     strict = bool(getattr(args, "strict", False))
     if not scan.ok and (scan.problems or strict):
         payload = {
@@ -493,7 +514,8 @@ def cmd_fix(args: argparse.Namespace) -> int:
     if not args.firmware:
         print("fix 需要 --firmware（固件源码目录或文件）", file=sys.stderr)
         return 1
-    scan = scan_firmware([args.firmware], defines=_parse_defines(args))
+    scan = scan_firmware([args.firmware], defines=_parse_defines(args),
+                                exclude=_parse_excludes(args))
     if scan.ok and not scan.pins:
         # 目录指对了但一个宏都没认出来：跟 check / impact 同一个口径。
         # 否则 fix 会照着空宏表算出"没有可修项"，再退 0——等于说"修好了"。
@@ -581,7 +603,8 @@ def cmd_fix(args: argparse.Namespace) -> int:
         print(f"  自检不符 {bad}", file=sys.stderr)
 
     # 改完复验：写回成功不代表差异消失（比如同一只脚还有别的错）。
-    rescan = scan_firmware([args.firmware], defines=_parse_defines(args))
+    rescan = scan_firmware([args.firmware], defines=_parse_defines(args),
+                                exclude=_parse_excludes(args))
     after = lint_check(contract, rescan.pins, prefix=args.prefix, firmware_read=bool(rescan.pins),
                        strict=bool(getattr(args, "strict", False)))
     remaining = sum(1 for c in after if c.severity == "error")
@@ -791,7 +814,8 @@ def cmd_impact(args: argparse.Namespace) -> int:
     scan_failed = False
     firmware_note: str | None = None
     if args.firmware:
-        scanned = scan_firmware([args.firmware], defines=_parse_defines(args))
+        scanned = scan_firmware([args.firmware], defines=_parse_defines(args),
+                                exclude=_parse_excludes(args))
         # 扫成功但一个宏都没有（目录里有 .h 却全是注释/宏名不是引脚）：check 那边
         # 已经判成失败，这里必须同口径——空列表会让 lint 一条冲突都产不出来，
         # 报告上就变成"改版没有引入新的固件冲突"，比报错更骗人。
@@ -1095,6 +1119,50 @@ def cmd_mcp(args: argparse.Namespace) -> int:
         sys.stdout = real_stdout
 
 
+def cmd_init(args: argparse.Namespace) -> int:
+    """在当前目录铺好一套能直接跑的东西：配置 + 规则表副本 + 下一步命令。
+
+    只写不覆盖：已经有 .pincontract.json 时不带 --force 就原样保留并提示，
+    免得把用户手调过的配置一次 init 冲掉。
+    """
+    from . import config as config_mod
+
+    here = Path.cwd()
+    cfg_path = here / ".pincontract.json"
+    if cfg_path.exists() and not args.force:
+        print(f"已存在 {cfg_path.name}，没有覆盖（要重写加 --force）。")
+    else:
+        data = json.loads(config_mod.render_default())
+        data["prefix"] = args.prefix
+        if args.firmware:
+            data["firmware"] = args.firmware
+        # 规则表落到旁边，配置里写相对路径：换机器、换目录都能用。
+        src = Path(args.rules) if args.rules else _BUILTIN_RULES
+        if not src.is_file():
+            print(f"规则表不存在：{src}", file=sys.stderr)
+            return 1
+        dst = here / "pin-rules.json"
+        if dst.exists() and not args.force:
+            print(f"已存在 {dst.name}，没有覆盖（要重写加 --force）。")
+        else:
+            dst.write_text(src.read_text(encoding="utf-8"), encoding="utf-8")
+        data["rules"] = dst.name
+        cfg_path.write_text(
+            json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        )
+        print(f"已写出 {cfg_path.name} 与 {dst.name}")
+
+    print()
+    print("下一步：")
+    print("  python -m pincontract capture --project <工程名> --out snapshot.json")
+    print("  python -m pincontract gen snapshot.json -o board_pins.h")
+    fw = args.firmware or "<固件目录>"
+    print(f"  python -m pincontract check snapshot.json --firmware {fw}")
+    print()
+    print("配置里的值会被自动读取，命令行给了就按命令行的来。")
+    return 0
+
+
 def cmd_selfcheck(args: argparse.Namespace) -> int:
     """验收自检：真跑全套案例，逐条断言，出 Markdown 报告。"""
     out = args.out
@@ -1164,6 +1232,8 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("--html", help="自包含 HTML 看板输出路径（含差异表）")
     c.add_argument("--define", action="append", metavar="KEY=VAL",
                    help="已知宏，供 #if 求值；可重复。如 --define BOARD_REV=2")
+    c.add_argument("--exclude", action="append", metavar="DIR",
+                   help="扫描时额外剪掉的目录名（可重复）；.git/.pio/build/node_modules 等默认已剪")
     c.add_argument("--watch", action="store_true",
                    help="监视固件目录，文件一变就重跑（Ctrl+C 退出）")
     c.add_argument("--watch-interval", dest="watch_interval", type=float, default=1.0,
@@ -1179,6 +1249,8 @@ def build_parser() -> argparse.ArgumentParser:
     x.add_argument("--strict", action="store_true", help="warn 也算失败")
     x.add_argument("--define", action="append", metavar="KEY=VAL",
                    help="已知宏，供 #if 求值；可重复。如 --define BOARD_REV=2")
+    x.add_argument("--exclude", action="append", metavar="DIR",
+                   help="扫描时额外剪掉的目录名（可重复）；.git/.pio/build/node_modules 等默认已剪")
     x.add_argument("--apply", action="store_true", help="真的写回文件；不加只打印 diff")
     x.add_argument("--patch", help="把改动写成 unified diff 文件（可直接 git apply），不写源码")
     x.add_argument("--backup-dir", dest="backup_dir",
@@ -1239,6 +1311,8 @@ def build_parser() -> argparse.ArgumentParser:
     im.add_argument("--strict", action="store_true", help="warn 也算失败（与 check --strict 一致）")
     im.add_argument("--define", action="append", metavar="KEY=VAL",
                    help="已知宏，供 #if 求值；可重复。如 --define BOARD_REV=2")
+    im.add_argument("--exclude", action="append", metavar="DIR",
+                    help="扫描时额外剪掉的目录名（可重复）；.git/.pio/build/node_modules 等默认已剪")
     im.add_argument("--json", help="影响报告 JSON 输出路径")
     im.add_argument("--markdown", help="影响报告 Markdown 输出路径")
     im.add_argument("--html", help="自包含 HTML 影响看板输出路径")
@@ -1266,6 +1340,17 @@ def build_parser() -> argparse.ArgumentParser:
     ev = sub.add_parser("evidence", help="立项自证：报名目标逐条对照实现与真跑证据")
     ev.add_argument("-o", "--out", help="Markdown 报告输出路径；省略则打到 stdout")
     ev.set_defaults(func=cmd_evidence)
+    ini = sub.add_parser("init", help="在当前目录生成 .pincontract.json 与规则表副本，并打印下一步命令")
+    ini.add_argument("--prefix", default="BOARD_", type=_valid_prefix,
+                     help="写进配置的宏前缀（默认 BOARD_）")
+    ini.add_argument("--firmware", help="写进配置的固件目录（相对本目录，省略则不写）")
+    ini.add_argument("--rules", help="从这份规则表复制；省略则复制内置那份")
+    ini.add_argument("--force", action="store_true", help="已存在时覆盖")
+    ini.set_defaults(func=cmd_init)
+    cap = sub.add_parser("capture", help="从打开的嘉立创EDA工程抓快照（需要 easyeda CLI 与连接器）")
+    # 参数表在 pincontract/capture.py 里，main() 见到 capture 就把剩余参数原样转过去。
+    # 这里只登记名字，好让 --help 的子命令列表里能看见它。
+    cap.set_defaults(func=lambda _a: 1)
     mc = sub.add_parser("mcp", help="MCP server（stdio）：让 Agent 直接调用 gen/check/contract/diff")
     mc.add_argument("--selftest", action="store_true",
                     help="不接客户端跑一遍握手自检（CI 用），通过返回 0")
@@ -1338,7 +1423,20 @@ def _check_watch(args: argparse.Namespace) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     _force_utf8()
-    args = build_parser().parse_args(argv)
+    raw = list(sys.argv[1:] if argv is None else argv)
+    # capture 的参数表由 pincontract/capture.py 自己持有（它本来就能独立跑），
+    # 这里只做转发。两处各写一份 argparse 迟早会漂，--help 也不一致。
+    if raw and raw[0] == "capture":
+        from .capture import main as capture_main
+        return int(capture_main(raw[1:]))
+    args = build_parser().parse_args(raw)
+    # 配置文件在解析之后合并：命令行给过的参数一律不动（靠扫原始 argv 判断）。
+    # init 自己就是在写配置，读进来会自相矛盾，跳过。
+    if getattr(args, "cmd", "") != "init":
+        from . import config as config_mod
+        used = config_mod.merge(args, raw)
+        if used is not None:
+            setattr(args, "_config_source", str(used))
     return int(args.func(args))
 
 

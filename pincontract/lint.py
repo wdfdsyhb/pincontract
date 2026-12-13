@@ -20,6 +20,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -114,6 +115,28 @@ _DTS_GPIO_NUM = re.compile(r"^gpio(\d{1,2})$", re.IGNORECASE)
 
 # 目录扫描认的全部后缀：C 源码 + 设备树。watch 与 lint 共用这一份。
 SCAN_SUFFIXES = SOURCE_SUFFIXES | DTS_SUFFIXES
+
+# 目录扫描默认剪掉的目录。第三方库与构建产物里的 #define 是误报大户：
+# .pio/libdeps 里一份 Arduino 库、build/ 里一份生成头，都能把"这个宏指向
+# 网络 X"整成假红，而用户其实一行都没写。剪在进入之前，不是事后过滤。
+# 注意只按目录名匹配，不按路径——用户的 src/build/ 也会被剪，这是刻意的：
+# 那是构建产物，不是手写源码。
+DEFAULT_EXCLUDE_DIRS = (
+    ".git",
+    ".hg",
+    ".svn",
+    ".pio",
+    ".venv",
+    "venv",
+    "__pycache__",
+    "build",
+    "dist",
+    "node_modules",
+    "managed_components",
+    "out",
+    "third_party",
+    "thirdparty",
+)
 
 # 认不出的宏逐条记 note 的上限。巨型第三方日志库一拖几百个 #define，
 # 全列会把 notes 刷成几百行，评委看不到重点；超出只计数，明细在 unparsed 字段。
@@ -479,7 +502,8 @@ def _decode(data: bytes) -> tuple[str | None, str]:
 
 
 def _iter_files(paths: Iterable[str | Path], scan: FirmwareScan,
-                dir_members: set[str] | None = None) -> list[Path]:
+                dir_members: set[str] | None = None,
+                exclude: set[str] | None = None) -> list[Path]:
     out: list[Path] = []
     for p in paths:
         fp = Path(p)
@@ -490,10 +514,16 @@ def _iter_files(paths: Iterable[str | Path], scan: FirmwareScan,
             # 单次遍历按后缀过滤。原来对每个后缀各跑一遍 rglob（9 个后缀
             # 就 9 次全树走查），在临时目录这种大树上能卡到超时；一次走完
             # 再按后缀挑，代价是原来的九分之一。
-            found = sorted(
-                p2 for p2 in fp.rglob("*")
-                if p2.is_file() and p2.suffix.lower() in SCAN_SUFFIXES
-            )
+            # 用 os.walk 而不是 rglob，是为了能在**进入之前**剪掉排除目录：
+            # .pio/build 里动辄几千个生成文件，走完再过滤等于白走。
+            found: list[Path] = []
+            for root, dirnames, filenames in os.walk(fp):
+                dirnames[:] = sorted(d for d in dirnames if d not in (exclude or ()))
+                for name in sorted(filenames):
+                    p2 = Path(root) / name
+                    if p2.suffix.lower() in SCAN_SUFFIXES:
+                        found.append(p2)
+            found.sort()
             if not found:
                 scan.problems.append(
                     ScanProblem(
@@ -510,7 +540,8 @@ def _iter_files(paths: Iterable[str | Path], scan: FirmwareScan,
 
 
 def scan_firmware(paths: Iterable[str | Path], *, from_directory: set[str] | None = None,
-                  defines: dict[str, str] | None = None) -> FirmwareScan:
+                  defines: dict[str, str] | None = None,
+                  exclude: Iterable[str] | None = None) -> FirmwareScan:
     """扫固件源码，返回引脚宏与全部诊断信息。
 
     from_directory：由 _iter_files 填的每个文件是否来自目录扫描。
@@ -518,10 +549,13 @@ def scan_firmware(paths: Iterable[str | Path], *, from_directory: set[str] | Non
     显式指定的单文件是空的才是真错（用户就是在指它）。
     defines：--define KEY=VAL 给的已知宏，供 #if 求值。求不出来的分支不算错，
     只把里面的宏标成 conditional，check 时按 warn 报。
+    exclude：扫描时要剪掉的目录名（默认见 DEFAULT_EXCLUDE_DIRS）。第三方库和
+    构建产物里的 #define 是误报大户，事后过滤不如压根不走进去。
     """
     scan = FirmwareScan()
     from_dir = from_directory if from_directory is not None else set()
-    for f in _iter_files(paths, scan, dir_members=from_dir):
+    skip = set(DEFAULT_EXCLUDE_DIRS) | {str(e) for e in (exclude or ()) if str(e).strip()}
+    for f in _iter_files(paths, scan, dir_members=from_dir, exclude=skip):
         try:
             data = f.read_bytes()
         except OSError as exc:
@@ -1330,6 +1364,8 @@ def check(
     firmware_read: bool = True,
 ) -> list[Conflict]:
     doc = contract.to_dict()
+    # 宏解析要建索引、还要按宏名缓存；一次 check 只建一个，传给所有调用点
+    resolver = _MacroResolver(doc, prefix)
     conflicts: list[Conflict] = []
     if include_contract_issues:
         conflicts.extend(contract_issue_conflicts(contract, include_warnings=strict))
@@ -1395,15 +1431,15 @@ def check(
             continue
         intents: dict[str, list[FirmwarePin]] = {}
         for u in users:
-            net, _d = _macro_target(u.macro, doc, prefix)
+            net, _d = _macro_target(u.macro, doc, prefix, resolver=resolver)
             if net:
                 intents.setdefault(_norm(net), []).append(u)
         if len(intents) < 2:
             continue  # 全是对同一网络的别名写法，正常
         pairs = ", ".join(
-            "{}(→{})".format(u.macro, (_macro_target(u.macro, doc, prefix)[0]) or "?")
+            "{}(→{})".format(u.macro, (_macro_target(u.macro, doc, prefix, resolver=resolver)[0]) or "?")
             for u in users
-            if _macro_target(u.macro, doc, prefix)[0]
+            if _macro_target(u.macro, doc, prefix, resolver=resolver)[0]
         )
         for u in users:
             conflicts.append(
@@ -1413,7 +1449,7 @@ def check(
                     macro=u.macro,
                     firmware_pin=u.pin,
                     schematic_pin=None,
-                    net=_macro_target(u.macro, doc, prefix)[0],
+                    net=_macro_target(u.macro, doc, prefix, resolver=resolver)[0],
                     message="固件引脚 {} 被指向不同网络的多个宏占用：{}".format(u.pin, pairs),
                     fix="一只脚只能承载一个网络；删掉多余的宏或改成别的脚",
                     file=u.file,
@@ -1433,13 +1469,13 @@ def check(
             if recs and recs[0][2]:
                 covered_nets.add(_norm(recs[0][2]))
             continue
-        _net, _d = _macro_target(fp.macro, doc, prefix)
+        _net, _d = _macro_target(fp.macro, doc, prefix, resolver=resolver)
         if _net:
             covered_nets.add(_norm(_net))
 
     # ---- 2) 逐宏核对 ----
     for fp in firmware_pins:
-        guess_net, hint_desig, guessed = _macro_target_ex(fp.macro, doc, prefix)
+        guess_net, hint_desig, guessed = _macro_target_ex(fp.macro, doc, prefix, resolver=resolver)
         # 宏名前缀歧义：宏名没认领到网络，但前缀命中一组网络（LED 同时命中
         # LED_CTRL + LED_STATUS）。此时用固件脚号在原理图里实际挂的网络消歧；
         # 脚号不在这组里就取第一条继续核对，让逐宏比较按真实脚号报
@@ -1447,7 +1483,7 @@ def check(
         # None 走降级判定，不当成漂移误报。
         if not guess_net:
             bare = _bare_macro_name(fp.macro, doc, prefix)
-            hits = _prefix_hits(bare, [s["net"] for s in doc["signals"]])
+            hits = resolver.prefix_hits(bare)
             if hits:
                 guess_net = next(
                     (n for n in hits
@@ -1886,8 +1922,76 @@ def _is_alias(fp: FirmwarePin) -> bool:
     return bool(_ALIAS_SUFFIX.search(fp.macro))
 
 
+class _MacroResolver:
+    """一次建好索引，反复把宏名反推回网络名。
+
+    check 里同一个宏会被解析四五次（重复检测、covered_nets、逐宏核对、
+    前缀消歧），而 _macro_target_ex 每次调用都要重建整张网络列表、给每个
+    位号重做一遍 re.sub。几千条网络配几百个宏，就是几十万次重复计算。
+
+    这里把"不随宏变的东西"一次性建好（网络索引、位号前缀表），再按宏名
+    缓存结果。缓存只在单次 check 内有效——doc 变了就该换一个 resolver。
+    """
+
+    __slots__ = ("prefix", "_nets", "_index", "_desigs", "_heads", "_cache")
+
+    def __init__(self, doc: dict[str, Any], prefix: str = DEFAULT_PREFIX) -> None:
+        self.prefix = prefix
+        self._nets = [s["net"] for s in doc["signals"]]
+        self._index = _NetIndex(self._nets)
+        self._desigs = [c["designator"] for c in doc["controllers"]]
+        self._heads = [
+            (d, re.sub(r"[^0-9A-Za-z]+", "_", d).strip("_").upper() + "_")
+            for d in sorted(self._desigs, key=len, reverse=True)
+        ]
+        self._cache: dict[str, tuple[str | None, str | None, bool]] = {}
+
+    def ex(self, macro: str) -> tuple[str | None, str | None, bool]:
+        cached = self._cache.get(macro)
+        if cached is None:
+            cached = self._resolve(macro)
+            self._cache[macro] = cached
+        return cached
+
+    def _resolve(self, macro: str) -> tuple[str | None, str | None, bool]:
+        if not self._nets:
+            return None, None, False
+        bodies = [macro]
+        if self.prefix and macro.startswith(self.prefix):
+            bodies.append(macro[len(self.prefix):])
+        hint = _desig_of(macro, self._desigs, self.prefix)
+        for body in bodies:
+            for d, head in self._heads:
+                if body.startswith(head):
+                    hit = self._index.match(body[len(head):], shorthand=False)
+                    if hit:
+                        return hit, d, False
+            hit = self._index.match(body, shorthand=False)
+            if hit:
+                return hit, hint, False
+        # 整段匹配都不中，再允许一次前缀简写（只此一次，且标记为猜的）
+        for body in bodies:
+            for d, head in self._heads:
+                if body.startswith(head):
+                    hit = self._index.match(body[len(head):], shorthand=True)
+                    if hit:
+                        return hit, d, True
+            hit = self._index.match(body, shorthand=True)
+            if hit:
+                return hit, hint, True
+        return None, hint, False
+
+    def target(self, macro: str) -> tuple[str | None, str | None]:
+        net, desig, _guessed = self.ex(macro)
+        return net, desig
+
+    def prefix_hits(self, candidate: str) -> list[str]:
+        return self._index.prefix_hits(candidate)
+
+
 def _macro_target_ex(
-    macro: str, doc: dict[str, Any], prefix: str = DEFAULT_PREFIX
+    macro: str, doc: dict[str, Any], prefix: str = DEFAULT_PREFIX, *,
+    resolver: "_MacroResolver | None" = None,
 ) -> tuple[str | None, str | None, bool]:
     """把宏名反推回 (网络名, 位号, 是否靠前缀简写猜的)。
 
@@ -1897,50 +2001,25 @@ def _macro_target_ex(
     第三个返回值是"这条映射有多硬"：False = 宏名整段（或剥掉位号后）就是
     网络名；True = 只靠"网络名以宏名为前缀"猜出来的（LED -> LED_CTRL）。
     猜出来的映射可以报告，但不能进自动修复——见 fix 的白名单。
+
+    批量解析同一个 doc 时传 resolver，索引和结果都复用；不传就现建一个。
     """
-    nets = [s["net"] for s in doc["signals"]]
-    if not nets:
-        return None, None, False
-    desigs = [c["designator"] for c in doc["controllers"]]
-    bodies = [macro]
-    if prefix and macro.startswith(prefix):
-        bodies.append(macro[len(prefix):])
-    hint = _desig_of(macro, desigs, prefix)
-    for body in bodies:
-        for d in sorted(desigs, key=len, reverse=True):
-            head = re.sub(r"[^0-9A-Za-z]+", "_", d).strip("_").upper() + "_"
-            if body.startswith(head):
-                cand = body[len(head):]
-                hit = _match_net(cand, nets, shorthand=False)
-                if hit:
-                    return hit, d, False
-        hit = _match_net(body, nets, shorthand=False)
-        if hit:
-            return hit, hint, False
-    # 整段匹配都不中，再允许一次前缀简写（只此一次，且标记为猜的）
-    for body in bodies:
-        for d in sorted(desigs, key=len, reverse=True):
-            head = re.sub(r"[^0-9A-Za-z]+", "_", d).strip("_").upper() + "_"
-            if body.startswith(head):
-                cand = body[len(head):]
-                hit = _match_net(cand, nets, shorthand=True)
-                if hit:
-                    return hit, d, True
-        hit = _match_net(body, nets, shorthand=True)
-        if hit:
-            return hit, hint, True
-    return None, hint, False
+    if resolver is None:
+        resolver = _MacroResolver(doc, prefix)
+    return resolver.ex(macro)
 
 
 def _macro_target(
-    macro: str, doc: dict[str, Any], prefix: str = DEFAULT_PREFIX
+    macro: str, doc: dict[str, Any], prefix: str = DEFAULT_PREFIX, *,
+    resolver: "_MacroResolver | None" = None,
 ) -> tuple[str | None, str | None]:
-    net, desig, _guessed = _macro_target_ex(macro, doc, prefix)
+    net, desig, _guessed = _macro_target_ex(macro, doc, prefix, resolver=resolver)
     return net, desig
 
 
-def _macro_to_net(macro: str, doc: dict[str, Any], prefix: str = DEFAULT_PREFIX) -> str | None:
-    return _macro_target(macro, doc, prefix)[0]
+def _macro_to_net(macro: str, doc: dict[str, Any], prefix: str = DEFAULT_PREFIX, *,
+                  resolver: "_MacroResolver | None" = None) -> str | None:
+    return _macro_target(macro, doc, prefix, resolver=resolver)[0]
 
 
 def _bare_macro_name(macro: str, doc: dict[str, Any], prefix: str = DEFAULT_PREFIX) -> str:
@@ -1977,48 +2056,87 @@ def _prefix_hits(candidate: str, nets: list[str]) -> list[str]:
     return hits
 
 
+def _net_parts(text: str) -> list[str]:
+    return [p for p in re.sub(r"[^0-9A-Za-z]+", "_", text).strip("_").upper().split("_") if p]
+
+
+class _NetIndex:
+    """网络名索引：一次建好，反复查。
+
+    _match_net 原来每调一次就把整张网络表 re.sub 一遍，而 check 里一个宏
+    要解析四五次（重复检测、covered_nets、逐宏核对、前缀消歧）。几千条
+    网络乘以几百个宏，就是几十万次正则替换——纯浪费。
+
+    索引把归一化摊到建表时做一次；查询按"段"切分，不再遍历全部网络：
+    全等查字典，自定义前缀从最长后缀逐段缩短（第一个命中就是原来那个
+    "最长命中"），前缀简写只扫首段相同的桶。
+    """
+
+    __slots__ = ("_exact", "_by_first")
+
+    def __init__(self, nets: list[str]) -> None:
+        exact: dict[str, str] = {}
+        by_first: dict[str, list[tuple[list[str], str]]] = {}
+        for n in nets:
+            nn = re.sub(r"[^0-9A-Za-z]+", "_", n).strip("_").upper()
+            if not nn:
+                continue
+            # 归一化后重名时保留第一个，和原来"遍历返回第一个相等项"一致
+            exact.setdefault(nn, n)
+            parts = [p for p in nn.split("_") if p]
+            by_first.setdefault(parts[0], []).append((parts, n))
+        self._exact = exact
+        self._by_first = by_first
+
+    def match(self, candidate: str, *, shorthand: bool = True) -> str | None:
+        norm = re.sub(r"[^0-9A-Za-z]+", "_", candidate).strip("_").upper()
+        if not norm:
+            return None
+        hit = self._exact.get(norm)
+        if hit is not None:
+            return hit
+        # 允许去掉通用后缀后仍然匹配（LED_CTRL_GPIO -> LED_CTRL）
+        trimmed = _ALIAS_SUFFIX.sub("", norm)
+        if trimmed and trimmed != norm:
+            hit = self._exact.get(trimmed)
+            if hit is not None:
+                return hit
+        # 允许自定义前缀（MCU_B_LED_CTRL -> LED_CTRL）：从最长后缀逐段缩短，
+        # 第一个命中的就是原来"取最长"那一条。长度门槛与旧实现一致（<3 跳过）。
+        parts = [p for p in norm.split("_") if p]
+        for start in range(1, len(parts)):
+            key = "_".join(parts[start:])
+            if len(key) < 3:
+                continue
+            hit = self._exact.get(key)
+            if hit is not None:
+                return hit
+        # 前缀简写：宏名是网络名的前几段（LED -> LED_CTRL、BUTTON -> BUTTON_IN）。
+        # 只在唯一命中时采用；LED 同时对应 LED_CTRL 和 LED_A 时不猜，交给降级判定
+        # 按脚号处理。第一段至少 3 字符，免得 IO 这种短前缀把 IO4/IO5 全吞进来。
+        if not shorthand:
+            return None
+        hits = self.prefix_hits(norm)
+        return hits[0] if len(hits) == 1 else None
+
+    def prefix_hits(self, candidate: str) -> list[str]:
+        """宏名作为网络名前缀时的全部命中（LED -> LED_CTRL + LED_STATUS）。"""
+        cparts = _net_parts(candidate)
+        if not cparts or len(cparts[0]) < 3:
+            return []
+        return [
+            n for nparts, n in self._by_first.get(cparts[0], ())
+            if len(nparts) > len(cparts) and nparts[:len(cparts)] == cparts
+        ]
+
+
 def _match_net(candidate: str, nets: list[str], *, shorthand: bool = True) -> str | None:
     """宏名 -> 网络名。shorthand=False 时不做"前缀简写"猜测。
 
     前缀简写（LED -> LED_CTRL）能救回手写简写的工程，但它是猜：工程里只有
     一条 LED_CTRL 时，配置宏 LED 也会被认成那只脚，fix 就会把
     "#define LED 1" 改成 7——语义完全变了。所以简写命中只报告不自动改。
+
+    单次调用走临时索引；同一个宏要反复解析时用 _MacroResolver，索引只建一次。
     """
-    norm = re.sub(r"[^0-9A-Za-z]+", "_", candidate).strip("_").upper()
-    if not norm:
-        return None
-    for n in nets:
-        if re.sub(r"[^0-9A-Za-z]+", "_", n).strip("_").upper() == norm:
-            return n
-    # 允许去掉通用后缀后仍然匹配（LED_CTRL_GPIO -> LED_CTRL）
-    trimmed = _ALIAS_SUFFIX.sub("", norm)
-    if trimmed and trimmed != norm:
-        for n in nets:
-            if re.sub(r"[^0-9A-Za-z]+", "_", n).strip("_").upper() == trimmed:
-                return n
-    # 允许自定义前缀（MCU_B_LED_CTRL -> LED_CTRL）：按整段后缀匹配，取最长命中
-    best = None
-    for n in nets:
-        nn = re.sub(r"[^0-9A-Za-z]+", "_", n).strip("_").upper()
-        if not nn or len(nn) < 3:
-            continue
-        if norm == nn or norm.endswith("_" + nn):
-            if best is None or len(nn) > len(re.sub(r"[^0-9A-Za-z]+", "_", best).strip("_").upper()):
-                best = n
-    if best is not None:
-        return best
-    # 前缀简写：宏名是网络名的前几段（LED -> LED_CTRL、BUTTON -> BUTTON_IN）。
-    # 只在唯一命中时采用；LED 同时对应 LED_CTRL 和 LED_A 时不猜，交给降级判定
-    # 按脚号处理。第一段至少 3 字符，免得 IO 这种短前缀把 IO4/IO5 全吞进来。
-    if not shorthand:
-        return None
-    cparts = [p for p in norm.split("_") if p]
-    if not cparts or len(cparts[0]) < 3:
-        return None
-    hits: list[str] = []
-    for n in nets:
-        nn = re.sub(r"[^0-9A-Za-z]+", "_", n).strip("_").upper()
-        nparts = [p for p in nn.split("_") if p]
-        if len(nparts) > len(cparts) and nparts[:len(cparts)] == cparts:
-            hits.append(n)
-    return hits[0] if len(hits) == 1 else None
+    return _NetIndex(nets).match(candidate, shorthand=shorthand)

@@ -5,7 +5,7 @@
 ## 数据流
 
 ```
-python capture.py --project X --out snapshot.json
+python -m pincontract capture --project X --out snapshot.json
   |  { components[], nets[], floatingPins[], netlistAvailable, check }
   v
 pincontract/ingest.py   load_snapshot()

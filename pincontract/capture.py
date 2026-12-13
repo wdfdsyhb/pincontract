@@ -3,10 +3,10 @@
 这是"实质接入 EDA 工程数据"的那一段：调用官方 easyeda CLI 的 sch read，
 拿到每只脚都带权威网表的 JSON，再喂给 pincontract。
 
-跑法：
-    python capture.py --project 我的工程 --out snapshot.json --header board_pins.h
-    python capture.py --health          # 只看链路通没通
-    python capture.py --list            # 列出当前打开的工程
+跑法（装好后从包内跑，不用在仓库根）：
+    python -m pincontract capture --project 我的工程 --out snapshot.json --header board_pins.h
+    python -m pincontract capture --health          # 只看链路通没通
+    python -m pincontract capture --list            # 列出当前打开的工程
 
 链路前提（缺一步都会失败，失败时本脚本会把官方提示原样打出来）：
   1. easyeda daemon 在跑（easyeda health 里 daemon ok）
@@ -465,8 +465,10 @@ def _ensure_out_is_file(path: Path) -> bool:
     return True
 
 
-def main() -> int:
-    ap = argparse.ArgumentParser(description="从嘉立创EDA抓原理图快照并生成引脚契约")
+def main(argv: list[str] | None = None) -> int:
+    """argv 为 None 时读 sys.argv；`pincontract capture` 子命令把剩余参数原样传进来。"""
+    ap = argparse.ArgumentParser(prog="pincontract capture",
+                                 description="从嘉立创EDA抓原理图快照并生成引脚契约")
     ap.add_argument("--cli", help="easyeda 可执行文件路径（默认自动找）")
     ap.add_argument("--project", help="工程名或 uuid；省略则用当前打开的工程")
     ap.add_argument("--page", help="图页名或 uuid；省略即整张原理图（--page all 不是合法值）")
@@ -484,7 +486,7 @@ def main() -> int:
     ap.add_argument("--pcb-doc", help="PCB 文档 uuid；多 PCB 工程用它指定，省略则用当前激活的板")
     ap.add_argument("--health", action="store_true", help="只检查链路")
     ap.add_argument("--list", action="store_true", help="列出现打开的工程")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
 
     # --out 先校验：抓一轮原理图要几十秒，等抓到一半才发现写不进去太亏。
     # --health / --list 不写文件，跳过。

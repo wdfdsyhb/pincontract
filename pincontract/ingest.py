@@ -330,7 +330,7 @@ def parse_snapshot(
     # 工程名与文档 uuid 在响应外壳的 context 里；没有 --page 时用它标页，
     # 不要写成 "all"（那不是合法页名，会让重新生成的命令行跑不通）。
     ctx = doc.get("context") if isinstance(doc.get("context"), dict) else {}
-    # 多页合并快照要能自证「数据来自几张图」。capture.py 新版会写 page/pages，
+    # 多页合并快照要能自证「数据来自几张图」。capture 新版会写 page/pages，
     # 早先抓的快照只有 mergedPages，这里兜一层，老快照也不用重抓。
     merged_pages = body.get("mergedPages")
     page_list = body.get("pages") if isinstance(body.get("pages"), list) else []

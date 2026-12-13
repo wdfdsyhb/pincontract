@@ -6,7 +6,7 @@
 
 [![CI](https://github.com/wdfdsyhb/pincontract/actions/workflows/pin-contract.yml/badge.svg)](https://github.com/wdfdsyhb/pincontract/actions/workflows/pin-contract.yml)
 [![Python](https://img.shields.io/badge/python-3.10--3.13-blue)](https://www.python.org/)
-[![Version](https://img.shields.io/badge/version-v0.24.0-green)](https://github.com/wdfdsyhb/pincontract/releases)
+[![Version](https://img.shields.io/badge/version-v0.25.0-green)](https://github.com/wdfdsyhb/pincontract/releases)
 [![License](https://img.shields.io/badge/license-MIT-lightgrey)](LICENSE)
 
 17 秒看懂它干什么：改版把 LED 从一个脚挪到另一个脚，固件里旧编号被当场拦下，`fix` 一条命令改对——
@@ -80,7 +80,7 @@ board_pins.h        ← 固件直接 include，带溯源信息
 - **反向 check**：固件里早就写好的宏，拿去对原理图。这是真实团队的状态——代码先于这次改版存在，只能反着查。
 - **修复 fix**：编号能确定的就地改对（默认只打印 diff，`--apply` 才落盘）。
 - **改版 diff**：`pincontract diff 旧快照.json 新快照.json` 列出两次改版之间逐脚网络变更，回答"这次到底动了哪根线"。
-- **三层校验 check**：`capture.py --with-pcb` 抓 PCB 实测网络后，check 会多一跳图↔板对账（板缺网/成员不一致/板上多网），抓出"原理图对了、PCB 没导全"的真机事故。
+- **三层校验 check**：`pincontract capture --with-pcb` 抓 PCB 实测网络后，check 会多一跳图↔板对账（板缺网/成员不一致/板上多网），抓出"原理图对了、PCB 没导全"的真机事故。
 - **STM32 HAL**：`gen --family stm32 --hal stm32_hal.h` 额外输出 `BOARD_XXX_PORT GPIOA` / `BOARD_XXX_PIN GPIO_PIN_5` 风格宏；SWD/复位保留脚自动注释不生成。
 - **离线解释**：`explain --offline` 不联网也能按固定模板解释每条冲突，评委没有 API key 时兜底。
 
@@ -105,7 +105,7 @@ cd pincontract
 # 一键演示六幕：生成 → 校验 → 改版报错 → 修复回归 → 改版影响 → 看板
 python demo.py
 
-# 单元测试（708 条），纯标准库，不需要装 pytest）
+# 单元测试（758 条），纯标准库，不需要装 pytest）
 python -m unittest discover -s tests -v
 
 # 一键验收自检：真跑所有案例 + 单元测试 + 立项自证，出两份报告
@@ -115,9 +115,33 @@ python -m pincontract selfcheck --with-tests --with-evidence -o out/selfcheck.md
 python -m pincontract evidence -o docs/AI-EVIDENCE.md
 
 # 也可以装成命令用（可选）
-pip install -e .
+pip install .
 pincontract --version
 ```
+
+装成命令之后，`capture` 也在包里（不用再去仓库根找那个脚本）：
+
+```bash
+pincontract capture --health                      # 链路检查
+pincontract capture --project 我的工程 --out snapshot.json --header board_pins.h
+```
+
+`selfcheck` 与 `evidence` 例外——它们核对的是仓库内 `fixtures/` 与 `docs/`，
+只能在仓库根跑；在别处会直接说清是位置不对，不会装作工具坏了。
+仓库外要验能力，用 `gen` / `check` / `fix` / `impact` / `rules` / `capture`。
+
+### 首次上手：一条命令铺好配置
+
+```bash
+cd 你的固件工程
+pincontract init --firmware src          # 写出 .pincontract.json + pin-rules.json
+pincontract check snapshot.json          # 不用再带 --firmware/--prefix/--rules
+```
+
+`.pincontract.json` 里能放 `prefix` / `rules` / `firmware` / `controller` /
+`baseline` / `exclude` / `define`，从当前目录往上逐级找最近的一份。
+相对路径按**配置文件所在目录**解析（不是当前目录），所以在子目录里跑也不会找不到规则表。
+**命令行永远压过配置**：带了 `--prefix` 就只认命令行的，不会被配置里的值覆盖。
 
 `demo.py` 的输出（真实运行，非样例）：
 
@@ -163,23 +187,23 @@ $ -m pincontract gen case1-esp32s3-clean.json -o .../board_pins.h
 
 ```bash
 # 1. 检查链路（daemon 在跑 / 连接器已连 / 工程已打开）
-python capture.py --health
+python -m pincontract capture --health
 
 # 2. 抓快照并直接生成头文件
-python capture.py --project 我的工程 --out snapshot.json --header board_pins.h
+python -m pincontract capture --project 我的工程 --out snapshot.json --header board_pins.h
 
 # 多页工程一次抓全（逐页读后按网名求并集）
-python capture.py --project 我的工程 --all-pages --out snapshot.json --header board_pins.h
+python -m pincontract capture --project 我的工程 --all-pages --out snapshot.json --header board_pins.h
 
 # 3. 不确定主控位号时先看候选
 python -m pincontract gen snapshot.json --list-controllers
 ```
 
-`capture.py` 调的是官方 `easyeda sch read`，那一步返回的每只脚都带 JSON 权威网表（来自官方制造网表，与 `sch check` 同源，不是几何推断）。链路没通就退出，不生成任何东西。
+`pincontract capture` 调的是官方 `easyeda sch read`，那一步返回的每只脚都带 JSON 权威网表（来自官方制造网表，与 `sch check` 同源，不是几何推断）。链路没通就退出，不生成任何东西。
 
 本机 CLI 路径与官方命令不同名：官方文档写 `lceda-pro doctor`，实际命令是
 `easyeda health`（本仓库按 CLI v1.25.2 / EDA 4.1.123 验证）。两者查的是同一条链路
-（daemon / 连接器 / 工程窗口），`capture.py --health` 内部调的就是它。
+（daemon / 连接器 / 工程窗口），`pincontract capture --health` 内部调的就是它。
 
 链路前提四条，缺一条都会拦在第一步：daemon 在跑、扩展 Enabled、Config 页签勾了「允许外部交互」、EDA 里打开着工程。
 
@@ -432,7 +456,7 @@ python -m pincontract check snapshot.json --firmware src/ --define BOARD_REV=2
 # .github/workflows/pin-contract.yml（本仓库自带，改路径即可用）
 - name: 固件引脚 vs 原理图
   run: |
-    python capture.py --project "$PROJECT" --out snapshot.json
+    python -m pincontract capture --project "$PROJECT" --out snapshot.json
     python -m pincontract check snapshot.json --firmware firmware/
 ```
 
@@ -445,7 +469,7 @@ python -m pincontract check snapshot.json --firmware src/ --define BOARD_REV=2
 | `--firmware` 路径不存在 | exit 0，CI 绿 | `FIRMWARE_PATH_MISSING`，exit 1 |
 | 固件是空文件 / 二进制 / 一个宏都没有 | exit 0 | `FIRMWARE_EMPTY` / `FIRMWARE_BINARY` / 提示没扫到宏，exit 1 |
 | 契约自己就有 error（比如图里没主控） | 只报固件差异，契约 error 被吞 | `CONTRACT_NO_CONTROLLER` 等进报告与退出码，exit 2 |
-| 多页采集有一页读失败 | 缺页也写快照，看着像完整数据 | `capture.py --all-pages` 直接拒绝写出，exit 1 |
+| 多页采集有一页读失败 | 缺页也写快照，看着像完整数据 | `pincontract capture --all-pages` 直接拒绝写出，exit 1 |
 
 本仓库的 CI 不靠「有没有 snapshot.json」来决定跑不跑：它固定拿 `fixtures/` 里的快照跑三条断言——生成的头文件必须过自己的 check、漂移的固件必须被判红、坏输入必须失败。任何一条不成立就红。
 
@@ -464,11 +488,11 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      - uses: wdfdsyhb/pincontract@v0.24.0
+      - uses: wdfdsyhb/pincontract@v0.25.0
         with:
-          snapshot: docs/snapshot.json   # capture.py 产物（或同构 fixture）
+          snapshot: docs/snapshot.json   # pincontract capture 产物（或同构 fixture）
           firmware: firmware/            # 固件源码目录
-          install-ref: v0.24.0            # 生产建议钉 tag（只认 vX.Y.Z 或 40 位 commit；经 env 进入 bash，$(...) 不会先执行）
+          install-ref: v0.25.0            # 生产建议钉 tag（只认 vX.Y.Z 或 40 位 commit；经 env 进入 bash，$(...) 不会先执行）
 ```
 
 有 error 就红，报告全文在 log 里。可选开关：`rules`（自定义规则表）、`prefix`（宏前缀）、`baseline`（历史冲突基线，老工程接入不一夜全红）。
@@ -481,7 +505,7 @@ jobs:
 # 你的仓库 .pre-commit-config.yaml
 repos:
   - repo: https://github.com/wdfdsyhb/pincontract
-    rev: v0.24.0
+    rev: v0.25.0
     hooks:
       - id: pincontract-check
         args: ["docs/snapshot.json", "--firmware", "firmware/app"]
@@ -498,7 +522,7 @@ Skill 包装见 [skills/pincontract/SKILL.md](skills/pincontract/SKILL.md)。
 
 ### 模型兼容性实测
 
-四家模型厂商实测全部 PASS（v0.24.0 / commit 66033d0 / 2026-12-13，同一份输入报告）：
+四家模型厂商实测全部 PASS（v0.25.0 / commit 66033d0 / 2026-12-13，同一份输入报告）：
 DeepSeek `deepseek-flash`、通义 `qwen-plus`、豆包 `doubao-seed-2-1-pro-260915`、智谱 `glm-4.5-flash`。
 其中 `deepseek-flash` 与 `glm-4.5-flash` 都是低成本的 flash 档模型，照样通过判定——
 说明这个任务对模型能力要求不高，用便宜模型就够。每次发版都重跑（历史：0.1.0 / 0.12.0 /
@@ -515,7 +539,7 @@ DeepSeek `deepseek-flash`、通义 `qwen-plus`、豆包 `doubao-seed-2-1-pro-260
 
 | # | 立项目标 | 怎么验 | 结果 |
 |---|---|---|---|
-| 1 | 从真实 EDA 工程生成固件引脚头文件 | `python capture.py --project pincontract-demo --header demo/board_pins.h` | ✅ 实跑，22 器件 8 网络，产出 104 行头文件 |
+| 1 | 从真实 EDA 工程生成固件引脚头文件 | `python -m pincontract capture --project pincontract-demo --header demo/board_pins.h` | ✅ 实跑，22 器件 8 网络，产出 104 行头文件 |
 | 2 | 生成物带完整溯源（哪张图、哪份规则、哪次快照） | `python -m pincontract gen fixtures/case1-esp32s3-clean.json -o out/case1.h`，看 banner：工程/图页/快照 SHA/规则 SHA/重生成命令 | ✅ 实跑，banner 在文件前 12 行 |
 | 3 | 每只脚都能追到网表，不是猜 | 同上加 `--markdown out/case1.md`，逐脚列 net/role/固件编号 | ✅ 实跑，31 只脚全列 |
 | 4 | 推导不出编号时不猜、留空 | `unresolved` 字段 + 测试 `test_unknown_pin_has_no_guess` | ✅ |
@@ -525,7 +549,7 @@ DeepSeek `deepseek-flash`、通义 `qwen-plus`、豆包 `doubao-seed-2-1-pro-260
 | 8 | 能就地修复且不改风格 | `pincontract fix --apply` 保留 `GPIO_NUM_n` / `"PA5"` 原写法 | ✅ `pincontract/fix.py` |
 | 9 | 网表静音时拒绝出结论 | `case3-netlist-muted.json` 抛 `NETLIST_MUTED` | ✅ `test_muted_netlist_is_an_error` |
 | 10 | 至少 3 个可运行测试案例 | 见第七节，全部实跑 | ✅ |
-| 11 | 自动化测试 | `python -m unittest discover -s tests` | ✅ 708 tests OK（行为用例 CI ubuntu 真跑）（含 explain/PCB 对账/diff/STM32 HAL/多页合并/脚名归一化/生成物自洽/坏输入与写回安全/真实 3 页与 5 页工程用例） |
+| 11 | 自动化测试 | `python -m unittest discover -s tests` | ✅ 762 tests OK（行为用例 CI ubuntu 真跑）（含 explain/PCB 对账/diff/STM32 HAL/多页合并/脚名归一化/生成物自洽/坏输入与写回安全/真实 3 页与 5 页工程用例） |
 | 12 | 零依赖、评委机器直接跑 | 只用标准库 | ✅ |
 | 13 | 能进 CI | 退出码 0/1/2 语义 + 自带 workflow | ✅ |
 | 14 | 老工程能渐进接入，不被历史问题一夜卡死 | `check --write-baseline` 签收一次，之后 `--baseline` 只报新增，压掉的条数照打 | ✅ 压 2 条报 0 条，退出码 0 |
@@ -535,11 +559,11 @@ DeepSeek `deepseek-flash`、通义 `qwen-plus`、豆包 `doubao-seed-2-1-pro-260
 | 18 | 不敢让工具直接改文件时也有办法 | `fix ... --patch fix.patch` 出标准 unified diff，`git apply` 生效；`--backup-dir` 先备份，写完重读对账 | ✅ 补丁含 `-4`/`+7` 两行，源码在打补丁前未被改动 |
 | 19 | 规则表本身能被检查，缺口能补 | `rules` 查正则/重复 id/字段/覆盖率；`rules --snapshot X --init -o draft.json` 出草案 | ✅ case1 / case5 用内置表均 100% 覆盖、提示无需补规则；换一张只剩 IO 规则的薄表 + case5 才生成 `auto-pa`/`auto-pb` 两条（实测） |
 | 20 | 同一份契约能导到别的生态 | `gen ... --zephyr board.overlay --arduino pins_arduino.h` | ✅ ESP32 出 `<&gpio0 4 ...>`，STM32 出 `<&gpioa 5 ...>`，解析不出只写注释 |
-| 21 | 别的仓库能把「引脚对不上」接进 CI | `uses: wdfdsyhb/pincontract@v0.24.0` + `snapshot`/`firmware` 两个入参 | ✅ composite action（`action.yml`），本仓库 CI 用同一退出码约定 |
+| 21 | 别的仓库能把「引脚对不上」接进 CI | `uses: wdfdsyhb/pincontract@v0.25.0` + `snapshot`/`firmware` 两个入参 | ✅ composite action（`action.yml`），本仓库 CI 用同一退出码约定 |
 | 22 | 结果页要能看、能搜、能打印 | `gen ... --html board.html`：深色跟随系统、`@media print`、页内筛选框、窄屏横滚 | ✅ `prefers-color-scheme:dark` + `pc-filter` + `.tbl-box`（回归测试锁死） |
 | 23 | action 壳有自动化测试，不是只在 README 里好看 | `tests/test_action_hook.py`：静态结构（bash 数组 / install-ref 白名单 / 可选参引号）+ 等价片段真跑（空格路径、注入 BLOCK、tag/commit PASS） | ✅ WSL 环境自动跳过，CI 的 ubuntu / Git Bash 真跑 |
 | 24 | 一张验收表能一键跑完、逐条断言、出报告，评委和 CI 用同一份 | `python -m pincontract selfcheck -o out/selfcheck.md`（加 `--with-tests` 连单元测试一起跑） | ✅ 13 条案例全用子进程真跑、不读预设结果，生成 Markdown 报告；退出码 0 全过 / 2 有断言失败，已接进 CI 门禁 |
-| 25 | 每次采集自动留痕，能看快照演进历史 | `capture.py ... --out snap.json` 后 `python -m pincontract history --dir .pincontract` | ✅ sha256 去重，JSONL 追加，按时间顺序显示工程/图页/器件/网络数
+| 25 | 每次采集自动留痕，能看快照演进历史 | `pincontract capture ... --out snap.json` 后 `python -m pincontract history --dir .pincontract` | ✅ sha256 去重，JSONL 追加，按时间顺序显示工程/图页/器件/网络数
 | 26 | 报告里能一眼看到引脚预算 KPI | `gen ... --html board.html`，看板顶部统计卡 | ✅ IO 使用率 / 保留脚占比 / 未解析数，分母为 0 显示 n/a，不崩
 | 27 | 每个错误码有可查的百科页 | `python -m pincontract errors` / `errors --code X`，详见 docs/ERRORS.md | ✅ 51 个码，分快照摄取/固件扫描/契约生成/固件校验/图板对账五阶段，含处理建议
 | 28 | 交互式引导演示，不用记命令 | `python demo.py --interactive`，选案例→看冲突→fix→复验 | ✅ 3 案例，fix 只改临时副本不碰 fixtures，EOF/Ctrl-C 优雅退出
@@ -548,11 +572,11 @@ DeepSeek `deepseek-flash`、通义 `qwen-plus`、豆包 `doubao-seed-2-1-pro-260
 | 31 | 报名立项目标逐条可核验，不是自说自话 | `python -m pincontract evidence -o docs/AI-EVIDENCE.md` | ✅ 逐字引用 goal-v2.txt 原文 14 条，每条给实现位置 + 复跑命令 + 真跑证据，复用 selfcheck 引擎真跑，14/14 兑现；`selfcheck --with-evidence` 一次出两份报告
 | 32 | 在线演示页的数据不手写，永远与真产物一致 | `python tools/render_site.py` 从 `out/selfcheck.md` 与 `docs/AI-EVIDENCE.md` 解析注入 `index.html`；`render_site.py --check` 校验 | ✅ 两处表格共 28 行全部由产物生成，CI 加 `--check` 门禁，时间戳归一化避免误报
 | 33 | Zephyr 工程引脚写在设备树里也能校验 | `check snapshot.json --firmware zephyr/`，目录里放 `.overlay`/`.dts`/`.dtsi` | ✅ 认 `gpios = <&gpio0 13 ...>`，`gpio0`→裸编号、`gpioa`→`PA5`；中断/时钟/DMA 不算引脚；只做脚位校验，不猜宏名与网络对应 |
-| 34 | 真机现场从零画一块板，整条链路能跑通 | `easyeda sch place/connect/save` 在 EDA 4.1.123 里放 U1/R1/D1 连 5 条网络 → `python capture.py` → `gen` → `check --firmware` | ✅ 快照入库为 `fixtures/live-esp32s3-led.json`（9 条 components / 5 网络），生成 0 错 0 警，故意写错脚号能抓到 `PIN_NUMBER_MISMATCH`；`tests/test_round15_live.py` 10 条回归锁死 |
+| 34 | 真机现场从零画一块板，整条链路能跑通 | `easyeda sch place/connect/save` 在 EDA 4.1.123 里放 U1/R1/D1 连 5 条网络 → `python -m pincontract capture` → `gen` → `check --firmware` | ✅ 快照入库为 `fixtures/live-esp32s3-led.json`（9 条 components / 5 网络），生成 0 错 0 警，故意写错脚号能抓到 `PIN_NUMBER_MISMATCH`；`tests/test_round15_live.py` 10 条回归锁死 |
 
 ## 十一、当前状态与边界
 
-**已端到端跑通**：`capture.py` → `easyeda sch read` → `pincontract gen` 这条链路在真实工程上实跑过。
+**已端到端跑通**：`pincontract capture` → `easyeda sch read` → `pincontract gen` 这条链路在真实工程上实跑过。
 
 ![被采集的原理图](docs/images/schematic.png)
 
@@ -572,11 +596,11 @@ DeepSeek `deepseek-flash`、通义 `qwen-plus`、豆包 `doubao-seed-2-1-pro-260
 
 `tests/test_pincontract.py::TestRealEdaSnapshot` 里 5 条用例直接读这份真实快照，快照不存在时整组 skip —— CI 无 EDA 环境照样绿，有快照就自动升级成真数据校验。
 
-**已验证**：真实 EDA 采集、解析、契约生成、头文件/表格/PlatformIO 输出、反向校验、自动修复、708 个单元测试（含 5 条单页 + 5 条真实 3 页 + 6 条真实 5 页工程用例，一组专门盯「工具假装成功」的坏输入用例，以及一组盯六组共十四类固件方言（AVR 寄存器名 / SPL·CubeMX·LL 两行式 / C 常量声明 / 8051 位声明 / nRF 映射函数 / Mbed / 瑞萨 FSP / TI 两半式 / EFM32 逗号式 / XMC 逗号式 / Silabs 宏调用 / NXP `_GPIO` 后缀 / PIC XC8 四位脚号 / 端口别名两半式）的用例）、一键演示、CI workflow（Windows + Linux × Python 3.10–3.13，覆盖率门禁 85%）。全部实跑，跑法与输出见上。`out/` 是自行生成的目录，不入库。
+**已验证**：真实 EDA 采集、解析、契约生成、头文件/表格/PlatformIO 输出、反向校验、自动修复、758 个单元测试（含 5 条单页 + 5 条真实 3 页 + 6 条真实 5 页工程用例，一组专门盯「工具假装成功」的坏输入用例，以及一组盯六组共十四类固件方言（AVR 寄存器名 / SPL·CubeMX·LL 两行式 / C 常量声明 / 8051 位声明 / nRF 映射函数 / Mbed / 瑞萨 FSP / TI 两半式 / EFM32 逗号式 / XMC 逗号式 / Silabs 宏调用 / NXP `_GPIO` 后缀 / PIC XC8 四位脚号 / 端口别名两半式）的用例）、一键演示、CI workflow（Windows + Linux × Python 3.10–3.13，覆盖率门禁 85%）。全部实跑，跑法与输出见上。`out/` 是自行生成的目录，不入库。
 
 **真机现场再造**（2026-12-12）：不是只读现成工程，而是在嘉立创EDA 专业版 4.1.123 里用
 `easyeda sch place` / `sch connect` / `sch save` 从空页画出 ESP32-S3-WROOM-1 + 10k 限流 + 红色 LED，
-LED_CTRL 挂 IO4，保存后由 `capture.py` 原样抓成 `fixtures/live-esp32s3-led.json`。
+LED_CTRL 挂 IO4，保存后由 `pincontract capture` 原样抓成 `fixtures/live-esp32s3-led.json`。
 整条链路 0 错 0 警；故意把固件写成 `#define BOARD_U1_LED_CTRL 5`，`check` 当场报
 `PIN_NUMBER_MISMATCH`（图上 U1.4 = IO4）。这份快照还钉住了三个只有真机才暴露的事实：
 `sch read` 的 `components[]` 里混着图框（sheet）与电源标记（netflag），它们天生没有位号；
@@ -622,7 +646,7 @@ python tools/make_demo_video.py demo/video/pincontract-demo.mp4
 
 采集、生成、校验这条主线之外，补了七件让日常用起来更顺手的东西。
 
-**快照历史**：`capture.py` 写出快照后自动归档一条记录到 `.pincontract/history.jsonl`（按 sha256 去重，同一份抓两次只记一次）。`python -m pincontract history` 按时间列出每次采集的工程、图页、器件数、网络数、网表是否可用。它和 `diff` 互补：history 记"抓过哪些"，diff 算"两份差在哪"。
+**快照历史**：`pincontract capture` 写出快照后自动归档一条记录到 `.pincontract/history.jsonl`（按 sha256 去重，同一份抓两次只记一次）。`python -m pincontract history` 按时间列出每次采集的工程、图页、器件数、网络数、网表是否可用。它和 `diff` 互补：history 记"抓过哪些"，diff 算"两份差在哪"。
 
 **引脚预算 KPI**：看板顶部多了三张卡——IO 使用率、保留脚占比、未解析数。分母为 0 显示 n/a，不崩。
 

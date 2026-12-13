@@ -6,11 +6,11 @@
 
 ## 能力总览
 
-十三个子命令加若干开关 = 多项可独立复用的能力，全部只依赖 Python 标准库：
+十四个子命令加若干开关 = 多项可独立复用的能力，全部只依赖 Python 标准库：
 
 | 能力 | 子命令 | 输入 | EDA 操作 | 输出 |
 |------|--------|------|---------|------|
-| 快照采集 | capture.py（辅助脚本） | 打开中的嘉立创EDA工程 | easyeda CLI `sch read` 读制造网表（与 sch check 同源，非几何猜） | 快照 JSON（器件/引脚/权威 net） |
+| 快照采集 | `capture` | 打开中的嘉立创EDA工程 | easyeda CLI `sch read` 读制造网表（与 sch check 同源，非几何猜） | 快照 JSON（器件/引脚/权威 net） |
 | 契约生成 | `gen` | 快照 JSON + 引脚规则表 | 只读快照，不再触 EDA | C 头文件 / PlatformIO 片段 / STM32 HAL 宏 / Markdown 引脚表，全部带溯源 banner |
 | 漂移检测 | `check` | 快照 JSON + 固件源码 | 同上 | 差异报告（JSON/Markdown/终端表），退出码 0/1/2 |
 | 就地修复 | `fix` | 快照 JSON + 固件源码 | 同上 | 默认打印 diff（退出码 3 = 有待改）；`--apply` 才写回，按行改、保编码、保换行、保原宏写法 |
@@ -25,13 +25,19 @@
 | 补丁包 | `fix --patch FILE` / `--backup-dir DIR` | 同 `fix` | 不触 EDA | 标准 unified diff（行尾 \r 原样保留，CRLF 工程能直接 `git apply`）；`--backup-dir` 先备份再写，写完重读逐行对账 |
 | 规则体检与草案 | `rules` / `rules --snapshot X --init -o draft.json` | 规则表 + 可选快照 | 不触 EDA | 正则能否编译、id 是否重复、必填字段、按需编号脚的覆盖率；草案按脚名前缀聚类生成，写新文件不动原表 |
 | 生态导出 | `gen --zephyr FILE` / `gen --arduino FILE`（或 `render --format zephyr/arduino`） | 契约 JSON | 不触 EDA | Zephyr devicetree overlay（节点 + 别名）、Arduino `pins_arduino.h` 常量；解析不出脚名只写注释并说明，不猜 |
-| Agent 接入 | `mcp`（stdio MCP server） | 快照 + 固件（+ 基线） | 不触 EDA | 五个工具：`pincontract_gen` / `check` / `contract` / `diff` / `errors`。check 支持 `defines`（等价 CLI 的 `--define`，用来指定板卡版本分支）与 `baseline`；gen 指定 `out` 时成功响应同时回 `summary` / `unresolved` / `issues`，Agent 不必再自己解析头文件；不给 `out` 时直接返回头文件文本 |
-| 一行 CI 门禁 | GitHub composite action `action.yml` | 任意仓库的快照 + 固件目录 | 不触 EDA | `uses: wdfdsyhb/pincontract@v0.24.0` 两行接入；有 error 即红；`rules`/`prefix`/`baseline`/`install-ref` 可选 |
+| Agent 接入 | `mcp`（stdio MCP server） | 快照 + 固件（+ 基线） | 不触 EDA | 七个工具：`pincontract_gen` / `check` / `contract` / `diff` / `impact` / `fix` / `errors`，全部带 `outputSchema` 与 `structuredContent`，客户端不用解析文本。`impact` 把改版影响搬进 Agent（不再 shell 出去），`fix` 默认 dry-run 只回补丁与剩余错误数。check 支持 `defines`（等价 CLI 的 `--define`，用来指定板卡版本分支）与 `baseline`；gen 指定 `out` 时成功响应同时回 `summary` / `unresolved` / `issues`，Agent 不必再自己解析头文件；不给 `out` 时直接返回头文件文本 |
+| 一行 CI 门禁 | GitHub composite action `action.yml` | 任意仓库的快照 + 固件目录 | 不触 EDA | `uses: wdfdsyhb/pincontract@v0.25.0` 两行接入；有 error 即红；`rules`/`prefix`/`baseline`/`install-ref` 可选 |
 | 提交钩子 | `.pre-commit-hooks.yaml`（`pincontract-check`） | 同 `check` | 不触 EDA | pre-commit `repo: https://github.com/wdfdsyhb/pincontract` 一段接入；提交前当场对账 |
 | 看板 v2 | `--html`（增强） | 同看板 | 不触 EDA | 深色跟随系统（`prefers-color-scheme`）、打印样式、页内筛选框（脚名/网络/宏）、窄屏横滚桌面表头吸顶 |
 
-装成命令用：`pip install -e .` 之后直接 `pincontract gen snapshot.json`，规则表随包安装，
-在仓库外任何目录都能跑（不再依赖当前工作目录）。
+装成命令用：`pip install .` 之后直接 `pincontract gen snapshot.json`，规则表随包安装，
+`capture` 也在包里，在仓库外任何目录都能跑（不再依赖当前工作目录）。
+`selfcheck` / `evidence` 是例外——它们核对仓库内 `fixtures/` 与 `docs/`，只能在仓库根运行，
+在别处会明说"位置不对"并列出仓库外该用的命令。
+
+首次上手：`pincontract init --firmware src` 在当前目录写出 `.pincontract.json` 与
+`pin-rules.json` 副本，之后 `check snapshot.json` 不用再带 `--firmware/--prefix/--rules`。
+配置从当前目录往上逐级找，相对路径按配置文件所在目录解析，**命令行永远压过配置**。
 
 ## 验收方法（每个能力一条复现命令 + 预期结果）
 

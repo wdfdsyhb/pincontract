@@ -83,7 +83,7 @@
   <section>
     <h2>一键验收 <span class="badge ok" id="sc-badge">14 / 14 通过</span></h2>
     <!-- SELFCHECK:START 由 tools/render_site.py 从 out/selfcheck.md 生成，勿手改 -->
-    <p class="src">数据来自 <code>out/selfcheck.md</code> 真实产物：命令 <code>python -m pincontract selfcheck --with-tests -o out/selfcheck.md</code>，2026-12-12T15:28:18Z 跑出，总计 14 项。每条都用子进程真跑，不读预设结果。</p>
+    <p class="src">数据来自 <code>out/selfcheck.md</code> 真实产物：命令 <code>python -m pincontract selfcheck --with-tests -o out/selfcheck.md</code>，2026-12-13T08:12:25Z 跑出，总计 14 项。每条都用子进程真跑，不读预设结果。</p>
     <div class="tbl-box">
       <table>
         <thead><tr><th>#</th><th>验收项</th><th>对应</th><th>期望</th><th>实测</th><th>结果</th></tr></thead>
@@ -112,14 +112,14 @@
     <h2>立项自证 <span class="badge ok" id="ev-badge">14 / 14 兑现</span></h2>
     <p class="scroll-hint" id="ev-scroll-hint" hidden>← 表格有 7 列，左右滑动看完整内容 →</p>
     <!-- EVIDENCE:START 由 tools/render_site.py 从 docs/AI-EVIDENCE.md 生成，勿手改 -->
-    <p class="src">逐条对照报名时提交的项目目标 <code>docs/goal-v2.txt</code>，逐字引用原文。复现：<code>python -m pincontract evidence -o docs/AI-EVIDENCE.md</code>，2026-12-12T15:27:58Z 跑出，判定 14/14 条兑现。</p>
+    <p class="src">逐条对照报名时提交的项目目标 <code>docs/goal-v2.txt</code>，逐字引用原文。复现：<code>python -m pincontract evidence -o docs/AI-EVIDENCE.md</code>，2026-12-13T11:30:53Z 跑出，判定 14/14 条兑现。</p>
     <div class="tbl-box">
       <table class="fixed">
         <colgroup><col style="width:5%"><col style="width:8%"><col style="width:31%">
     <col style="width:17%"><col style="width:19%"><col style="width:15%"><col style="width:5%"></colgroup>
         <thead><tr><th>#</th><th>章节</th><th>立项目标（逐字引用）</th><th>实现位置</th><th>复跑命令</th><th>真跑证据</th><th>判定</th></tr></thead>
         <tbody>
-          <tr><td class="id">E01</td><td class="sec">输入与接入</td><td class="quote">工具通过官方 easyeda CLI 的 sch read 命令读取当前打开的工程页，取得每个器件、每个引脚及其所属网络的 JSON 快照。</td><td class="impl">capture.py 调 easyeda sch read；不碰 GUI</td><td class="cmd">grep -n 'sch read' capture.py</td><td class="ev">含 sch read</td><td class="res">✅</td></tr>
+          <tr><td class="id">E01</td><td class="sec">输入与接入</td><td class="quote">工具通过官方 easyeda CLI 的 sch read 命令读取当前打开的工程页，取得每个器件、每个引脚及其所属网络的 JSON 快照。</td><td class="impl">pincontract/capture.py 调 easyeda sch read；不碰 GUI</td><td class="cmd">grep -n 'sch read' pincontract/capture.py</td><td class="ev">含 sch read</td><td class="res">✅</td></tr>
           <tr><td class="id">E02</td><td class="sec">输入与接入</td><td class="quote">引脚到网络的映射来自官方制造网表，与原理图设计检查同源。</td><td class="impl">fixtures 每脚带权威 net；NETLIST_MUTED 拒绝出结论</td><td class="cmd">python -m pincontract selfcheck  # V07</td><td class="ev">netlistAvailable=True；43/43 脚带权威 net 字段（26 脚接网）</td><td class="res">✅</td></tr>
           <tr><td class="id">E03</td><td class="sec">输入与接入</td><td class="quote">不解析截图，不做几何猜测，不绕过图形界面。</td><td class="impl">只读网表；V04 旧图配新固件不误报</td><td class="cmd">python -m pincontract selfcheck  # V04</td><td class="ev">rc=0</td><td class="res">✅</td></tr>
           <tr><td class="id">E04</td><td class="sec">引脚契约输出</td><td class="quote">gen 子命令把快照推导成固件侧契约，产出三类文件：board_pins.h 头文件（每个已连接网络一条宏，注释带工程名、图页、快照指纹和重生成命令）、PlatformIO 环境片段、逐脚中文表格。</td><td class="impl">pincontract/contract.py + emit/c_header.py + cli gen</td><td class="cmd">python -m pincontract selfcheck  # V01,V13</td><td class="ev">rc=0</td><td class="res">✅</td></tr>

@@ -5,8 +5,8 @@ description: 固件-硬件引脚契约工具。从嘉立创EDA专业版原理图
 
 # pincontract：引脚契约工作流
 
-给 agent 的操作指南。工具本体是零依赖 Python CLI，仓库根目录运行。
-**优先走 MCP**：`pincontract mcp` 起 stdio server，Agent 直接调五个工具，
+给 agent 的操作指南。工具本体是零依赖 Python CLI（`pip install .` 后任何目录都能跑）。
+**优先走 MCP**：`pincontract mcp` 起 stdio server，Agent 直接调七个工具，
 不用自己拼命令行、不用解析终端表格（见下面「Agent 优先用 MCP」）。
 
 ## 什么时候用
@@ -21,7 +21,7 @@ description: 固件-硬件引脚契约工具。从嘉立创EDA专业版原理图
 ### 1. 采集快照（需要打开中的嘉立创EDA专业版 + easyeda CLI daemon）
 
 ```bash
-python capture.py --project <工程名> --rules fixtures/pin-rules.json --header out/board_pins.h
+python -m pincontract capture --project <工程名> --rules fixtures/pin-rules.json --header out/board_pins.h
 ```
 
 内部走 `easyeda sch read` 读制造网表（与官方 sch check 同源，非几何猜测）。
@@ -74,11 +74,26 @@ python -m pincontract mcp      # stdio，配到 DSH / Claude Code / Codex 的 MC
 | `pincontract_check` | 反查漂移 | `snapshot` `firmware` `prefix` `rules` `defines` `baseline` `strict` |
 | `pincontract_contract` | 读契约结构化数据 | `snapshot` `rules` |
 | `pincontract_diff` | 两份快照的改版清单 | `old` `new`；summary 含 `compReplaced` |
+| `pincontract_impact` | 改版影响：这次改版要改几行 | `old` `new` + 可选 `firmware` `strict` `defines` |
+| `pincontract_fix` | 安全修复 | `snapshot` `firmware` `apply` `backupDir`；默认 dry-run 只回补丁 |
 | `pincontract_errors` | 诊断码百科 | 无 |
 
 `defines` 收对象 `{"BOARD_REV": "2"}` 或数组 `["BOARD_REV=2"]`，与 CLI 的 `--define` 等价。
+`pincontract_fix` 不带 `apply` 时只回 `patches` / `diff` / `remaining`，看完再带 `apply: true` 写回；
+写回后响应里的 `summary.remainingErrorsAfter` 是当场复验的结果，别自己再猜。
+七个工具都带 `outputSchema` 与 `structuredContent`，客户端直接读字段，不用解析文本。
 契约有 error 时 `gen` 直接返回 `isError`，不写半成品文件；有 warn 或 unresolved 时照常
 返回，但会把这些列在响应里——**别只看 `written` 就当全绿**。
+
+## 配置与首次上手
+
+```bash
+pincontract init --firmware src     # 写出 .pincontract.json + pin-rules.json 副本
+pincontract check snapshot.json     # 不用再带 --firmware/--prefix/--rules
+```
+
+配置从当前目录往上逐级找，相对路径按配置文件所在目录解析，**命令行永远压过配置**。
+`selfcheck` / `evidence` 只能在仓库根跑（核对仓库内 fixtures 与 docs），在别处会明说位置不对。
 
 ## 硬边界
 

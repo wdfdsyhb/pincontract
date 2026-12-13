@@ -44,7 +44,7 @@ pincontract —— 固件-硬件引脚契约生成器
 AI 生成引脚定义这件事本身不可靠——模型不知道你的板子怎么接的。可靠的做法是先有一份从工程数据导出的契约，让 AI 和人都对着契约写代码，写错了立刻被 check 拦住。这是 AI 辅助硬件开发里最底层的一块基础设施。
 
 五、交付物
-GitHub 公开仓库 https://github.com/wdfdsyhb/pincontract（中文 README + 34 条目标验收表 + 3 个可运行测试案例 + 708 个单元测试 + 17 幕演示视频 + 离线六幕 demo.py + selfcheck 一键验收自检 + CI 配置）。
+GitHub 公开仓库 https://github.com/wdfdsyhb/pincontract（中文 README + 34 条目标验收表 + 3 个可运行测试案例 + 758 个单元测试 + 17 幕演示视频 + 离线六幕 demo.py + selfcheck 一键验收自检 + CI 配置）。
 ```
 
 ## 二、演示视频（已生成）
@@ -68,8 +68,8 @@ python tools/make_demo_video.py demo/video/pincontract-demo.mp4
 | 1 | title | 一句话立题 | 同一只脚有三份定义 |
 | 2 | problem | 三行对照：原理图 / 选型表 / 固件 | 三处靠人同步 |
 | 3 | accident | 改版把 LED 从 IO4 挪到 IO7，固件那个 4 没人改 | 编译能过，只是不对 |
-| 4 | link | `capture.py --health` 亮链路 | 网表来自官方接口，不是几何猜 |
-| 5 | capture | `capture.py --project pincontract-demo --header board_pins.h` | 22 器件 8 网络一条命令 |
+| 4 | link | `pincontract capture --health` 亮链路 | 网表来自官方接口，不是几何猜 |
+| 5 | capture | `pincontract capture --project pincontract-demo --header board_pins.h` | 22 器件 8 网络一条命令 |
 | 6 | header | 打开 `demo/board_pins.h` banner 与三段分段 | 产物自带溯源，按角色分段 |
 | 7 | real | 五页原理图 + 已布线板，36 器件 36 网络 | 换一份真机导出的工程照样跑 |
 | 8 | live | 今天从空页全 CLI 画的 ESP32-S3 板：`gen` 零警告，`check` 报 5 应为 4，退出码 2 | 不是仿真数据，现场可复现 |
@@ -81,13 +81,13 @@ python tools/make_demo_video.py demo/video/pincontract-demo.mp4
 | 14 | muted | 网表静音 → 报错退出，不出假报告 | 拿不到数据不等于没连接 |
 | 15 | shared | 两主控抢同一根线 → 先报短接 | 严重度排序 |
 | 16 | noscan | 空宏目录跑 case4：固件侧没核对就写明，图板对账照查，退出码 1 | 没比对过就不说「干净」 |
-| 17 | end | 708 个测试、零依赖、七份构造快照 + 三份真机快照 | 评委机器能验完整链路 |
+| 17 | end | 758 个测试、零依赖、七份构造快照 + 三份真机快照 | 评委机器能验完整链路 |
 
 ## 三、发布前检查表
 
 - [ ] 成片 `demo/video/pincontract-demo.mp4` 已随仓库提交（7.2 MB，GitHub 直接放得下）
 - [ ] 字幕/旁白里提到的器件数与网络数与 `demo/snapshot.json` 一致（22 / 8）
-- [ ] README 第十节的验收表编号与成片一致（708 个测试）
+- [ ] README 第十节的验收表编号与成片一致（758 个测试）
 - [ ] 视频简介里带 `#嘉立创EDA AI生态热身赛`
 - [ ] 视频简介里写清楚复现命令，方便评审自己跑
 
@@ -103,10 +103,10 @@ pincontract —— 从嘉立创EDA原理图反向生成固件引脚契约。
 复现（不需要 EDA 环境，仓库内自带三份演示快照 + 七份构造用例 + 一份真机现场快照）：
   git clone https://github.com/wdfdsyhb/pincontract && cd pincontract
   python demo.py                      # 六幕演示
-  python -m unittest discover -s tests  # 708 个单元测试
+  python -m unittest discover -s tests  # 758 个单元测试
    python -m pincontract selfcheck -o out/selfcheck.md  # 一键验收自检（13 条真跑断言）
 
 接真实 EDA 工程：
-  python capture.py --health
-  python capture.py --project <工程名> --header board_pins.h
+  python -m pincontract capture --health
+  python -m pincontract capture --project <工程名> --header board_pins.h
 ```

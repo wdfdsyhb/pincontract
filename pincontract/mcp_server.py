@@ -62,6 +62,19 @@ def _err(message: str) -> dict[str, Any]:
     return {"content": [{"type": "text", "text": message}], "isError": True}
 
 
+def _ok(payload: Any, structured: dict[str, Any] | None = None) -> dict[str, Any]:
+    """工具成功的返回：文本给人看，structuredContent 给客户端直接取字段。
+
+    MCP 2025-06-18 起，工具可以声明 outputSchema 并在结果里回
+    structuredContent。Agent 拿到结构就不用正则解析那段文本——文本是
+    给人读的，字段是给程序读的，两边同一份数据，不各写一遍。
+    """
+    out = _text(payload)
+    if structured is not None:
+        out["structuredContent"] = structured
+    return out
+
+
 # ---------------------------------------------------------------- 参数解析
 
 
@@ -240,10 +253,15 @@ def tool_gen(args: dict[str, Any]) -> dict[str, Any]:
         target = Path(out)
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(text, encoding="utf-8", newline="\n")
-        return _text({"written": str(target), "format": fmt, "bytes": len(text.encode("utf-8")),
-                      "controllers": [c.designator for c in contract.controllers],
-                      **_contract_brief(contract)})
-    return _text(text)
+        payload = {"written": str(target), "format": fmt, "bytes": len(text.encode("utf-8")),
+                   "controllers": [c.designator for c in contract.controllers],
+                   **_contract_brief(contract)}
+        return _ok(payload, payload)
+    # 不给 out 时文本就是头文件本身，但摘要仍要能用字段取到：
+    # 客户端不该为了知道"有几只脚没规则"去数文本里的注释行。
+    brief = _contract_brief(contract)
+    return _ok(text, {"content": text, "format": fmt, "prefix": prefix,
+                      "controllers": [c.designator for c in contract.controllers], **brief})
 
 
 def tool_check(args: dict[str, Any]) -> dict[str, Any]:
@@ -293,7 +311,7 @@ def tool_check(args: dict[str, Any]) -> dict[str, Any]:
     }
     if baseline_info:
         payload["baseline"] = baseline_info
-    return _text(payload)
+    return _ok(payload, payload)
 
 
 def tool_contract(args: dict[str, Any]) -> dict[str, Any]:
@@ -302,21 +320,22 @@ def tool_contract(args: dict[str, Any]) -> dict[str, Any]:
     controllers = [d.strip() for d in (_opt_str(args, "controller") or "").split(",") if d.strip()] or None
     contract = build_contract(snap, rules, controller_designators=controllers)
     doc = contract.to_dict()
-    return _text({
+    payload = {
         "source": doc["source"],
         "controllers": doc["controllers"],
         "signals": doc["signals"],
         # 不猜编号的前提是"哪几只脚没猜出来"要能被看见：summary.unresolved
         # 只有计数，明细原来在 MCP 侧被整个丢掉。
         **_contract_brief(contract),
-    })
+    }
+    return _ok(payload, payload)
 
 
 def tool_diff(args: dict[str, Any]) -> dict[str, Any]:
     old = _snapshot(_req_str(args, "old"), _opt_str(args, "project"))
     new = _snapshot(_req_str(args, "new"), _opt_str(args, "project"))
     changes = diff_snapshots(old, new)
-    return _text({
+    payload = {
         "changes": [c.to_dict() for c in changes],
         "summary": {
             "total": len(changes),
@@ -328,7 +347,8 @@ def tool_diff(args: dict[str, Any]) -> dict[str, Any]:
             # 不该自己去数 changes 里的 code。
             "compReplaced": sum(1 for c in changes if c.code == "COMP_REPLACED"),
         },
-    })
+    }
+    return _ok(payload, payload)
 
 
 def tool_errors(args: dict[str, Any]) -> dict[str, Any]:
@@ -339,8 +359,148 @@ def tool_errors(args: dict[str, Any]) -> dict[str, Any]:
         item = errors_mod.find(code)
         if item is None:
             raise ToolError("没有这个诊断码：{}（用不带 code 的调用列出全部）".format(code))
-        return _text(item)
-    return _text(errors_mod.all_codes())
+        return _ok(item, item)
+    codes = errors_mod.all_codes()
+    return _ok(codes, {"codes": codes})
+
+
+def _opt_list(args: dict[str, Any], key: str) -> list[str] | None:
+    """收字符串或字符串数组，返回去掉空白的列表；没给返回 None。"""
+    raw = args.get(key)
+    if raw is None:
+        return None
+    if isinstance(raw, str):
+        items = [raw]
+    elif isinstance(raw, list):
+        items = [str(x) for x in raw]
+    else:
+        raise ToolError("参数 {} 必须是字符串或字符串数组（收到 {}）".format(key, type(raw).__name__))
+    out = [x.strip() for x in items if x.strip()]
+    return out or None
+
+
+def tool_impact(args: dict[str, Any]) -> dict[str, Any]:
+    """改版影响：两份快照比一遍，说清动了哪些网络、哪些宏要跟着改。
+
+    与 CLI 的 impact 同一套实现（impact.analyse），差别只在出口：
+    CLI 出 markdown/html，这里出字段。
+    """
+    from . import impact as impact_mod
+
+    project = _opt_str(args, "project")
+    old = _snapshot(_req_str(args, "old"), project)
+    new = _snapshot(_req_str(args, "new"), project)
+    rules = _rules(_opt_str(args, "rules"))
+    controllers = _opt_list(args, "controller")
+
+    scan = None
+    scan_failed = False
+    firmware_note: str | None = None
+    firmware = _opt_str(args, "firmware")
+    if firmware:
+        scan = scan_firmware([firmware], defines=_defines(args), exclude=_opt_list(args, "exclude"))
+        # 与 CLI 同口径：路径对了但一个宏都没认出来，等于没查固件。
+        # 空列表会让 lint 把每条信号都算成"这次改版新引入的缺失"。
+        if scan.ok and not scan.pins:
+            scan_failed = True
+            firmware_note = "固件里认出 0 个引脚宏（路径对但没找到可识别的 #define）"
+        elif not scan.ok:
+            scan_failed = True
+            firmware_note = "；".join(
+                "[{}] {}：{}".format(p.code, p.path, p.reason) for p in scan.problems
+            ) or "固件没扫成功"
+
+    report = impact_mod.analyse(
+        old, new, rules,
+        firmware_pins=(scan.pins if scan and not scan_failed else None),
+        controller_designators=controllers,
+        prefix=_opt_str(args, "prefix", "BOARD_") or "BOARD_",
+        strict=_opt_bool(args, "strict"),
+        firmware_scanned=(False if scan_failed else None),
+        firmware_note=firmware_note,
+    )
+    payload = report.to_dict()
+    if scan is not None:
+        payload["notes"] = scan.notes
+    return _ok(payload, payload)
+
+
+def tool_fix(args: dict[str, Any]) -> dict[str, Any]:
+    """把"引脚号写错"就地改对：默认只出补丁，apply=true 才写文件。
+
+    为什么默认不写：Agent 拿到一条 PIN_NUMBER_MISMATCH 就直接改用户源码，
+    改错了没人复核。默认 dry-run 让 Agent 先把补丁给人看，人点头再 apply。
+    """
+    from . import fix as fix_mod
+
+    snap = _snapshot(_req_str(args, "snapshot"), _opt_str(args, "project"))
+    rules = _rules(_opt_str(args, "rules"))
+    firmware = _req_str(args, "firmware")
+    controllers = _opt_list(args, "controller")
+    prefix = _opt_str(args, "prefix", "BOARD_") or "BOARD_"
+
+    from .cli import _valid_prefix
+
+    try:
+        prefix = _valid_prefix(prefix)
+    except Exception as exc:  # argparse.ArgumentTypeError
+        raise ToolError(str(exc)) from exc
+
+    contract = build_contract(snap, rules, controller_designators=controllers)
+    scan = scan_firmware([firmware], defines=_defines(args), exclude=_opt_list(args, "exclude"))
+    if not scan.ok:
+        detail = "；".join("[{}] {}：{}".format(p.code, p.path, p.reason) for p in scan.problems)
+        raise ToolError("固件没扫成功，未做修复：{}".format(detail or firmware))
+    if not scan.pins:
+        raise ToolError("固件里认出 0 个引脚宏，未做修复：{}".format(firmware))
+
+    conflicts = lint_check(contract, scan.pins, prefix=prefix,
+                           strict=_opt_bool(args, "strict"), firmware_read=True)
+    conflicts, baseline_info = _apply_baseline(conflicts, _opt_str(args, "baseline"))
+    patches = fix_mod.plan(conflicts)
+
+    payload: dict[str, Any] = {
+        "firmware": firmware,
+        "prefix": prefix,
+        "macrosScanned": len(scan.pins),
+        "patches": [p.to_dict() for p in patches],
+        "diff": fix_mod.render_diff(patches) if patches else "",
+        # 自动修不了的那些还要人判断：只回 patches 会让 Agent 以为"修完就干净了"。
+        "remaining": [
+            c.to_dict() for c in conflicts
+            if c.severity == "error" and c.macro not in {p.macro for p in patches}
+        ],
+        "summary": {
+            "patches": len(patches),
+            "files": len({p.file for p in patches}),
+            "remainingErrors": sum(
+                1 for c in conflicts
+                if c.severity == "error" and c.macro not in {p.macro for p in patches}
+            ),
+        },
+    }
+    if baseline_info:
+        payload["baseline"] = baseline_info
+
+    if not _opt_bool(args, "apply"):
+        payload["applied"] = False
+        payload["hint"] = "这是预演。确认补丁无误后带 apply=true 再调一次才会写回源码。"
+        return _ok(payload, payload)
+
+    result = fix_mod.apply(patches, backup_dir=_opt_str(args, "backupDir"))
+    payload["applied"] = True
+    payload["result"] = {
+        "files": result.files,
+        "applied": result.applied,
+        "skipped": result.skipped,
+        "mismatched": result.mismatched,
+    }
+    # 写完复验：写回成功不等于差异消失（同一只脚可能还有别的错）。
+    rescan = scan_firmware([firmware], defines=_defines(args), exclude=_opt_list(args, "exclude"))
+    after = lint_check(contract, rescan.pins, prefix=prefix,
+                       strict=_opt_bool(args, "strict"), firmware_read=bool(rescan.pins))
+    payload["summary"]["remainingErrorsAfter"] = sum(1 for c in after if c.severity == "error")
+    return _ok(payload, payload)
 
 
 TOOLS: dict[str, dict[str, Any]] = {
@@ -353,7 +513,7 @@ TOOLS: dict[str, dict[str, Any]] = {
         "inputSchema": {
             "type": "object",
             "properties": {
-                "snapshot": {"type": "string", "description": "easyeda sch read 的快照 JSON 路径（capture.py 产出）"},
+                "snapshot": {"type": "string", "description": "easyeda sch read 的快照 JSON 路径（`pincontract capture` 产出）"},
                 "format": {"type": "string", "enum": ["c", "md", "pio", "hal", "zephyr", "arduino"],
                            "description": "输出形态，默认 c"},
                 "prefix": {"type": "string", "description": "宏前缀，默认 BOARD_"},
@@ -429,6 +589,71 @@ TOOLS: dict[str, dict[str, Any]] = {
             "additionalProperties": False,
         },
     },
+    "pincontract_impact": {
+        "fn": tool_impact,
+        "description": "改版影响分析：给改版前后的两份快照，说清动了哪些网络/器件、哪些固件宏要跟着改、"
+                       "哪些能自动修。给了 firmware 才算固件侧；没扫成会明说「未核对」而不是「无新增冲突」。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "old": {"type": "string", "description": "改版前的快照 JSON"},
+                "new": {"type": "string", "description": "改版后的快照 JSON"},
+                "firmware": {"type": "string", "description": "固件源码目录或单个文件；给了才能算受影响宏"},
+                "prefix": {"type": "string", "description": "宏前缀，默认 BOARD_"},
+                "strict": {"type": "boolean", "description": "warn 也算失败（默认 false）"},
+                "controller": {"type": "string", "description": "指定位号当主控（逗号分隔）"},
+                "rules": {"type": "string", "description": "自定义规则表 JSON 路径"},
+                "project": {"type": "string", "description": "覆盖两个快照里的工程名"},
+                "defines": {
+                    "type": ["object", "array"],
+                    "description": "已知宏，供 #if 求值，写法同 pincontract_check",
+                    "additionalProperties": {"type": "string"},
+                    "items": {"type": "string"},
+                },
+                "exclude": {
+                    "type": ["string", "array"],
+                    "description": "额外剪掉的目录名（默认已剪 .git/.pio/build/node_modules 等）",
+                    "items": {"type": "string"},
+                },
+            },
+            "required": ["old", "new"],
+            "additionalProperties": False,
+        },
+    },
+    "pincontract_fix": {
+        "fn": tool_fix,
+        "description": "把引脚号写错的宏改对（只处理 PIN_NUMBER_MISMATCH / PIN_IS_MODULE_PAD 两类能确定答案的）。"
+                       "默认只回补丁与 diff，不碰源码；带 apply=true 才写回，写完自动复验并回剩余 error。"
+                       "网络名拼错、保留脚这些不自动改——改哪个名字是人的决定。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "snapshot": {"type": "string", "description": "原理图快照 JSON 路径"},
+                "firmware": {"type": "string", "description": "固件源码目录或单个文件"},
+                "prefix": {"type": "string", "description": "宏前缀，默认 BOARD_"},
+                "apply": {"type": "boolean", "description": "真的写回源码（默认 false，只出补丁）"},
+                "backupDir": {"type": "string", "description": "写回前把原文件复制到这个目录"},
+                "strict": {"type": "boolean", "description": "warn 也算失败（默认 false）"},
+                "controller": {"type": "string", "description": "指定位号当主控（逗号分隔）"},
+                "rules": {"type": "string", "description": "自定义规则表 JSON 路径"},
+                "project": {"type": "string", "description": "覆盖快照里的工程名"},
+                "baseline": {"type": "string", "description": "基线 JSON 路径：其中的历史冲突不再报"},
+                "defines": {
+                    "type": ["object", "array"],
+                    "description": "已知宏，供 #if 求值，写法同 pincontract_check",
+                    "additionalProperties": {"type": "string"},
+                    "items": {"type": "string"},
+                },
+                "exclude": {
+                    "type": ["string", "array"],
+                    "description": "额外剪掉的目录名（默认已剪 .git/.pio/build/node_modules 等）",
+                    "items": {"type": "string"},
+                },
+            },
+            "required": ["snapshot", "firmware"],
+            "additionalProperties": False,
+        },
+    },
     "pincontract_errors": {
         "fn": tool_errors,
         "description": "诊断码百科：给 code 查单个码的含义与处理建议，不给就列全部。"
@@ -489,10 +714,16 @@ def handle(msg: Any) -> dict[str, Any] | None:
         return _result(msg_id, {})
 
     if method == "tools/list":
-        return _result(msg_id, {"tools": [
-            {"name": name, "description": spec["description"], "inputSchema": spec["inputSchema"]}
-            for name, spec in TOOLS.items()
-        ]})
+        tools_out = []
+        for name, spec in TOOLS.items():
+            item = {"name": name, "description": spec["description"], "inputSchema": spec["inputSchema"]}
+            # 声明了 outputSchema，客户端就知道 result 里有 structuredContent 可直取；
+            # 不声明它只会去解析文本。五个工具都回结构化，所以统一声明一个宽松的
+            # object schema——字段随工具而变，写死每个字段反而会随迭代失真。
+            if spec.get("structured", True):
+                item["outputSchema"] = {"type": "object"}
+            tools_out.append(item)
+        return _result(msg_id, {"tools": tools_out})
 
     if method == "tools/call":
         params = msg.get("params") if isinstance(msg.get("params"), dict) else {}

@@ -118,7 +118,7 @@ class TestArtifact(unittest.TestCase):
         f = self.tmp / "b.h"
         f.write_text("/* nothing */", encoding="utf-8")
         self.assertFalse(sc._artifact_ok(f, "header_evidence"))
-        f.write_text("#define BOARD_U1_LED_CTRL 4\npython capture.py\npin-rules.json",
+        f.write_text("#define BOARD_U1_LED_CTRL 4\npython -m pincontract capture\npin-rules.json",
                      encoding="utf-8")
         self.assertTrue(sc._artifact_ok(f, "header_evidence"))
 

@@ -100,9 +100,9 @@ def _part_in_blob(part: str, blob: str) -> bool:
     return True
 
 
-def _compile_or_raise(pattern: str, where: str) -> None:
+def _compile_or_raise(pattern: str, where: str) -> re.Pattern[str]:
     try:
-        re.compile(pattern)
+        return re.compile(pattern)
     except re.error as exc:
         raise ValueError(f"{where} 的正则写坏了：{pattern!r}（{exc}）") from exc
 
@@ -113,6 +113,66 @@ class RuleSet:
     reserved: list[dict[str, Any]]
     directions: list[dict[str, Any]]
     note: str = ""
+
+    def __post_init__(self) -> None:
+        # 规则表在 build_contract 里是热路径：每个主控脚、每个脚名变体都要把
+        # 全部家族规则过一遍。原来每条规则每次都要 re.match(字符串)，re 模块
+        # 自己那层缓存救不了 rule.get("match") 的字典遍历，也救不了
+        # _family_matches 每次重新切 family 字符串。
+        # 这里把"不随脚变"的部分一次性建好：编译好的正则、家族字符串的片段表、
+        # 以及按器件 blob 缓存"哪些保留脚规则适用"。
+        # 私有属性放 __dict__，不进 dataclass 字段，所以 asdict / == / 序列化都不受影响。
+        fam: list[tuple[re.Pattern[str], str, str]] = []
+        for rule in self.families:
+            pat = (rule.get("match") or {}).get("pinName")
+            template = str(rule.get("gpio") or "")
+            if not pat or not template:
+                continue
+            rid = str(rule.get("id") or "unnamed")
+            fam.append((_compile_or_raise(pat, f"familyRules 的 {rid}.match.pinName"), template, rid))
+        self.__dict__["_fam"] = fam
+
+        res: list[tuple[re.Pattern[str], tuple[str, ...] | None, str]] = []
+        for rule in self.reserved:
+            pat = str(rule.get("pattern") or "")
+            if not pat.strip():
+                continue
+            raw = rule.get("family", rule.get("families"))
+            if raw is None or raw == "":
+                parts: tuple[str, ...] | None = None
+            else:
+                items = raw if isinstance(raw, (list, tuple)) else [raw]
+                parts = tuple(str(i).strip() for i in items)
+            res.append((_compile_or_raise(pat, f"reservedPins 的 {rule.get('id') or '?'}.pattern"),
+                        parts, str(rule.get("reason") or "保留脚")))
+        self.__dict__["_res"] = res
+        self.__dict__["_res_cache"] = {}
+
+        dirs: list[tuple[re.Pattern[str], str, str, str]] = []
+        for rule in self.directions:
+            pat = str(rule.get("netPattern") or "")
+            if not pat:
+                continue
+            dirs.append((
+                _compile_or_raise(pat, f"directionHints 的 {rule.get('id') or '?'}.netPattern"),
+                str(rule.get("direction") or "unknown"),
+                str(rule.get("confidence") or "hint"),
+                str(rule.get("reason") or ""),
+            ))
+        self.__dict__["_dir"] = dirs
+
+    def _reserved_for(self, blob: str) -> list[tuple[re.Pattern[str], str]]:
+        """按器件挑出适用的保留脚规则（同一颗芯片反复问时只算一次）。"""
+        cache: dict[str, list[tuple[re.Pattern[str], str]]] = self.__dict__["_res_cache"]
+        hit = cache.get(blob)
+        if hit is None:
+            hit = [
+                (pat, reason)
+                for pat, family, reason in self.__dict__["_res"]
+                if family is None or _family_matches({"family": list(family)}, blob)
+            ]
+            cache[blob] = hit
+        return hit
 
     @classmethod
     def load(cls, path: str | Path) -> "RuleSet":
@@ -177,25 +237,19 @@ class RuleSet:
         命中后仍用原始脚名做外部呈现——归一化只影响查找，不改证据。
         """
         for name in pin_variants(pin_name):
-            for rule in self.families:
-                pat = (rule.get("match") or {}).get("pinName")
-                if not pat:
-                    continue
-                m = re.match(pat, name)
+            for pat, template, rule_id in self.__dict__["_fam"]:
+                m = pat.match(name)
                 if not m:
-                    continue
-                template = str(rule.get("gpio") or "")
-                if not template:
                     continue
                 # 不含 $1 的模板是"固定编号"写法（pinName: ^LED_BUILTIN$ / gpio: "2"）。
                 # 旧逻辑用"替换后是否变了"当命中判据，常量模板替换前后一样，永远不命中。
                 if "$" not in template:
-                    return template, str(rule.get("id") or "unnamed")
+                    return template, rule_id
                 out = template
                 for idx, group in enumerate(m.groups(), start=1):
                     out = out.replace(f"${idx}", group or "")
                 if out and out != template:
-                    return out, str(rule.get("id") or "unnamed")
+                    return out, rule_id
         return None, ""
 
     def reserved_reason(self, pin_name: str, component: Component) -> str | None:
@@ -210,27 +264,19 @@ class RuleSet:
         这里把两侧的非字母数字都去掉再比，并且允许一条规则挂多个家族别名。
         """
         blob = _norm_key(f"{component.name} {component.footprint} {component.component_type}")
+        applicable = self._reserved_for(blob)
+        if not applicable:
+            return None
         for name in pin_variants(pin_name):
-            for rule in self.reserved:
-                if not _family_matches(rule, blob):
-                    continue
-                pat = str(rule.get("pattern") or "")
-                if not pat.strip():
-                    # 空 pattern 等于"锁全部"，宁可漏锁也不静默全锁
-                    continue
-                if re.match(pat, name):
-                    return str(rule.get("reason") or "保留脚")
+            for pat, reason in applicable:
+                if pat.match(name):
+                    return reason
         return None
 
     def direction_hint(self, net: str) -> tuple[str, str, str] | None:
-        for rule in self.directions:
-            pat = str(rule.get("netPattern") or "")
-            if pat and re.search(pat, net):
-                return (
-                    str(rule.get("direction") or "unknown"),
-                    str(rule.get("confidence") or "hint"),
-                    str(rule.get("reason") or ""),
-                )
+        for pat, direction, confidence, reason in self.__dict__["_dir"]:
+            if pat.search(net):
+                return direction, confidence, reason
         return None
 
 

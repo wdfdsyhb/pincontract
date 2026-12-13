@@ -7,8 +7,8 @@
  * 规则: fixtures/pin-rules.json (80f273bf3b02355b)
  *
  * 重新生成:
- *   python capture.py --project pincontract-demo --out snapshot.json --header board_pins.h
- *   （capture.py 内部即 easyeda sch read + sch list，不要手写 --page）
+ *   python -m pincontract capture --project pincontract-demo --out snapshot.json --header board_pins.h
+ *   （pincontract capture 内部即 easyeda sch read + sch list，不要手写 --page）
  */
 
 #ifndef BOARD_BOARD_PINS_H_

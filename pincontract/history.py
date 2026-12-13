@@ -100,7 +100,7 @@ def render_markdown(entries: list[dict[str, Any]], directory: "os.PathLike[str] 
     lines = ["# Snapshot history", ""]
     if not entries:
         lines += ["No snapshots recorded yet. Run:", "",
-                  tick + "python capture.py --project YOUR_PROJECT --out snapshot.json" + tick, ""]
+                  tick + "python -m pincontract capture --project YOUR_PROJECT --out snapshot.json" + tick, ""]
         return "\n".join(lines)
     lines += ["%d entries, log: %s (time order, dedup by sha256)." % (len(entries), log_path(directory)), ""]
     lines += ["| # | time | sha256(8) | project | page | parts | nets | netlist | snapshot |",

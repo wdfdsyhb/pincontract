@@ -19,7 +19,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-import capture  # noqa: E402
+from pincontract import capture  # noqa: E402
 from pincontract.cli import main  # noqa: E402
 from pincontract.contract import RuleSet, build_contract  # noqa: E402
 from pincontract.ingest import parse_snapshot  # noqa: E402

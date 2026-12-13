@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "fixtures"))
 
-import capture as cap  # noqa: E402
+from pincontract import capture as cap  # noqa: E402
 from build_fixtures import CASE2  # noqa: E402
 from pincontract.cli import main  # noqa: E402
 from pincontract.ingest import parse_snapshot  # noqa: E402

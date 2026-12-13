@@ -1389,7 +1389,7 @@ pcbcheck 直接 import 并复用 is_mcu，主控清单与契约、--list-control
 `demo/video/pincontract-demo.mp4` = 5,366,130 字节，时长 192.25s，4614 帧，15 幕。
 上一版是 4,822,423 字节 / 12 幕，本版的两幕接了真实 EDA 工程：
 
-- 第一幕「链路检查」：真实 `capture.py --health` 输出，health JSON 里有
+- 第一幕「链路检查」：真实 `pincontract capture --health` 输出，health JSON 里有
   windowId `eed65074-e4e4-4337-9e22-2534e712cc49`、connectorVersion 1.24.0、
   projectUuid `30762746531dadbc8934fb79869538efbc418594d5eab9a4f266f6d045c1448e`，退出码 0。
 - 第二幕「抓快照」：走官方 `sch read`，拿到 22 个器件 / 8 个网络，
@@ -1427,7 +1427,7 @@ detail: 获取所有器件失败。请先调用 dmt_EditorControl.openDocument(<
 ```powershell
 easyeda doc ls --project pincontract-demo          # pcb PCB1 / schematic P1 aa947935cee9d394
 easyeda doc switch "P1" --project pincontract-demo # ✓ switched to schematic "P1"
-python capture.py --project pincontract-demo --header board_pins.h
+python -m pincontract capture --project pincontract-demo --header board_pins.h
 ```
 
 ## 完整重录流程（要再录一遍时照这个走）
@@ -1437,7 +1437,7 @@ python capture.py --project pincontract-demo --header board_pins.h
 3. `$env:CLICK_X=873; $env:CLICK_Y=16; D:\tmp\ee\clickdpi.ps1` 开 EDA Agent 菜单
 4. `$env:CLICK_X=897; $env:CLICK_Y=80; D:\tmp\ee\clickdpi.ps1` 点 Reconnect
 5. `easyeda health` 确认 `windows` 数组非空
-6. `python capture.py --health` 五项全 ok
+6. `python -m pincontract capture --health` 五项全 ok
 7. `easyeda doc switch "P1" --project pincontract-demo`
 8. `Remove-Item -Recurse -Force demo/video/voice`（清了才会重念）
 9. `python -X utf8 tools\make_demo_video.py demo/video/pincontract-demo.mp4`（约 2 分钟）
@@ -1573,7 +1573,7 @@ python capture.py --project pincontract-demo --header board_pins.h
    - 红色 0603 LED（C9900009051）→ D1
 4. `sch connect --pin U1:4 --kind net_label --net LED_CTRL` 等 10 条，5 个网络
 5. `sch save` → `result.saved=true`（必须拿到这个布尔，不拿等于没保存）
-6. `python capture.py --out live-snapshot.json` → 9 个器件 / 5 个网络
+6. `python -m pincontract capture --out live-snapshot.json` → 9 个器件 / 5 个网络
 7. `gen` 出 104 行头文件，0 错 0 警
 8. 故意把固件写成 `#define BOARD_U1_LED_CTRL 5`，`check` 报 `PIN_NUMBER_MISMATCH`
 
@@ -1620,7 +1620,7 @@ python capture.py --project pincontract-demo --header board_pins.h
 
 ### 现场链路断过一次，片子照实拍了
 
-第一次重跑时 EDA 停在别的工程上，`capture.py` 抓图页失败，成片里出现
+第一次重跑时 EDA 停在别的工程上，`pincontract capture` 抓图页失败，成片里出现
 `EDA_CALL_FAILED` 与「获取所有器件失败」。这正是工具该有的行为（拿不到数据就报错
 退出，不出假报告），但演示片里不该有。修法：
 `easyeda project open --window <wid> --project-uuid <uuid> --allow-discard-unsaved`
@@ -1709,7 +1709,7 @@ C10 修了三处正则（`firmware_pin` / `reserved_reason` / `classify_pin`）�
 - `fix --patch` 剩 error 仍 exit 0 → 现在按剩余 error 返回 2（CI 只认退出码，假绿最贵）。
 - `--rules` 指到目录抛 `PermissionError` 栈 → 明确报"指的是目录"。
 - `explain` 读到 JSON 数组抛 `AttributeError` → 先校验顶层是对象。
-- `capture.py --all-pages` 只 enrich 第一页 → 逐页累加；型号落在 `device.name` 时回退。
+- `pincontract capture --all-pages` 只 enrich 第一页 → 逐页累加；型号落在 `device.name` 时回退。
 - `history` 把字符串 `"false"` 显示成 yes → 复用 `ingest._as_flag`。
 - 看板 `.mute/.ok` 类未定义、`ci_comment` HTTP 失败未捕获、`benchmark --sizes abc`
   抛栈、视频工具硬编码 Windows 字体、Markdown 表格不转义竖线——一并修掉。

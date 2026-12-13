@@ -407,8 +407,8 @@ def build_scenes() -> list[Scene]:
     scenes.append(s)
 
     s = mk("link", "一、链路检查", "daemon 在跑 / 连接器已连 / 工程已打开，缺一条就拦在这一步")
-    rc, out = run([PY, str(ROOT / "capture.py"), "--health"])
-    s.cmd("python capture.py --health")
+    rc, out = run([PY, "-m", "pincontract", "capture", "--health"])
+    s.cmd("python -m pincontract capture --health")
     for ln in out.splitlines()[:16]:
         s.out(ln)
     s.exit(rc)
@@ -423,10 +423,10 @@ def build_scenes() -> list[Scene]:
     snap = tmp / "snapshot.json"
     hdr = tmp / "board_pins.h"
     ctr = tmp / "contract.json"
-    rc, out = run([PY, str(ROOT / "capture.py"), "--project", "pincontract-demo",
+    rc, out = run([PY, "-m", "pincontract", "capture", "--project", "pincontract-demo",
                    "--out", str(snap), "--header", str(hdr), "--json", str(ctr),
                    "--rules", str(ROOT / "fixtures" / "pin-rules.json")])
-    s.cmd("python capture.py --project pincontract-demo --header board_pins.h")
+    s.cmd("python -m pincontract capture --project pincontract-demo --header board_pins.h")
     for ln in out.splitlines()[:12]:
         s.out(ln)
     s.exit(rc)

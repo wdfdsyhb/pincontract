@@ -28,8 +28,8 @@ _BANNER = """/*
  * 规则: {rule_path} ({rule_sha})
  *
  * 重新生成:
- *   python capture.py --project {project} --out snapshot.json --header {filename}
- *   （capture.py 内部即 easyeda sch read + sch list，不要手写 --page）
+ *   python -m pincontract capture --project {project} --out snapshot.json --header {filename}
+ *   （capture 内部即 easyeda sch read + sch list，不要手写 --page）
  */"""
 
 

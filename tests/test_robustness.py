@@ -435,8 +435,7 @@ class CliExitCodes(unittest.TestCase):
 class CaptureRobustness(unittest.TestCase):
     def test_extract_json_from_noisy_output(self):
         sys.path.insert(0, str(ROOT))
-        import capture
-
+        from pincontract import capture
         noisy = (
             "INFO connecting to daemon...\n"
             "WARN project not specified\n"
@@ -448,13 +447,11 @@ class CaptureRobustness(unittest.TestCase):
         self.assertEqual(doc["result"]["note"], "包含 { 和 } 的字符串")
 
     def test_extract_json_returns_none_on_garbage(self):
-        import capture
-
+        from pincontract import capture
         self.assertIsNone(capture.extract_json("no json here at all"))
 
     def test_run_cli_has_timeout(self):
-        import capture
-
+        from pincontract import capture
         self.assertGreater(capture.CLI_TIMEOUT, 0)
 
 
