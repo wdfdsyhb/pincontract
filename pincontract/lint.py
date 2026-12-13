@@ -1060,11 +1060,17 @@ def _scan_text(text: str, filename: str, scan: FirmwareScan,
                     known.pop(name, None)
                     # #undef 之后的旧定义不再代表现状，别留在宏表里当"现在写着"
                     scan.pins = [p for p in scan.pins if p.macro != name]
-                elif name:
+                elif name and _maybe():
                     # 求不出的分支里的 #undef 不能真删：那条分支可能根本没编进去，
                     # 删了就变成"固件里没有这个宏"的假绿（评审实测 #if 0 里的
                     # #undef 把 LED_CTRL 整条吞掉，报告只剩一条 info、退出码 0）。
                     # 标成"可能已撤下"，引用它的条件按三态处理，引脚留 conditional。
+                    #
+                    # 但"求不出"与"确定不编译"是两件事：#if 0、#if 1 的 #else、
+                    # 外层已 off 的嵌套块里的 #undef 一定没生效，是 no-op。
+                    # 这类分支若也标 conditional，真 error 会被降成 warn、
+                    # 默认 CI 直接放行（评审实测 #if 0 里的 #undef 把
+                    # PIN_NUMBER_MISMATCH error 降成 FIRMWARE_CONDITIONAL_DEFINE warn，rc 0）。
                     known[name] = None
                     for p in scan.pins:
                         if p.macro == name:

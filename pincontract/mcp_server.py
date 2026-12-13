@@ -17,6 +17,7 @@ Agent 只能靠 shell 调 CLI 再解析 stdout，一旦输出格式微调就断�
 from __future__ import annotations
 
 import json
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -87,6 +88,73 @@ def _opt_bool(args: dict[str, Any], key: str, default: bool = False) -> bool:
     if not isinstance(value, bool):
         raise ToolError("参数 {} 必须是布尔（收到 {!r}）".format(key, value))
     return value
+
+
+def _defines(args: dict[str, Any]) -> dict[str, str]:
+    """把 defines 参数（对象或 "KEY=VAL" 数组）解析成 dict，供 #if 求值。
+
+    与 CLI 的 --define 同一套容错：只给键时记成 1。格式不对就报 ToolError，
+    不静默忽略——静默忽略等于分支永远求不出，Agent 以为指定了板卡版本，
+    结果还是"条件定义、无法判定"。
+    """
+    raw = args.get("defines")
+    if raw is None:
+        return {}
+    if isinstance(raw, dict):
+        items = ["{}={}".format(k, v) for k, v in raw.items()]
+    elif isinstance(raw, list):
+        items = [str(x) for x in raw]
+    else:
+        raise ToolError("defines 必须是对象 {'KEY': 'VAL'} 或字符串数组（收到 %s）" % type(raw).__name__)
+    out: dict[str, str] = {}
+    for text in items:
+        text = text.strip()
+        if not text:
+            continue
+        key, val = (text.split("=", 1) + [""])[:2] if "=" in text else (text, "1")
+        key, val = key.strip(), val.strip()
+        if not key or not re.fullmatch(r"[A-Za-z_]\w*", key):
+            raise ToolError("defines 的宏名不合法：{!r}（要写成 KEY=VAL）".format(text))
+        out[key] = val or "1"
+    return out
+
+
+def _apply_baseline(conflicts: list, path: str | None) -> tuple[list, dict | None]:
+    """按 baseline 文件压掉历史冲突。与 CLI 的 --baseline 同一份实现（baseline 模块）。"""
+    if not path:
+        return conflicts, None
+    from . import baseline as baseline_mod
+
+    try:
+        base = baseline_mod.load(path)
+    except FileNotFoundError as exc:
+        raise ToolError("基线文件不存在：{}。要初始化基线，先用 CLI 的 --write-baseline。".format(path)) from exc
+    except (OSError, ValueError) as exc:
+        raise ToolError("基线文件读不了：{}：{}".format(path, exc)) from exc
+    filtered = baseline_mod.filter_conflicts(list(conflicts), base)
+    info = {
+        "file": path,
+        "entries": len(base),
+        "suppressed": len(filtered.suppressed),
+        "suppressedErrors": sum(1 for c in filtered.suppressed if c.severity == "error"),
+        "suppressedWarnings": sum(1 for c in filtered.suppressed if c.severity == "warn"),
+        "stale": [e.to_dict() for e in filtered.stale],
+    }
+    return list(filtered.kept), info
+
+
+def _contract_brief(contract) -> dict[str, Any]:
+    """gen 成功时的附注：摘要、未解析脚、契约 issue。
+
+    Agent 只看 written/bytes 不知道"有几只脚没规则、有几条 warn"——
+    与 pincontract_contract 返回的字段保持一致，两边不会一个有一个没有。
+    """
+    doc = contract.to_dict()
+    return {
+        "summary": doc["summary"],
+        "unresolved": doc["unresolved"],
+        "issues": doc["issues"],
+    }
 
 
 def _rules(path: str | None) -> RuleSet:
@@ -173,7 +241,8 @@ def tool_gen(args: dict[str, Any]) -> dict[str, Any]:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(text, encoding="utf-8", newline="\n")
         return _text({"written": str(target), "format": fmt, "bytes": len(text.encode("utf-8")),
-                      "controllers": [c.designator for c in contract.controllers]})
+                      "controllers": [c.designator for c in contract.controllers],
+                      **_contract_brief(contract)})
     return _text(text)
 
 
@@ -186,7 +255,9 @@ def tool_check(args: dict[str, Any]) -> dict[str, Any]:
     strict = _opt_bool(args, "strict")
 
     contract = build_contract(snap, rules, controller_designators=controllers)
-    scan = scan_firmware([firmware])
+    # defines 让 Agent 能像 CLI 的 --define 一样指定板卡版本，否则版本分支一律
+    # "条件定义、无法判定"，MCP 与 CLI 的能力不对等。
+    scan = scan_firmware([firmware], defines=_defines(args))
 
     # 扫不动就是没查。返回空冲突列表会被 Agent 当成"干净"，比报错更坏。
     if not scan.ok:
@@ -197,6 +268,7 @@ def tool_check(args: dict[str, Any]) -> dict[str, Any]:
 
     conflicts = lint_check(contract, scan.pins, prefix=prefix, strict=strict, firmware_read=True)
     conflicts = conflicts + compare_pcb(snap)
+    conflicts, baseline_info = _apply_baseline(conflicts, _opt_str(args, "baseline"))
     payload = {
         "snapshot": str(Path(snap.raw.get("source") or "")),
         "project": snap.project,
@@ -219,6 +291,8 @@ def tool_check(args: dict[str, Any]) -> dict[str, Any]:
             "info": sum(1 for c in conflicts if c.severity == "info"),
         },
     }
+    if baseline_info:
+        payload["baseline"] = baseline_info
     return _text(payload)
 
 
@@ -230,13 +304,11 @@ def tool_contract(args: dict[str, Any]) -> dict[str, Any]:
     doc = contract.to_dict()
     return _text({
         "source": doc["source"],
-        "summary": doc["summary"],
         "controllers": doc["controllers"],
         "signals": doc["signals"],
         # 不猜编号的前提是"哪几只脚没猜出来"要能被看见：summary.unresolved
         # 只有计数，明细原来在 MCP 侧被整个丢掉。
-        "unresolved": doc["unresolved"],
-        "issues": doc["issues"],
+        **_contract_brief(contract),
     })
 
 
@@ -252,6 +324,9 @@ def tool_diff(args: dict[str, Any]) -> dict[str, Any]:
             "compAdded": sum(1 for c in changes if c.code == "COMP_ADDED"),
             "compRemoved": sum(1 for c in changes if c.code == "COMP_REMOVED"),
             "metadataOnly": sum(1 for c in changes if c.code == "COMP_METADATA_CHANGED"),
+            # 换料（同网络换器件/改型号）与新增/删除分开：Agent 想知道"换了几颗料"
+            # 不该自己去数 changes 里的 code。
+            "compReplaced": sum(1 for c in changes if c.code == "COMP_REPLACED"),
         },
     })
 
@@ -309,6 +384,14 @@ TOOLS: dict[str, dict[str, Any]] = {
                 "controller": {"type": "string", "description": "指定位号当主控（逗号分隔）"},
                 "rules": {"type": "string", "description": "自定义规则表 JSON 路径"},
                 "project": {"type": "string", "description": "覆盖快照里的工程名"},
+                "defines": {
+                    "type": ["object", "array"],
+                    "description": "已知宏，供 #if 求值。写 {\"BOARD_REV\": \"2\"} 或 [\"BOARD_REV=2\"]；"
+                                   "只给键记成 1。板卡版本固件不给它，版本分支只能报「条件定义、无法判定」",
+                    "additionalProperties": {"type": "string"},
+                    "items": {"type": "string"},
+                },
+                "baseline": {"type": "string", "description": "基线 JSON 路径：其中的历史冲突不再报，只报新增"},
             },
             "required": ["snapshot", "firmware"],
             "additionalProperties": False,

@@ -12,7 +12,7 @@ inputs:
     description: "固件源码目录，里面是要被校验的 #define 引脚宏"
     required: true
   rules:
-    description: "规则表 JSON 路径；留空用仓库内置表（espressif / stm32 / nrf / rp2040）"
+    description: "规则表 JSON 路径；留空用仓库内置表（九类家族：espressif io/gpio、stm32 PA/PK、nrf P、rp2040 GPIO、msp430 P、pic GP、renesas RA、AVR 裸端口）"
     required: false
     default: ""
   prefix:
@@ -24,9 +24,9 @@ inputs:
     required: false
     default: ""
   install-ref:
-    description: "安装 pincontract 用的 git ref（tag/分支/commit）。默认钉 v0.23.0。只认 vX.Y.Z tag 与 40 位 commit，其它形状一律报错。值经 env 进入 bash（不是 ${{ }} 文本替换，$(...) 不会先执行），再按白名单放行"
+    description: "安装 pincontract 用的 git ref（tag/分支/commit）。默认钉 v0.24.0。只认 vX.Y.Z tag 与 40 位 commit，其它形状一律报错。值经 env 进入 bash（不是 ${{ }} 文本替换，$(...) 不会先执行），再按白名单放行"
     required: false
-    default: "v0.23.0"
+    default: "v0.24.0"
 
 runs:
   using: "composite"

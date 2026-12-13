@@ -1,4 +1,74 @@
-# 当前状态（2026-12-13 更新，含 P0/P1 全部功能 + 展示与 CI 三件套 + selfcheck 一键验收 + 立项自证 + 页面数据驱动 + 展示层修复 + 审计修复必修 1-5 与建议修 6-13 + PCB 对账机械焊盘降级与 PCB 文档自动发现 + 固件侧设备树回流 + 真机现场再造 + 第二轮评审的误判与假绿修复 + 第十九轮证据链与数据完整性修复 + MCP 接入口 + 六组共十四类真实固件方言 + 第二十七轮安全修复，v0.23.0）
+# 当前状态（2026-12-13 更新，含 P0/P1 全部功能 + 展示与 CI 三件套 + selfcheck 一键验收 + 立项自证 + 页面数据驱动 + 展示层修复 + 审计修复必修 1-5 与建议修 6-13 + PCB 对账机械焊盘降级与 PCB 文档自动发现 + 固件侧设备树回流 + 真机现场再造 + 第二轮评审的误判与假绿修复 + 第十九轮证据链与数据完整性修复 + MCP 接入口 + 六组共十四类真实固件方言 + 第二十七轮安全修复 + 第二十八轮条件编译精度与 MCP 能力对齐，v0.24.0）
+
+## 第二十八轮：太保守也是假绿（v0.24.0）
+
+上一轮修 `#undef` 时，把"求不出来"和"确定不编译"当成了一件事。
+后果比上一轮的 bug 更隐蔽：真 error 被降成 warn，退出码从 2 变 0，CI 直接放行。
+
+### 一、确定不编译的分支里 #undef 是 no-op
+
+```c
+#define BOARD_U1_LED_CTRL 4
+#if 0
+#undef BOARD_U1_LED_CTRL
+#endif
+```
+
+这段代码里 LED_CTRL 一定等于 4，原理图要的是 7，应该报 `PIN_NUMBER_MISMATCH` error、退 2。
+上一轮之后它报 `FIRMWARE_CONDITIONAL_DEFINE` warn、退 0——因为 `#undef` 不管在不在活分支里
+都把宏标成了 conditional。
+
+**改法**：`elif name:` → `elif name and _maybe():`。`_maybe()` 判的是"这条路径有没有可能编译"，
+它对外层已经 off 的嵌套块也返回 False——`#if 0` 里的 `#if UNKNOWN` 整块都不编译，
+里面写什么都无所谓。四种情况现在都正确：
+
+| 写法 | 是否编译 | 宏是否 conditional |
+|------|---------|-------------------|
+| `#if 0` 里的 `#undef` | 一定不 | 否（no-op） |
+| `#if 1` 的 `#else` 里的 `#undef` | 一定不 | 否 |
+| `#if 0` 包着 `#if UNKNOWN` 里的 `#undef` | 一定不 | 否 |
+| `#if UNKNOWN` 里的 `#undef` | 可能 | 是 |
+
+测试不只断言"宏还在、值还是 7"，还断言 `conditional is False`、`severity == "error"`、
+CLI 退出码 `== 2`。上一轮的测试只断言了前两条，所以没抓到这条降级。
+
+### 二、MCP 与 CLI 的能力差
+
+Agent 走 MCP 时有两个坑，都是"看着成功"：
+
+1. `pincontract_check` 没有 `defines`。CLI 能 `--define BOARD_REV=2` 求值版本分支，MCP 不能，
+   于是 Agent 检查板卡版本固件永远只拿到"条件定义、无法判定"。现在 schema 加了
+   `defines`（对象或 `["KEY=VAL"]` 数组，非法宏名直接 `isError`）与 `baseline`。
+2. `pincontract_gen` 成功时只回 `written` / `bytes` / `controllers`。有 warn、有 unresolved
+   也看不出来，Agent 以为全绿。现在成功响应同时带 `summary` / `unresolved` / `issues`，
+   与 `pincontract_contract` 字段一致。
+
+顺手补了 `pincontract_diff` 的 `summary.compReplaced`（原来只有 added / removed，
+Agent 想知道"换了几颗料"得自己数 changes）。
+
+### 三、文档与仓库卫生
+
+- `docs/CAPABILITY.md` 停在 v0.10.1 时代：写"十二个子命令"（现在十三个，含 `mcp`）、
+  表格没有 MCP 行、Action 示例还写 `@v0.10.1`、案例写"C1–C10"（现在 C1–C22）。
+- `skills/pincontract/SKILL.md` 没提 MCP 也没提 `--define`，而 MCP 已经是 Agent 的主路径。
+  补了「Agent 优先用 MCP」小节与五个工具的入参表，并把 `--define` 写进工作流。
+- `action.yml` 的 `rules` 描述还是四类家族（espressif / stm32 / nrf / rp2040），
+  内置表已覆盖九类（含 MSP430 / PIC / AVR / 瑞萨 RA）。
+- 根目录 `_nomain.json`（一份没有 nets 的半成品快照）与 `_probe.py`（一次性拷贝脚本）
+  已删——它们被跟踪着，评审点进去会以为是没做完的东西。
+
+### 四、`FIRMWARE_PIN_UNRESOLVED` 的口径
+
+评审问这个码该 warn 还是 error。结论是留 warn，理由写进 README：它说的是"我没有规则
+换算这只脚"，不是"固件写错了"。老工程接入一次冒出十几只脚很正常，默认拦会把人挡在门外。
+代价是规则缺口本身不让 CI 变红，所以 README 明写两条出路：`--strict`（warn 也算失败），
+或先跑 `rules --snapshot` 看覆盖率、把缺的规则补进规则表——补完之后这只脚会变成真正的
+`PIN_NUMBER_MISMATCH` error。
+
+### 五、旁白那句"五百多条"
+
+评审提到当前七百多条，旁白说"五百多"不算错但不如写实数。**决定不改**：成片重录要 50 秒
+渲染加一次上传，而"五百多条"这种不绑死数字的说法本来就是为了避免每轮发版都要重录。
 
 ## 第二十七轮：会把对的代码改坏，比报错更糟（v0.23.0）
 
@@ -1302,7 +1372,7 @@ pcbcheck 直接 import 并复用 is_mcu，主控清单与契约、--list-control
   新增 ruff lint job；矩阵扩到 ubuntu/windows × 3.10–3.13；覆盖率门禁 85%（当前 88.75%）。
 
 新增回归用例在 `tests/test_robustness.py`（33 条）与 `tests/test_ingest_edges.py`（29 条），
-每条对应评审里的一项。文档口径（版本 0.23.0 / 当前测试数 695 / 覆盖率 87%（4763 语句漏 633）/ 成片 17 幕 3 分 50 秒）已统一；上文各历史段落保留当时实测数。
+每条对应评审里的一项。文档口径（版本 0.24.0 / 当前测试数 708 / 覆盖率 87%（4807 语句漏 639）/ 成片 17 幕 3 分 50 秒）已统一；上文各历史段落保留当时实测数。
 
 ## 视频已重录并上线（当时 main = 2373b39，CI 两条 success）
 
