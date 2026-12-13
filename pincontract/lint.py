@@ -30,6 +30,10 @@ from .contract import Contract
 DEFAULT_PREFIX = "BOARD_"
 
 _DEFINE_RE = re.compile(r"^\s*#\s*define\s+([A-Za-z_]\w*)\s+(.+?)\s*$")
+# 空值 #define（#define FEATURE / 头文件卫哨 #define APP_PINS_H）：有名字没值。
+# 它不是引脚，但"这个名字存在"这件事必须记进已知宏表，否则后面的 #ifdef
+# 会把整段分支判成不编译，分支里的引脚定义无声消失（第二十六轮评审实测）。
+_DEFINE_EMPTY_RE = re.compile(r"^\s*#\s*define\s+([A-Za-z_]\w*)\s*$")
 
 # 名字像"配置项"的宏不是引脚，跳过以免噪声。
 # 第十八轮收窄：原来 TAG / DEBUG / VERSION / BUILD 是前缀匹配，DEBUG_LED 5、
@@ -39,7 +43,13 @@ _DEFINE_RE = re.compile(r"^\s*#\s*define\s+([A-Za-z_]\w*)\s+(.+?)\s*$")
 _SKIP_NAME_RE = re.compile(
     r"^(?:_|CONFIG_|ESP_|ARDUINO|LOG_|APP_LOG|HAS_|ENABLE_|USE_|SIZE_|LEN_|MAX_|MIN_)"
     r"|(?:_|^)(?:LEVEL|BAUD|RATE|FREQ|CLOCK|TIMEOUT|DELAY|PERIOD|INTERVAL|COUNT"
-    r"|SIZE|LEN|MAX|MIN|STACK|PRIORITY|QUEUE|BUF|MS|HZ|KHZ|MHZ|VERSION|REV|BUILD|PART)$",
+    r"|SIZE|LEN|MAX|MIN|STACK|PRIORITY|QUEUE|BUF|MS|HZ|KHZ|MHZ|VERSION|REV|BUILD|PART)$"
+    # 配置词的第二种形态：语义后缀（LED_ON / LED_ACTIVE_LOW / BUTTON_DEBOUNCE）。
+    # 这些值的含义是"灯的开关状态/去抖毫秒数"，不是脚号；不收进来它们会被
+    # 当成引脚报 PIN_NOT_IN_SCHEMATIC，把 --strict 卡红（第二十六轮评审实测）。
+    # 仍然只认词尾，LED_PIN / BUTTON_PIN 这类真引脚宏不受影响。
+    r"|(?:_|^)(?:ON|OFF|LOW|HIGH|MASK|BIT|SHIFT|POS|STATE|MODE|POLARITY|ACTIVE"
+    r"|DEBOUNCE|TIME|COLOR|COLOUR|BRIGHTNESS|DUTY)$",
 )
 
 # 别名判定：宏名里带这些后缀说明同一只脚的第二种写法
@@ -114,6 +124,10 @@ _GPIO_CAST = re.compile(r"^\(+\s*(?:gpio_num_t|uint(?:8|16|32)_t|int)\s*\)+\s*(.
 _GPIO_NUM_MACRO = re.compile(r"^GPIO_NUM_(\d{1,3})$")
 _GPIO_SHORT = re.compile(r"^GPIO(\d{1,3})$")
 _PORT_NAME = re.compile(r"^P([A-K])(\d{1,2})$")
+# 瑞萨 RA 的引脚名：P004 / P100 / P1004 / P1515。端口 1-2 位、脚号定长两位，
+# 是 FSP 手册与符号库里的写法（BSP_IO_PORT_10_PIN_04 归一成 P1004）。
+# 与 _PORT_NAME 的字母口是两套编号体系：这里 P 后面全是数字，不能混成一条正则。
+_RA_NAME = re.compile(r"^P(\d{1,2})(\d{2})$")
 _NRF_NAME = re.compile(r"^P(\d)\.(\d{1,2})$")
 # Zephyr 的 nRF 写法：NRF_GPIO_PIN_MAP(0, 4) / NRF_PIN(0, 5)。端口与脚号写在参数里，
 # 归一成与 _NRF_NAME 同一种 P0.04 形态（脚号补两位），否则同一只脚两种写法对不上。
@@ -378,6 +392,11 @@ def normalize_pin_value(value: str) -> tuple[str, str] | None:
     m = _PORT_NAME.match(v)
     if m:
         return v.upper(), "port_name"
+    m = _RA_NAME.match(v)
+    if m:
+        # 瑞萨 RA 的 P1004（端口 10、脚号 04）。原样大写返回，比较层逐字比：
+        # 这是 FSP 手册与符号库的写法，不补零也不去零。
+        return v.upper(), "ra_name"
     m = _AVR_REG.match(v)
     if m:
         # AVR 惯写寄存器名：PORTD2 / PIND2 / DDRB5 都是"D/B 口 2/5 号脚"。
@@ -822,18 +841,41 @@ def _eval_cond(kind: str, expr: str, defines: dict[str, str]) -> bool | None:
         name = _IDENT_RE.match(text)
         if not name:
             return None
-        hit = name.group(0) in defines
-        return hit if kind == "ifdef" else not hit
+        # 三态：名字不在表里 = 确定没定义；值是 None = 可能定义（来自求不出的
+        # 分支），不能替用户选一边——选错了整段引脚定义就按错的分支算。
+        key = name.group(0)
+        if key not in defines:
+            return kind == "ifndef"
+        if defines[key] is None:
+            return None
+        return kind == "ifdef"
+
+    unknown = False
 
     def _defined(m: re.Match) -> str:
-        return "1" if (m.group(1) or m.group(2)) in defines else "0"
+        nonlocal unknown
+        key = m.group(1) or m.group(2)
+        if key not in defines:
+            return "0"
+        if defines[key] is None:
+            unknown = True
+            return "0"
+        return "1"
 
     text = _DEFINED_CALL.sub(_defined, text)
     unknown = False
 
     def _ident(m: re.Match) -> str:
         nonlocal unknown
-        val = defines.get(m.group(0))
+        key = m.group(0)
+        if key not in defines:
+            # 源码里没定义 ≠ 编译时没有：BOARD_REV / FEATURE 这类开关通常由
+            # 构建系统 -D 传入，源码里看不见。按 C 语义当 0 判"确定假"，会把
+            # rev1 的引脚定义当成不存在（第二十六轮评审实测到的假红）。
+            # 所以当"求不出"，交给 --define 显式指定。
+            unknown = True
+            return "0"
+        val = defines[key]
         if val is None:
             unknown = True
             return "0"
@@ -1014,9 +1056,19 @@ def _scan_text(text: str, filename: str, scan: FirmwareScan,
                     stack.pop()
             elif kind == "undef":
                 name = expr.split()[0] if expr.split() else ""
-                known.pop(name, None)
-                # #undef 之后的旧定义不再代表现状，别留在宏表里当"现在写着"
-                scan.pins = [p for p in scan.pins if p.macro != name]
+                if _active():
+                    known.pop(name, None)
+                    # #undef 之后的旧定义不再代表现状，别留在宏表里当"现在写着"
+                    scan.pins = [p for p in scan.pins if p.macro != name]
+                elif name:
+                    # 求不出的分支里的 #undef 不能真删：那条分支可能根本没编进去，
+                    # 删了就变成"固件里没有这个宏"的假绿（评审实测 #if 0 里的
+                    # #undef 把 LED_CTRL 整条吞掉，报告只剩一条 info、退出码 0）。
+                    # 标成"可能已撤下"，引用它的条件按三态处理，引脚留 conditional。
+                    known[name] = None
+                    for p in scan.pins:
+                        if p.macro == name:
+                            p.conditional = True
             else:
                 _push_cond(stack, kind, expr, known)
             continue
@@ -1027,11 +1079,30 @@ def _scan_text(text: str, filename: str, scan: FirmwareScan,
                 continue  # 确定不编译的分支：#if 0 里的旧定义、#else 的另一半
             macro, value = m.group(1), m.group(2).strip()
             # 记进已知宏表：后面的 #if 才求得出值。值不是数字也照记（#ifdef 只问在不在）
-            if value and re.fullmatch(r"\d+[uUlL]{0,3}", value):
+            if not _active():
+                # 求不出的分支里的定义不能当"确定已知"：把它写进 known 会让
+                # 下游 #ifdef 判成确定生效，另一分支的值被当成错的（评审实测
+                # #if UNKNOWN 里的 FEATURE 1 让 #else 的 7 报成 PIN_NUMBER_MISMATCH）。
+                if macro not in known:
+                    known[macro] = None
+            elif value and re.fullmatch(r"\d+[uUlL]{0,3}", value):
                 known[macro] = value.rstrip("uUlL")
             else:
-                known.setdefault(macro, value)
+                known[macro] = value
             _accept(macro, value, lineno, not _active())
+            continue
+
+        empty = _DEFINE_EMPTY_RE.match(line)
+        if empty:
+            # 空值定义（特性开关 / 头文件卫哨）：不是引脚，但"这个名字存在"
+            # 必须记档，否则 #ifdef FEATURE 会把整段分支判成不编译。
+            if not _maybe():
+                continue
+            name = empty.group(1)
+            if _active():
+                known[name] = ""
+            else:
+                known.setdefault(name, None)
             continue
 
         # 8051 的位声明：sbit LED = P1^0;  是 Keil C51 的关键字扩展，
@@ -1362,7 +1433,7 @@ def check(
 
     # ---- 2) 逐宏核对 ----
     for fp in firmware_pins:
-        guess_net, hint_desig = _macro_target(fp.macro, doc, prefix)
+        guess_net, hint_desig, guessed = _macro_target_ex(fp.macro, doc, prefix)
         # 宏名前缀歧义：宏名没认领到网络，但前缀命中一组网络（LED 同时命中
         # LED_CTRL + LED_STATUS）。此时用固件脚号在原理图里实际挂的网络消歧；
         # 脚号不在这组里就取第一条继续核对，让逐宏比较按真实脚号报
@@ -1378,6 +1449,7 @@ def check(
                             for rec in sch_by_net.get(_norm(n), []))),
                     hits[0],
                 )
+                guessed = True
         sch_entries = sch_by_fw.get(_norm(fp.pin), [])
         entry = next((e for e in sch_entries if not _is_alias(fp)), sch_entries[0] if sch_entries else None)
 
@@ -1520,24 +1592,69 @@ def check(
                             )
                         )
                     else:
-                        conflicts.append(
-                            Conflict(
-                                code="PIN_NUMBER_MISMATCH",
-                                severity="error",
-                                macro=fp.macro,
-                                firmware_pin=fp.pin,
-                                schematic_pin="{}.{}".format(d, num),
-                                net=net,
-                                message="{0} 指向网络 {1}，原理图上该网络挂在 {2}.{3}（脚名 {4}，应写 {5}），固件写的是 {6}".format(
-                                    fp.macro, net, d, num, _pin_name(pin_lookup, d, num),
-                                    _expected_value(pin_lookup, d, num), fp.pin),
-                                fix="把 {} 改成原理图上的编号 {}".format(
-                                    fp.macro, _expected_value(pin_lookup, d, num)),
-                                file=fp.file,
-                                line=fp.line,
-                                expected=_expected_value(pin_lookup, d, num),
+                        expected = _expected_value(pin_lookup, d, num)
+                        if guessed and expected is not None:
+                            # 宏名只是网络名的前缀（LED -> LED_CTRL），这条映射是
+                            # 猜的：同一份固件里 "#define LED 1" 完全可能表示
+                            # "LED 开关状态"。仍然报 error（真漂移不能变绿），
+                            # 但 expected 留空——fix 只认明确给出的应写值，
+                            # 猜出来的值绝不进自动修复。
+                            conflicts.append(
+                                Conflict(
+                                    code="PIN_NUMBER_MISMATCH",
+                                    severity="error",
+                                    macro=fp.macro,
+                                    firmware_pin=fp.pin,
+                                    schematic_pin="{}.{}".format(d, num),
+                                    net=net,
+                                    message="{0} 只有网络名 {1} 的前缀对得上（推测映射），原理图上该网络在 {2}.{3}，若 {0} 确实指这只脚应写 {4}；宏名若另有含义（如开关状态）请改名".format(
+                                        fp.macro, net, d, num, expected),
+                                    fix="确认 {0} 是引脚宏后改成与网络名完全一致的写法（如 BOARD_{1}_{2}）；推测映射不做自动修复".format(
+                                        fp.macro, d, net),
+                                    file=fp.file,
+                                    line=fp.line,
+                                    expected=None,
+                                )
                             )
-                        )
+                        elif expected is None:
+                            # 规则缺口：知道"这只脚该由固件认领"，但不知道
+                            # 该写成什么。宁可报"待补规则"也不猜一个值——
+                            # 猜出来的值会进 fix，把对的代码改错。
+                            conflicts.append(
+                                Conflict(
+                                    code="FIRMWARE_PIN_UNRESOLVED",
+                                    severity="warn",
+                                    macro=fp.macro,
+                                    firmware_pin=fp.pin,
+                                    schematic_pin="{}.{}".format(d, num),
+                                    net=net,
+                                    message="{0}={1} 指向网络 {2}，但规则表里没有把 {3}.{4}（脚名 {5}）换算成固件引脚号的规则，无法判断 {1} 对不对".format(
+                                        fp.macro, fp.pin, net, d, num,
+                                        _pin_name(pin_lookup, d, num)),
+                                    fix="在 pin-rules.json 的 familyRules 里补一条覆盖该脚名的 match.pinName 规则；补上之前本条不做自动修复",
+                                    file=fp.file,
+                                    line=fp.line,
+                                    expected=None,
+                                )
+                            )
+                        else:
+                            conflicts.append(
+                                Conflict(
+                                    code="PIN_NUMBER_MISMATCH",
+                                    severity="error",
+                                    macro=fp.macro,
+                                    firmware_pin=fp.pin,
+                                    schematic_pin="{}.{}".format(d, num),
+                                    net=net,
+                                    message="{0} 指向网络 {1}，原理图上该网络挂在 {2}.{3}（脚名 {4}，应写 {5}），固件写的是 {6}".format(
+                                        fp.macro, net, d, num, _pin_name(pin_lookup, d, num),
+                                        expected, fp.pin),
+                                    fix="把 {} 改成 {}".format(fp.macro, expected),
+                                    file=fp.file,
+                                    line=fp.line,
+                                    expected=expected,
+                                )
+                            )
                 continue
 
             conflicts.append(
@@ -1697,16 +1814,23 @@ def _pin_name(pin_lookup: dict[tuple[str, str], dict], designator: str, number: 
     return pin["name"] if pin else "?"
 
 
-def _expected_value(pin_lookup: dict[tuple[str, str], dict], designator: str, number: str) -> str:
-    """固件里"应该写成什么"：规则给出的固件引脚名优先，没有才退回物理脚号。
+def _expected_value(
+    pin_lookup: dict[tuple[str, str], dict], designator: str, number: str
+) -> str | None:
+    """固件里"应该写成什么"：只认规则给出的固件引脚名。
 
-    ESP32 上两者恰好都是 4，所以以前拿脚号当答案没暴露；STM32 的 PA5 在
-    物理脚号 2 上，拿 2 去改固件就把人代码改坏了（评审实测到的那条）。
+    ESP32 上物理脚号与固件编号恰好都是 4，所以早期拿脚号兜底没暴露问题；
+    STM32 的 PA5 在物理脚号 2 上，拿 2 去改固件就把人代码改坏了。
+
+    规则缺口（firmwarePin 为空）时返回 None，**绝不退回物理脚号**：
+    瑞萨 RA 的 BSP_IO_PORT_10_PIN_04 归一成 P1004，规则只覆盖两位端口时
+    firmwarePin 为空，退回脚号 1 会把正确代码改成 BOARD_U1_LED 1 并复验
+    仍报错——用户代码被改坏，还看不出是谁干的（第二十六轮评审实测）。
     """
     pin = pin_lookup.get((designator, number))
     if pin and pin.get("firmwarePin"):
         return str(pin["firmwarePin"])
-    return str(number)
+    return None
 
 
 def _desig_tokens(doc: dict[str, Any]) -> list[str]:
@@ -1756,17 +1880,21 @@ def _is_alias(fp: FirmwarePin) -> bool:
     return bool(_ALIAS_SUFFIX.search(fp.macro))
 
 
-def _macro_target(
+def _macro_target_ex(
     macro: str, doc: dict[str, Any], prefix: str = DEFAULT_PREFIX
-) -> tuple[str | None, str | None]:
-    """把宏名反推回 (网络名, 位号)。位号只在宏名显式带了它时返回。
+) -> tuple[str | None, str | None, bool]:
+    """把宏名反推回 (网络名, 位号, 是否靠前缀简写猜的)。
 
-    多主控共用同名网络时，BOARD_U1_LED_CTRL 必须落在 U1 上，
-    不能因为遍历顺序落到 U3 去——那叫串控。
+    位号只在宏名显式带了它时返回。多主控共用同名网络时，BOARD_U1_LED_CTRL
+    必须落在 U1 上，不能因为遍历顺序落到 U3 去——那叫串控。
+
+    第三个返回值是"这条映射有多硬"：False = 宏名整段（或剥掉位号后）就是
+    网络名；True = 只靠"网络名以宏名为前缀"猜出来的（LED -> LED_CTRL）。
+    猜出来的映射可以报告，但不能进自动修复——见 fix 的白名单。
     """
     nets = [s["net"] for s in doc["signals"]]
     if not nets:
-        return None, None
+        return None, None, False
     desigs = [c["designator"] for c in doc["controllers"]]
     bodies = [macro]
     if prefix and macro.startswith(prefix):
@@ -1777,13 +1905,32 @@ def _macro_target(
             head = re.sub(r"[^0-9A-Za-z]+", "_", d).strip("_").upper() + "_"
             if body.startswith(head):
                 cand = body[len(head):]
-                hit = _match_net(cand, nets)
+                hit = _match_net(cand, nets, shorthand=False)
                 if hit:
-                    return hit, d
-        hit = _match_net(body, nets)
+                    return hit, d, False
+        hit = _match_net(body, nets, shorthand=False)
         if hit:
-            return hit, hint
-    return None, hint
+            return hit, hint, False
+    # 整段匹配都不中，再允许一次前缀简写（只此一次，且标记为猜的）
+    for body in bodies:
+        for d in sorted(desigs, key=len, reverse=True):
+            head = re.sub(r"[^0-9A-Za-z]+", "_", d).strip("_").upper() + "_"
+            if body.startswith(head):
+                cand = body[len(head):]
+                hit = _match_net(cand, nets, shorthand=True)
+                if hit:
+                    return hit, d, True
+        hit = _match_net(body, nets, shorthand=True)
+        if hit:
+            return hit, hint, True
+    return None, hint, False
+
+
+def _macro_target(
+    macro: str, doc: dict[str, Any], prefix: str = DEFAULT_PREFIX
+) -> tuple[str | None, str | None]:
+    net, desig, _guessed = _macro_target_ex(macro, doc, prefix)
+    return net, desig
 
 
 def _macro_to_net(macro: str, doc: dict[str, Any], prefix: str = DEFAULT_PREFIX) -> str | None:
@@ -1824,7 +1971,13 @@ def _prefix_hits(candidate: str, nets: list[str]) -> list[str]:
     return hits
 
 
-def _match_net(candidate: str, nets: list[str]) -> str | None:
+def _match_net(candidate: str, nets: list[str], *, shorthand: bool = True) -> str | None:
+    """宏名 -> 网络名。shorthand=False 时不做"前缀简写"猜测。
+
+    前缀简写（LED -> LED_CTRL）能救回手写简写的工程，但它是猜：工程里只有
+    一条 LED_CTRL 时，配置宏 LED 也会被认成那只脚，fix 就会把
+    "#define LED 1" 改成 7——语义完全变了。所以简写命中只报告不自动改。
+    """
     norm = re.sub(r"[^0-9A-Za-z]+", "_", candidate).strip("_").upper()
     if not norm:
         return None
@@ -1851,6 +2004,8 @@ def _match_net(candidate: str, nets: list[str]) -> str | None:
     # 前缀简写：宏名是网络名的前几段（LED -> LED_CTRL、BUTTON -> BUTTON_IN）。
     # 只在唯一命中时采用；LED 同时对应 LED_CTRL 和 LED_A 时不猜，交给降级判定
     # 按脚号处理。第一段至少 3 字符，免得 IO 这种短前缀把 IO4/IO5 全吞进来。
+    if not shorthand:
+        return None
     cparts = [p for p in norm.split("_") if p]
     if not cparts or len(cparts[0]) < 3:
         return None

@@ -125,10 +125,34 @@ def tool_gen(args: dict[str, Any]) -> dict[str, Any]:
     controllers = [d.strip() for d in (_opt_str(args, "controller") or "").split(",") if d.strip()] or None
     contract = build_contract(snap, rules, controller_designators=controllers)
 
+    # 契约本身有 error 时不能静默生成：CLI 会退 2 并报 NO_CONTROLLER，MCP 若
+    # 回一份只有 banner 的空头文件，Agent 会当成"生成成功"往下走。
+    errors_ = [i for i in contract.issues if getattr(i, "severity", "") == "error"]
+    if errors_:
+        detail = "；".join("[{}] {}".format(i.code, i.message) for i in errors_)
+        raise ToolError("契约有 {} 条 error，未生成头文件：{}".format(len(errors_), detail))
+
     fmt = _opt_str(args, "format", "c")
     prefix = _opt_str(args, "prefix", "BOARD_") or "BOARD_"
+    # 复用 CLI 的 --prefix 校验：'my-' 拼出 #define my-U1_LED_CTRL，要等编译器
+    # 报错才回头查，所以在入口就拦。
+    from .cli import _display_path, _resolve_rules, _rules_sha, _valid_prefix
+
+    try:
+        prefix = _valid_prefix(prefix)
+    except Exception as exc:  # argparse.ArgumentTypeError
+        raise ToolError(str(exc)) from exc
+    rules_file = _resolve_rules(_opt_str(args, "rules"))
+    rules_sha = _rules_sha(_opt_str(args, "rules"))
+    rules_shown = _display_path(rules_file) if rules_file.exists() else "-"
     if fmt == "c":
-        text = render_header(contract, prefix=prefix, filename=Path(_opt_str(args, "filename", "board_pins.h") or "board_pins.h").name)
+        text = render_header(
+            contract,
+            prefix=prefix,
+            rules_sha=rules_sha,
+            rules_path=rules_shown,
+            filename=Path(_opt_str(args, "filename", "board_pins.h") or "board_pins.h").name,
+        )
     elif fmt == "md":
         text = render_markdown(contract)
     elif fmt == "pio":
@@ -181,8 +205,15 @@ def tool_check(args: dict[str, Any]) -> dict[str, Any]:
         "macrosScanned": len(scan.pins),
         "pcbChecked": snap.pcb_available,
         "conflicts": [c.to_dict() for c in conflicts],
+        # 跳过的宏与条件定义要露出来：CLI 会打印这些 note，MCP 原来只回
+        # macrosScanned，Agent 不知道有一行没算进去（评审判定"看着成功"）。
+        "notes": scan.notes,
+        "skippedDefines": scan.skipped_defines,
+        "conditionalMacros": sum(1 for p in scan.pins if p.conditional),
         "summary": {
             "macros": len(scan.pins),
+            "skippedDefines": scan.skipped_defines,
+            "conditionalMacros": sum(1 for p in scan.pins if p.conditional),
             "errors": sum(1 for c in conflicts if c.severity == "error"),
             "warnings": sum(1 for c in conflicts if c.severity == "warn"),
             "info": sum(1 for c in conflicts if c.severity == "info"),
@@ -202,6 +233,9 @@ def tool_contract(args: dict[str, Any]) -> dict[str, Any]:
         "summary": doc["summary"],
         "controllers": doc["controllers"],
         "signals": doc["signals"],
+        # 不猜编号的前提是"哪几只脚没猜出来"要能被看见：summary.unresolved
+        # 只有计数，明细原来在 MCP 侧被整个丢掉。
+        "unresolved": doc["unresolved"],
         "issues": doc["issues"],
     })
 

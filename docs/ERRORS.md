@@ -58,6 +58,7 @@ warn 和 info 不阻断。
 | <a id="firmware_conditional_define"></a>[FIRMWARE_CONDITIONAL_DEFINE](#firmware_conditional_define) | warn | 宏定义落在 #if/#ifdef 分支里且分支求不出来，无法判定哪条生效 | 用 --define KEY=VAL 指定活动分支后重跑；或把分支定义挪到独立头文件 |
 | <a id="firmware_pin_duplicate"></a>[FIRMWARE_PIN_DUPLICATE](#firmware_pin_duplicate) | error | 固件引脚号被指向不同网络的多个宏占用 | 给其中一个宏换脚 |
 | <a id="pin_number_mismatch"></a>[PIN_NUMBER_MISMATCH](#pin_number_mismatch) | error | 固件写的引脚号和原理图对不上 | 按 fix 建议的编号改，或 pincontract fix --apply |
+| <a id="firmware_pin_unresolved"></a>[FIRMWARE_PIN_UNRESOLVED](#firmware_pin_unresolved) | warn | 这只脚该由固件认领，但规则表没把脚名换算成固件引脚号，无法判断对错 | 在 pin-rules.json 的 familyRules 补一条覆盖该脚名的 match.pinName；补上之前不做自动修复 |
 | <a id="pin_not_in_schematic"></a>[PIN_NOT_IN_SCHEMATIC](#pin_not_in_schematic) | warn | 原理图上没有这个固件引脚号 | 确认这个宏是不是多余的 |
 | <a id="pin_spare_stale"></a>[PIN_SPARE_STALE](#pin_spare_stale) | warn | 头文件把已接网络的脚当成空闲脚，头文件旧了 | 重新 gen 头文件 |
 | <a id="firmware_pin_on_reserved"></a>[FIRMWARE_PIN_ON_RESERVED](#firmware_pin_on_reserved) | error | 固件脚接在原理图的保留脚上 | 改接到可分配脚 |

@@ -913,7 +913,7 @@ def cmd_explain(args: argparse.Namespace) -> int:
     if not isinstance(report, dict):
         # 顶层是数组时原来会在取字段处抛 AttributeError: list has no get，
         # 用户看到的是栈而不是"你给的不是 check 报告"。
-        print(f"报告顶层不是对象（{args.report}）：拿到的是 {type(report).__name__}，要 pincontract check --format json 的产物", file=sys.stderr)
+        print(f"报告顶层不是对象（{args.report}）：拿到的是 {type(report).__name__}，要 pincontract check --json FILE 的产物", file=sys.stderr)
         return 1
     if getattr(args, "offline", False):
         record = run_offline(report)  # 不联网、不需要 key 的兜底通道

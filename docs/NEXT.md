@@ -1,4 +1,124 @@
-# 当前状态（2026-12-13 更新，含 P0/P1 全部功能 + 展示与 CI 三件套 + selfcheck 一键验收 + 立项自证 + 页面数据驱动 + 展示层修复 + 审计修复必修 1-5 与建议修 6-13 + PCB 对账机械焊盘降级与 PCB 文档自动发现 + 固件侧设备树回流 + 真机现场再造 + 第二轮评审的误判与假绿修复 + 第十九轮证据链与数据完整性修复 + MCP 接入口 + 六组共十四类真实固件方言，v0.22.0）
+# 当前状态（2026-12-13 更新，含 P0/P1 全部功能 + 展示与 CI 三件套 + selfcheck 一键验收 + 立项自证 + 页面数据驱动 + 展示层修复 + 审计修复必修 1-5 与建议修 6-13 + PCB 对账机械焊盘降级与 PCB 文档自动发现 + 固件侧设备树回流 + 真机现场再造 + 第二轮评审的误判与假绿修复 + 第十九轮证据链与数据完整性修复 + MCP 接入口 + 六组共十四类真实固件方言 + 第二十七轮安全修复，v0.23.0）
+
+## 第二十七轮：会把对的代码改坏，比报错更糟（v0.23.0）
+
+这一轮评审报的六类问题里，前两条不是「算错了」，是「算错了还动手改」。
+`fix` 的承诺是「答案唯一才动手」，规则缺口下这个承诺原来不成立。
+
+### 一、规则缺口拿物理脚号兜底（最危险）
+
+```c
+#define BOARD_U1_LED BSP_IO_PORT_10_PIN_04
+```
+
+瑞萨 RA 的这只脚归一成 `P1004`。规则表原来只收两位端口，`P1004` 匹配不上，`firmwarePin` 为空。
+`_expected_value` 于是退回物理脚号，报「应写 1」，`fix --apply` 把正确代码改成两行：
+原来那行留着，下面多出一行 `#define BOARD_U1_LED 1`。改完复验还报错，代码已经废了。
+
+这不是瑞萨专属——任何「契约脚没有 firmwarePin」的规则缺口都这样。
+
+**改法**：`_expected_value` 在 `firmwarePin` 为空时返回 `None`，绝不退回脚号；
+`check` 出 `FIRMWARE_PIN_UNRESOLVED`（warn，`expected=None`，fix 指向补规则），`fix` 自动跳过。
+同时把瑞萨规则补成覆盖一位或两位端口（P004 / P100 / P1004 / P1515 全过），
+`roles._GPIO_NAME_RE` 认 `P` 加三到四位数字，新增 `fixtures/case11-renesas-ra6m-port10.json`
+（端口 10 与 15 各挂一只脚）。
+
+### 二、泛名宏的前缀简写也在自动改
+
+工程里只有一条 `LED_CTRL` 网络时，`#define LED 1` 会被前缀简写映射过去，
+报 `PIN_NUMBER_MISMATCH` 并自动改成 `#define LED 7`。`LED` 在简单固件里常是「开关状态」，
+这次改写是错的。
+
+**改法**：`_match_net` 加 `shorthand` 开关，新增 `_macro_target_ex` 返回 `guessed`；
+简写命中的冲突仍然报 error（真漂移不能变绿），但 `expected=None`、`fix.plan` 不给 patch。
+精确宏名（`BOARD_U1_LED_CTRL`）照旧给 patch。
+
+### 三、条件编译三处求值漏洞
+
+| 写法 | 原来 | 现在 |
+|---|---|---|
+| `#undef` 在 `#if 0` 里 | 照样删掉宏，宏无声消失 | 只在确定生效分支删；maybe 分支把宏标 conditional |
+| 未知分支里的 `#define FEATURE` | 写进 `known`，`#ifdef FEATURE` 被当确定成立 | 只记「可能定义」，引用时返回 `None` |
+| `#define FEATURE`（空值） | 定义正则要求有值，整条丢弃 | 单独识别，确定生效时记入 `known`（值空），不当引脚 |
+
+另外 `_eval_cond` 里未定义的标识符原来按 C 语义判「确定假」，导致 `#if BOARD_REV == 1`
+把 rev1 分支当不存在（假红）。改成返回 `None`——`BOARD_REV` 由构建系统 `-D` 传入，源码里看不见。
+
+### 四、配置后缀宏被当引脚
+
+`LED_ON` / `LED_MASK` / `LED_ACTIVE_LOW` / `BUTTON_DEBOUNCE` 原来四个都进 pins，
+前三个报 `PIN_NOT_IN_SCHEMATIC`、`BUTTON_DEBOUNCE=20` 撞 USB_D+ 报保留脚误用。
+默认 CI 不红，`--strict` 会红，报告也被噪声淹。
+
+`_SKIP_NAME_RE` 补语义后缀（ON/OFF/LOW/HIGH/MASK/BIT/SHIFT/POS/STATE/MODE/POLARITY/
+ACTIVE/DEBOUNCE/TIME/COLOR/COLOUR/BRIGHTNESS/DUTY），跳过时留 note（静默吞掉同样是假绿）。
+
+### 五、MCP 工具层的「看着成功」
+
+| 问题 | 改法 |
+|---|---|
+| `pincontract_gen` 契约有 error 仍 `isError:false` | 有 error issue 就 `ToolError`，附 issue 摘要 |
+| `prefix` 直接透传，`my-` 也能生成非法宏名 | 复用 `cli._valid_prefix`，非法转 ToolError |
+| banner 永远写 `fixtures/pin-rules.json (-)` | 传 `rules_sha` / `rules_path`，与 CLI 一致 |
+| `pincontract_contract` 丢 `unresolved` | payload 加回该字段（「不猜编号」最该暴露的数据） |
+| `pincontract_check` 丢 `notes` | 加 `notes` / `skippedDefines` / `conditionalMacros` |
+
+### 六、小修
+
+`explain` 的报错文案写「要 `check --format json` 的产物」，`check` 没有 `--format`，
+实际是 `--json FILE`。用户照提示敲会直接 argparse 失败。
+
+### 七、补规则之后才暴露的第三个洞：工具自己写出的脚名认不回来
+
+瑞萨规则补成两位端口之后，`check` 能正确报「应写 P1004」。但跑 `fix --apply` 走完整条闭环时发现：
+
+```
+$ python -m pincontract fix fixtures/case11-renesas-ra6m-port10.json --firmware out/c22-apply --apply
++ #define BOARD_U1_SENSOR_IRQ  "P1004"
+复验：剩余 0 条 error
+
+$ python -m pincontract check fixtures/case11-renesas-ra6m-port10.json --firmware out/c22-apply
+扫到 0 个引脚宏，这次一条差异都没比对
+[exit 1]
+```
+
+`fix` 写出的 `"P1004"`，`scan_firmware` 自己认不出来。原因是 `normalize_pin_value` 里
+只有 `_PORT_NAME`（`^P([A-K])(\d{1,2})$`，字母口）与 `_RENESAS_PIN`（`BSP_IO_PORT_xx_PIN_yy`，
+FSP 宏形态）两条路，**没有一条认裸的 `P1004`**。于是：
+
+1. `fix` 写出一个自己扫不到的脚名，复验直接退 1（「没比成」）；
+2. 更糟的是这个洞在规则补上之前就存在——用户手写 `#define LED P1004` 也会被丢进 `unparsed`。
+
+**改法**：新增 `_RA_NAME = re.compile(r"^P(\d{1,2})(\d{2})$")` 与 `"ra_name"` 归一分支，
+原样大写返回（FSP 手册与符号库就是 `P1004`，不补零不去零）。这条排在 `_PORT_NAME` 之后，
+两者不冲突：`PA5` 走字母口，`P1004` 走数字口。
+
+修完重跑同一条闭环：
+
+```
+$ python -m pincontract fix fixtures/case11-renesas-ra6m-port10.json --firmware out/c22-apply --apply
+已改写 1 个文件（1 处）
+复验：剩余 0 条 error
+
+$ python -m pincontract check fixtures/case11-renesas-ra6m-port10.json --firmware out/c22-apply
+扫了 1 个引脚宏，发现 5 条差异
+  ...（只剩 5 条 SIGNAL_MISSING_IN_FIRMWARE info）
+[exit 0]
+```
+
+**教训**：`fix` 的输出必须能被自己的 `check` 吃回去。这条闭环以前只在 STM32 的 `PA5`
+上验过（`_PORT_NAME` 认），换成数字端口就断。以后加任何归一分支，都要顺手跑一遍
+「gen 出来 → check 回去」和「fix 改完 → check 回去」。
+
+### 数字
+
+| 项 | v0.22.0 | v0.23.0 |
+|---|---|---|
+| 单元测试 | 674 | 695 |
+| 覆盖率 | 87%（4693 语句漏 631） | 87%（4763 语句漏 633） |
+| 诊断码 | 50 | 51 |
+| 引脚规则家族 | 9 | 9（瑞萨那条扩到两位端口） |
+| 测试快照 | 11 个 | 13 个（新增 case11 端口 10/15、case12 规则缺口） |
 
 ## 第二十六轮：认不出的那半边会把另一半带坏（v0.22.0）
 
@@ -1182,7 +1302,7 @@ pcbcheck 直接 import 并复用 is_mcu，主控清单与契约、--list-control
   新增 ruff lint job；矩阵扩到 ubuntu/windows × 3.10–3.13；覆盖率门禁 85%（当前 88.75%）。
 
 新增回归用例在 `tests/test_robustness.py`（33 条）与 `tests/test_ingest_edges.py`（29 条），
-每条对应评审里的一项。文档口径（版本 0.22.0 / 当前测试数 674 / 覆盖率 87%（4693 语句漏 631）/ 成片 17 幕 3 分 50 秒）已统一；上文各历史段落保留当时实测数。
+每条对应评审里的一项。文档口径（版本 0.23.0 / 当前测试数 695 / 覆盖率 87%（4763 语句漏 633）/ 成片 17 幕 3 分 50 秒）已统一；上文各历史段落保留当时实测数。
 
 ## 视频已重录并上线（当时 main = 2373b39，CI 两条 success）
 

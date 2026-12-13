@@ -2,7 +2,7 @@
 
 以下所有输出为 2026-12-07 在仓库根目录实测采集，非构造文本；退出码为命令本身返回值。
 测试版本：`python -m pincontract --version` = pincontract 0.22.0（commit 随本轮改动更新）。
-单元测试 674 条全绿（其中 4 条 bash 行为用例在本机 WSL 环境自动跳过，CI 的 ubuntu 真跑）：`python -m unittest discover -s tests`。
+单元测试 695 条全绿（其中 4 条 bash 行为用例在本机 WSL 环境自动跳过，CI 的 ubuntu 真跑）：`python -m unittest discover -s tests`。
 
 ## 案例矩阵
 
@@ -27,6 +27,7 @@
 | C19 | **第四组真实固件方言** | PIC 位寻址 SFR（`LATBbits.LATB3` / `PORTA.RA2`）与裸脚名都能认，不折进 STM32 的 `PA2` | 见 C19 节两条命令 | 0 / 2 |
 | C20 | **第五组真实固件方言** | MCUXpresso 的 `_GPIO` 后缀能配对；数字端口实例（`GPIO1` + `4U`）整对不收，不捏造假冲突 | 见 C20 节两条命令 | 0 / 1 |
 | C21 | **第六组真实固件方言** | XMC 逗号式与 Silabs 宏调用能认；端口别名（`CYBSP_LED_PORT` + `5`）整对不收，不教人把能编的代码改坏 | 见 C21 节四条命令 | 0 / 0 / 1 / 3 |
+| C22 | **规则缺口与高位端口** | 规则没覆盖的脚只报 warn、不给自动修复；瑞萨端口 10–15 补规则后能判对错 | 见 C22 节五条命令 | 0 / 0 / 2 / 3 / 0 |
 
 ## C1 干净工程正向生成
 
@@ -121,7 +122,7 @@ capture.py 在打开的嘉立创EDA工程上现场跑过 `sch read` → `gen`：
 
 ```
 $ python -m unittest discover -s tests
-Ran 674 tests (skipped=4)
+Ran 695 tests (skipped=4)
 OK
 ```
 
@@ -1233,3 +1234,107 @@ $ python -m pincontract fix fixtures/case5-stm32f103.json --firmware fixtures/fi
 不做跨文件宏展开。把 `CYBSP_LED_PORT` 追到 `#define CYBSP_LED_PORT GPIOA` 在技术上可行，
 但要在整个工程目录里建宏索引、处理 `#if` 分支与 include 顺序——那是编译器干的活，做半套
 会在分支切换的工程上报错位的端口。认不出就整对撤下并说清原因，比猜一个准。
+
+## C22 规则缺口与高位端口（瑞萨 RA 端口 10–15）
+
+评审报告的第一条是「未解析脚被物理脚号兜底，fix 会改坏代码」。这一节用瑞萨 RA 的端口 10
+复现并验证修法，顺带补上端口 10–15 的规则缺口。
+
+### 现象
+
+原理图上 U1.10 的脚名是 P1004（端口 10、脚号 04），固件写：
+
+```c
+#define BOARD_U1_SENSOR_IRQ  7
+```
+
+P1004 归一成脚名之后，规则表里没有能覆盖它的 match.pinName（renesas-ra-p 原来只写
+^P(\d)(\d{2})$，只管端口 0–9）。旧版 _expected_value 在 firmwarePin 为空时**退回物理脚号**，
+于是 check 报：
+
+```
+[ERROR] PIN_NUMBER_MISMATCH ... 应写 10，固件写的是 7
+```
+
+fix --apply 照着改成 10，改完复验还是错，代码已经被破坏。规则缺口不是「不知道对错」，
+而是被工具当成了「知道对错」。
+
+### 修法
+
+| 位置 | 改动 |
+|---|---|
+| lint.py 的 _expected_value | firmwarePin 为空时返回 None，不再退回物理脚号 |
+| lint.py 的 check | 三分支：精确映射给 PIN_NUMBER_MISMATCH（带 expected）；推测映射（前缀简写命中）仍报 error 但 expected=None；规则缺口报新码 FIRMWARE_PIN_UNRESOLVED（warn、expected=None） |
+| fix.py | 只认 c.expected 非空才改，两类新情况自动跳过 |
+| lint.py 新增 _RA_NAME | ^P(\d{1,2})(\d{2})$，P004 / P100 / P1004 / P1515 都能认 |
+| pin-rules.json 的 renesas-ra-p | ^P(\d)(\d{2})$ → ^P(\d{1,2})(\d{2})$，端口 10–15 归进同一条规则 |
+| roles.py 的 _GPIO_NAME_RE | 加 P\d{3,4}，RA 的空脚才认得出是 IO 而不是 unknown |
+
+### 真实输出
+
+规则缺口（fixtures/case12-renesas-rule-gap.json：U1.10 的脚名是 SIG7，任何规则都不覆盖）：
+
+```
+$ python -m pincontract check fixtures/case12-renesas-rule-gap.json --firmware fixtures/firmware/renesas-port10
+扫了 1 个引脚宏，发现 6 条差异
+  [WARN ] FIRMWARE_PIN_UNRESOLVED    app_pins.h:2   BOARD_U1_SENSOR_IRQ=7 指向网络 SENSOR_IRQ，
+         但规则表里没有把 U1.10（脚名 SIG7）换算成固件引脚号的规则，无法判断 7 对不对
+          -> 在 pin-rules.json 的 familyRules 里补一条覆盖该脚名的 match.pinName 规则；补上之前本条不做自动修复
+  ...（另有 5 条 SIGNAL_MISSING_IN_FIRMWARE info）
+[exit 0]
+```
+
+同一份工程跑 fix：
+
+```
+$ python -m pincontract fix fixtures/case12-renesas-rule-gap.json --firmware fixtures/firmware/renesas-port10
+没有可自动修的引脚号；剩下的差异需要人判断（网络名/角色问题）
+[exit 0]
+```
+
+补上端口 10 的规则之后（fixtures/case11-renesas-ra6m-port10.json，同一份固件）：
+
+```
+$ python -m pincontract check fixtures/case11-renesas-ra6m-port10.json --firmware fixtures/firmware/renesas-port10
+扫了 1 个引脚宏，发现 6 条差异
+  [ERROR] PIN_NUMBER_MISMATCH  app_pins.h:2  BOARD_U1_SENSOR_IRQ 指向网络 SENSOR_IRQ，
+         原理图上该网络挂在 U1.10（脚名 P1004，应写 P1004），固件写的是 7
+          -> 把 BOARD_U1_SENSOR_IRQ 改成 P1004
+  ...（另有 5 条 info）
+[exit 2]
+```
+
+```
+$ python -m pincontract fix fixtures/case11-renesas-ra6m-port10.json --firmware fixtures/firmware/renesas-port10
+--- fixtures\firmware\renesas-port10\app_pins.h:2
+- #define BOARD_U1_SENSOR_IRQ  7
++ #define BOARD_U1_SENSOR_IRQ  "P1004"
+  (PIN_NUMBER_MISMATCH：7 -> "P1004"（原理图 U1.10））
+
+共 1 处待改。加 --apply 才会写回文件。
+[exit 3]
+```
+
+写对的时候不报（fixtures/firmware/renesas-port10-fsp，固件用 FSP 的两位定长宏
+BSP_IO_PORT_10_PIN_04）：
+
+```
+$ python -m pincontract check fixtures/case11-renesas-ra6m-port10.json --firmware fixtures/firmware/renesas-port10-fsp
+扫了 1 个引脚宏，发现 5 条差异
+  ...（只有 5 条 SIGNAL_MISSING_IN_FIRMWARE info，没有 PIN_NUMBER_MISMATCH）
+[exit 0]
+```
+
+### 两处非显然判断
+
+- **"P1004" 带引号是既有设计，不是这一轮的 bug**。fix 与 gen 对非数字脚名一律落成字符串
+  字面量：P1004 这个标识符在固件里不保证有定义（要 FSP 头文件），写字符串至少能编过。
+  要比数值请用同一行生成的 _PIN 宏，或直接用 gen 出的头文件。
+- **推测映射（前缀简写）不降级成 warn**。#define LED 1 在只有一条 LED_CTRL 网络时会命中简写，
+  这确实可能是真漂移，所以仍报 PIN_NUMBER_MISMATCH error（不能变绿），但 expected=None，
+  fix 不动手——宏名叫 LED 的也可能是「LED 开关状态」这种配置宏，只凭前缀判断不了。
+
+### 回归测试
+
+tests/test_round26_safety.py 里 RuleGapTest 与 ShorthandTest 共 7 条，覆盖规则缺口不猜脚号、
+fix.plan 返回空、case11 端口 10/15 归一、写对时零差异、泛名宏不给 expected。

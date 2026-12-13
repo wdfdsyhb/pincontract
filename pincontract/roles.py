@@ -116,7 +116,8 @@ _ROLE_UNKNOWN = "unknown"
 # 脚名长得像 MCU 的通用 IO：没接信号时它就是"空着的可用脚"，
 # 不是"禁止改动"，两者对固件工程师的意义完全相反。
 _GPIO_NAME_RE = re.compile(
-    r"^(?:IO\d{1,2}|GPIO\d{1,2}|GP\d{1,2}|P[A-K]\d{1,2}|P\d\.\d{1,2})$", re.IGNORECASE
+    r"^(?:IO\d{1,2}|GPIO\d{1,2}|GP\d{1,2}|P[A-K]\d{1,2}|P\d{3,4}|P\d\.\d{1,2})$",
+    re.IGNORECASE,
 )
 
 
