@@ -58,6 +58,29 @@ _EXPR_OK = re.compile(r"^[\s0-9A-Za-z_()!<>=&|+\-*/%]+$")
 # C 里 08 / 09 不是合法八进制常量，编译器会直接报错；按引脚号收下等于替它猜。
 _BAD_OCTAL = re.compile(r"^0\d*[89]")
 
+# ---- C/C++ 常量声明：Arduino 与大量裸机工程根本不写 #define ----
+# 只认带整型类型的声明行（const uint8_t PIN_LED = 5; / static const int BUZ = 7;）。
+# 限定词那一组必须至少出现一个（const / constexpr / static），否则 int i = 0 这种
+# 文件级计数器会被当成引脚 0——见 _C_CONST_QUAL。
+_C_CONST_QUAL = re.compile(r"\b(?:const|constexpr|static)\b")
+_C_CONST_DECL = re.compile(
+    r"^\s*(?:(?:static|const|constexpr|inline|volatile|extern|unsigned|signed|short|long|register)\s+)*"
+    r"(?:uint8_t|uint16_t|uint32_t|uint64_t|int8_t|int16_t|int32_t|int64_t|u?int|char|bool|byte|word"
+    r"|size_t|gpio_num_t|pin_size_t|PinName|auto|double|float)"
+    r"\s+(.+?);\s*$"
+)
+# 单个声明子：NAME = VALUE。带 [] 的数组、指针、引用都匹配不上，直接不收。
+_CONST_PAIR = re.compile(r"^([A-Za-z_]\w*)\s*=\s*(.+)$")
+# 名字得像引脚才收：PIN_LED / LED_CTRL / BTN_A 这类带段边界的，
+# 以及 Arduino 惯用的 ledPin / btnPin 这种 camelCase 结尾。
+# 这条规则挡的是 const int bufferSize = 64; —— 收了它就会报"引脚 64"，
+# 一条明显错的结论比漏收更伤：用户看到就再也不信这个工具了。
+_PINISH_NAME = re.compile(
+    r"(?i)(?:^|_)(?:PIN|GPIO|IO|LED|BTN|BUTTON|BUZ|BUZZER|RELAY|SSR|REED"
+    r"|SDA|SCL|MOSI|MISO|SCK|CS|TX|RX|TXD|RXD|SWDIO|SWCLK|SWO|RESET|NRST)(?:$|_|\d)"
+    r"|[a-z](?:Pin|Led|Btn|Gpio|Buzzer)$"
+)
+
 # 按规则跳过的宏逐条记 note 的上限（与认不出的宏分开计数）
 _MAX_SKIP_NOTES = 20
 
@@ -95,6 +118,12 @@ _NRF_NAME = re.compile(r"^P(\d)\.(\d{1,2})$")
 _MSP_P = re.compile(r"^P(\d)_(\d{1,2})$")
 _GP_NAME = re.compile(r"^GP(\d{1,2})$")
 _IO_NAME = re.compile(r"^IO(\d{1,3})$")
+# AVR 惯写寄存器名而不是脚名：PORTD2 / PIND2 / DDRB5 都是"B 口 2 号脚"。
+# 只认带数字的写法；裸的 PORTD / PIND / DDRB 是整个端口，不是某只脚。
+# 大小写都要认：AVR 头文件里是 PORTD2，但库里/macro 拼出来的可能是 portd2。
+_AVR_REG = re.compile(r"^(?:PORT|PIN|DDR)([A-K])(\d{1,2})$", re.IGNORECASE)
+# 裸寄存器名 PORTB / PIND / DDRA 指整个端口（8 只脚），不是某一只脚。
+_AVR_PORT_ONLY = re.compile(r"^(?:PORT|PIN|DDR)[A-K]$")
 _STRING_LIT = re.compile(r'^"([^"]*)"$')
 _PLAIN_INT = re.compile(r"^(\d{1,3})(?:[uUlL]{0,3})$")
 _HEX_INT = re.compile(r"^0[xX]([0-9a-fA-F]{1,4})(?:[uUlL]{0,3})$")
@@ -312,6 +341,11 @@ def normalize_pin_value(value: str) -> tuple[str, str] | None:
     m = _PORT_NAME.match(v)
     if m:
         return v.upper(), "port_name"
+    m = _AVR_REG.match(v)
+    if m:
+        # AVR 惯写寄存器名：PORTD2 / PIND2 / DDRB5 都是"D/B 口 2/5 号脚"。
+        # 三种写法指向同一只脚，归一成原理图符号的 Pxn。
+        return ("P" + m.group(1) + m.group(2)).upper(), "avr_reg"
     m = _NRF_NAME.match(v)
     if m:
         return v.upper(), "nrf_port"
@@ -423,7 +457,9 @@ def scan_firmware(paths: Iterable[str | Path], *, from_directory: set[str] | Non
 
 
 _HAL_PORT_VALUE = re.compile(r"^GPIO([A-K])$")
-_HAL_PIN_VALUE = re.compile(r"^GPIO_PIN_(\d{1,3})$")
+# 下划线式 GPIO_PIN_5 与驼峰式 GPIO_Pin_5 都要认：STM32 老 SPL 与沁恒
+# CH32 的官方例程都写 GPIO_Pin_5，只认下划线会让整类工程一个脚都配不上。
+_HAL_PIN_VALUE = re.compile(r"^GPIO_Pin_(\d{1,3})$", re.IGNORECASE)
 
 
 def _pair_stm32_hal(scan: FirmwareScan) -> None:
@@ -461,6 +497,14 @@ def _pair_stm32_hal(scan: FirmwareScan) -> None:
             )
         )
     if drop:
+        # 配上对的宏已经从"认不出"里撤下来了，那条 note 也就成了假话：
+        # 用户读报告会看到「LED_PIN 认不出引脚号」而 pins 里明明有 LED。
+        # 按 (文件, 行号, 宏名) 前缀把对应 note 摘掉。
+        stale = {
+            f"{scan.unparsed[i][0]}:{scan.unparsed[i][1]} {scan.unparsed[i][2]} "
+            for i in drop
+        }
+        scan.notes = [n for n in scan.notes if not any(n.startswith(s) for s in stale)]
         scan.unparsed = [e for i, e in enumerate(scan.unparsed) if i not in drop]
 
 
@@ -549,6 +593,49 @@ def _push_cond(stack: list[dict], kind: str, expr: str, defines: dict[str, str])
     stack.append({"state": state, "prev_maybe": state == "maybe"})
 
 
+def _split_declarators(text: str) -> list[str]:
+    """按顶层逗号切声明子：const int A = 1, B = 2; 切成两段。
+
+    括号/花括号/尖括号里与字符串里的逗号不切——(1,2)、{1,2}、"a,b" 都不是分隔符。
+    """
+    parts: list[str] = []
+    depth = 0
+    quote = ""
+    cur: list[str] = []
+    for ch in text:
+        if quote:
+            cur.append(ch)
+            if ch == "\\":
+                continue
+            if ch == quote:
+                quote = ""
+            continue
+        if ch in ('"', "'"):
+            quote = ch
+            cur.append(ch)
+            continue
+        if ch in "([{<":
+            depth += 1
+        elif ch in ")]}>":
+            depth = max(0, depth - 1)
+        if ch == "," and depth == 0:
+            parts.append("".join(cur))
+            cur = []
+            continue
+        cur.append(ch)
+    parts.append("".join(cur))
+    return [p for p in parts if p.strip()]
+
+
+def _note_skip(scan: FirmwareScan, filename: str, lineno: int, macro: str, reason: str) -> None:
+    """记一条"看到了但没收"的痕。超上限只计数——第三方库里这类行能上千条。"""
+    if scan.skipped_noted >= _MAX_SKIP_NOTES:
+        scan.skipped_noted += 1
+        return
+    scan.skipped_noted += 1
+    scan.notes.append(f"{filename}:{lineno} {macro} {reason}")
+
+
 def _scan_text(text: str, filename: str, scan: FirmwareScan,
                defines: dict[str, str] | None = None) -> None:
     known = dict(defines or {})
@@ -560,6 +647,61 @@ def _scan_text(text: str, filename: str, scan: FirmwareScan,
 
     def _maybe() -> bool:
         return all(f["state"] != "off" for f in stack)
+
+    def _accept(macro: str, value: str, lineno: int, conditional: bool) -> None:
+        """一条候选定义（#define 或文件级常量）：过规则、归一、入库。
+
+        #define 与 C 常量走同一条路，是为了让跳过规则、别名去重、条件标记
+        只有一份实现——两份实现迟早会分叉成"宏认得出、常量认不出"。
+        """
+        if _SKIP_NAME_RE.search(macro):
+            # 跳过的定义必须留痕：评审实测 DEBUG_LED / TAG_PIN 这类真引脚宏
+            # 被前缀规则静默吞掉，报告全绿却什么都没校验。
+            _note_skip(scan, filename, lineno, macro, "名字像配置项，未当引脚扫描")
+            return
+        # *_NET 只在值是字符串字面量时才是"网络名声明"。
+        # MOTOR_NET 5 是引脚 5，跳过它同样是假绿。
+        if _NET_DECL_SUFFIX.search(macro) and _STRING_LIT.match(value):
+            _note_skip(scan, filename, lineno, macro, f"= {value} 是网络名声明，未当引脚扫描")
+            return
+        got = normalize_pin_value(value)
+        if not got:
+            # 全部记档：原来只挑引号/数字/P/GPIO/IO 开头的记 note，
+            # (1<<3)、D4、BOARD_X 这类静默消失，用户不知道宏被丢了。
+            # 超上限只计数不记文本，防止第三方日志库把 notes 刷成几百行。
+            scan.skipped_defines += 1
+            scan.unparsed.append((filename, lineno, macro, value))
+            if scan.unparsed_noted < _MAX_UNPARSED_NOTES:
+                scan.unparsed_noted += 1
+                v = value.strip()
+                if _BAD_OCTAL.match(v):
+                    reason = "是非法八进制常量（C 编译器会直接报错）"
+                elif _AVR_PORT_ONLY.match(v):
+                    reason = "是整只端口（8 只脚）不是单只脚，未当引脚扫描"
+                else:
+                    reason = "认不出引脚号"
+                scan.notes.append(f"{filename}:{lineno} {macro} = {value} {reason}，已跳过")
+            return
+        pin, style = got
+        if not conditional:
+            # 确定生效的重定义：C 里后一条覆盖前一条，旧值不是现状
+            scan.pins = [p for p in scan.pins if p.macro != macro]
+        else:
+            # 同一宏在别的分支也定义过 → 两条都标条件定义，check 按 warn 报
+            for p in scan.pins:
+                if p.macro == macro:
+                    p.conditional = True
+        scan.pins.append(
+            FirmwarePin(
+                macro=macro,
+                raw_value=value,
+                pin=pin,
+                line=lineno,
+                file=filename,
+                style=style,
+                conditional=conditional,
+            )
+        )
 
     for lineno, raw_line in enumerate(text.splitlines(), start=1):
         line, in_block = strip_comments(raw_line, in_block)
@@ -583,66 +725,47 @@ def _scan_text(text: str, filename: str, scan: FirmwareScan,
             continue
 
         m = _DEFINE_RE.match(line)
-        if not m:
+        if m:
+            if not _maybe():
+                continue  # 确定不编译的分支：#if 0 里的旧定义、#else 的另一半
+            macro, value = m.group(1), m.group(2).strip()
+            # 记进已知宏表：后面的 #if 才求得出值。值不是数字也照记（#ifdef 只问在不在）
+            if value and re.fullmatch(r"\d+[uUlL]{0,3}", value):
+                known[macro] = value.rstrip("uUlL")
+            else:
+                known.setdefault(macro, value)
+            _accept(macro, value, lineno, not _active())
             continue
-        if not _maybe():
-            continue  # 确定不编译的分支：#if 0 里的旧定义、#else 的另一半
-        macro, value = m.group(1), m.group(2).strip()
-        conditional = not _active()
 
-        # 记进已知宏表：后面的 #if 才求得出值。值不是数字也照记（#ifdef 只问在不在）
-        if value and re.fullmatch(r"\d+[uUlL]{0,3}", value):
-            known[macro] = value.rstrip("uUlL")
-        else:
-            known.setdefault(macro, value)
-
-        if _SKIP_NAME_RE.search(macro):
-            # 跳过的宏必须留痕：评审实测 DEBUG_LED / TAG_PIN 这类真引脚宏
-            # 被前缀规则静默吞掉，报告全绿却什么都没校验。
-            if scan.skipped_noted < _MAX_SKIP_NOTES:
-                scan.skipped_noted += 1
-                scan.notes.append(f"{filename}:{lineno} {macro} 名字像配置项，未当引脚扫描")
+        decl = _C_CONST_DECL.match(line)
+        if decl:
+            if not _maybe():
+                continue
+            qualified = bool(_C_CONST_QUAL.search(line[: decl.start(1)]))
+            nested = bool(line[:1].isspace())
+            for part in _split_declarators(decl.group(1)):
+                pm = _CONST_PAIR.match(part.strip())
+                if not pm:
+                    continue  # 只声明不赋初值（extern / 后赋值）：不是静态事实
+                name, value = pm.group(1), pm.group(2).strip()
+                # 三条收窄，每条都对应一种实测误报：
+                # 1) 函数体内的局部常量是循环计数器/临时量，不是板级事实；
+                # 2) 名字得像引脚（PIN_LED / ledPin），否则 const int bufferSize = 64
+                #    会被报成"引脚 64"——假红比漏收更伤信任；
+                # 3) 没有 const/constexpr/static 的普通变量随时会变，不能当契约。
+                if nested:
+                    if normalize_pin_value(value):
+                        _note_skip(scan, filename, lineno, name,
+                                   "在函数体内声明，未当引脚扫描（只收文件级常量）")
+                    continue
+                if not _PINISH_NAME.search(name):
+                    # 有 const 说明作者是当常量写的，值得留痕；没有 const 的
+                    # 普通变量连提都不提，否则 int i = 0 会刷满 notes。
+                    if qualified and normalize_pin_value(value):
+                        _note_skip(scan, filename, lineno, name, "常量名不像引脚，未当引脚扫描")
+                    continue
+                _accept(name, value, lineno, not _active())
             continue
-        # *_NET 只在值是字符串字面量时才是"网络名声明"。
-        # MOTOR_NET 5 是引脚 5，跳过它同样是假绿。
-        if _NET_DECL_SUFFIX.search(macro) and _STRING_LIT.match(value):
-            if scan.skipped_noted < _MAX_SKIP_NOTES:
-                scan.skipped_noted += 1
-                scan.notes.append(f"{filename}:{lineno} {macro} = {value} 是网络名声明，未当引脚扫描")
-            continue
-        got = normalize_pin_value(value)
-        if not got:
-            # 全部记档：原来只挑引号/数字/P/GPIO/IO 开头的记 note，
-            # (1<<3)、D4、BOARD_X 这类静默消失，用户不知道宏被丢了。
-            # 超上限只计数不记文本，防止第三方日志库把 notes 刷成几百行。
-            scan.skipped_defines += 1
-            scan.unparsed.append((filename, lineno, macro, value))
-            if scan.unparsed_noted < _MAX_UNPARSED_NOTES:
-                scan.unparsed_noted += 1
-                reason = "是非法八进制常量（C 编译器会直接报错）" if _BAD_OCTAL.match(value.strip()) \
-                    else "认不出引脚号"
-                scan.notes.append(f"{filename}:{lineno} {macro} = {value} {reason}，已跳过")
-            continue
-        pin, style = got
-        if not conditional:
-            # 确定生效的重定义：C 里后一条覆盖前一条，旧值不是现状
-            scan.pins = [p for p in scan.pins if p.macro != macro]
-        else:
-            # 同一宏在别的分支也定义过 → 两条都标条件定义，check 按 warn 报
-            for p in scan.pins:
-                if p.macro == macro:
-                    p.conditional = True
-        scan.pins.append(
-            FirmwarePin(
-                macro=macro,
-                raw_value=value,
-                pin=pin,
-                line=lineno,
-                file=filename,
-                style=style,
-                conditional=conditional,
-            )
-        )
 
 
 def _scan_dts_text(text: str, filename: str, scan: FirmwareScan) -> None:

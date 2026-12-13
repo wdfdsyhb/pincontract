@@ -104,6 +104,18 @@ def _read_source(path: Path) -> _Source:
     return _Source(path=path, text=data.decode("latin-1"), encoding="latin-1", bom=bom)
 
 
+# 文件级常量声明的行：const uint8_t PIN_LED = 5; / static const int BUZ = 7;
+# 分组：1=头（到名字后的空白） 2=名字 3=值 4=尾（分号与注释）
+_CONST_LINE = re.compile(
+    r"""^(\s*[^;=]*?\b([A-Za-z_]\w*)\s*=\s*)"""
+    # 值里不许出现分号：分号是语句终止符，属于尾组。少了这个排除，
+    # `const uint8_t PIN_LED = 4;   // 注释` 会把 `4;` 整块当值，
+    # 改出来是 `= 7   // 注释`——分号被吃掉，代码直接编不过。
+    r'''((?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^/\s;]|/(?![/*]))+)'''
+    r"(.*)$"
+)
+
+
 def _style_value(old_value: str, new_pin: str) -> str:
     """按原来的写法套新编号，别把人的风格改掉。
 
@@ -113,6 +125,12 @@ def _style_value(old_value: str, new_pin: str) -> str:
     """
     v = old_value.strip()
     if not re.fullmatch(r"\d+", new_pin):
+        # AVR 的寄存器写法要留在同一个寄存器家族里：PORTD2 -> PORTB3 而不是 "PB3"。
+        # 换掉前缀会改掉代码语义（PORT 是输出、PIN 是输入、DDR 是方向），
+        # 那不是"修编号"，是替人重写逻辑。
+        m = re.match(r"^(PORT|PIN|DDR)([A-K])(\d{1,2})$", v)
+        if m and re.fullmatch(r"P([A-K])(\d{1,2})", new_pin):
+            return m.group(1) + new_pin[1:]
         return '"' + new_pin.replace("\\", "\\\\").replace('"', '\\"') + '"'
     m = re.match(r"^GPIO_NUM_(\d{1,3})$", v)
     if m:
@@ -129,6 +147,22 @@ def _style_value(old_value: str, new_pin: str) -> str:
     if m:
         return f"{new_pin}{m.group(2)}"
     return new_pin
+
+
+def _decl_match(body: str, macro: str) -> re.Match | None:
+    """这行是不是 macro 的定义行？#define 与文件级常量两种写法都认。
+
+    fix 原来只认 #define，所以 Arduino 风格的 const uint8_t PIN_LED = 5; 明明
+    被 lint 扫到了、也报了冲突，fix 却一条都改不了——报告说"能自动修"，
+    跑完什么都没动，比不报还糟。
+    """
+    m = _DEFINE_LINE.match(body)
+    if m and m.group(2) == macro:
+        return m
+    m = _CONST_LINE.match(body)
+    if m and m.group(2) == macro:
+        return m
+    return None
 
 
 def plan(conflicts: list[Conflict]) -> list[Patch]:
@@ -156,15 +190,16 @@ def plan(conflicts: list[Conflict]) -> list[Patch]:
         if not (1 <= c.line <= len(lines)):
             continue
         line_text = lines[c.line - 1]
-        m = _DEFINE_LINE.match(line_text)
-        if not m or m.group(2) != c.macro:
+        m = _decl_match(line_text, c.macro)
+        if not m:
             continue
         head, _macro, value, tail = m.groups()
         new_value = _style_value(value, new_pin)
         if new_value == value.strip():
             continue
-        # tail 是"值后面的一切"（空白 + 行注释 + 块注释），原样拼回去
-        if tail and not tail[0].isspace():
+        # tail 是"值后面的一切"（#define 的空白+注释，常量的分号+注释），原样拼回去。
+        # 只有紧贴着的注释才补空格；分号、逗号、右括号本来就该紧贴。
+        if tail and not tail[0].isspace() and tail[0] not in ";,)]}":
             tail = " " + tail
         patches.append(
             Patch(
@@ -233,8 +268,7 @@ def apply(patches: list[Patch], *, backup_dir: str | Path | None = None) -> Appl
             body = original.rstrip("\r\n")
             ending = original[len(body):]
             # 行号漂了（前面插删过行）就跳过，不硬改
-            m = _DEFINE_LINE.match(body)
-            if not m or m.group(2) != p.macro:
+            if not _decl_match(body, p.macro):
                 result.skipped.append(f"{path}:{p.line} 已经不是 {p.macro} 的定义行")
                 continue
             lines[p.line - 1] = p.new_text + ending
