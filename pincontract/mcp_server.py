@@ -348,7 +348,8 @@ TOOLS: dict[str, dict[str, Any]] = {
         "fn": tool_gen,
         "description": "从原理图快照生成固件引脚头文件或引脚表（正向）。format=c 出 board_pins.h，"
                        "md 出人读的引脚表，pio 出 platformio.ini 片段，hal/zephyr/arduino 出对应生态的宏。"
-                       "给 out 就写文件并回路径，不给就把内容直接返回。",
+                       "给 out 就写文件并回路径，同时带 summary/unresolved/issues 摘要；"
+                       "不给 out 就把内容直接返回。契约有 error 时直接 isError，不写半成品。",
         "inputSchema": {
             "type": "object",
             "properties": {

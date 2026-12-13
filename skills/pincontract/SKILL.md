@@ -70,7 +70,7 @@ python -m pincontract mcp      # stdio，配到 DSH / Claude Code / Codex 的 MC
 
 | 工具 | 用途 | 关键参数 |
 |------|------|---------|
-| `pincontract_gen` | 出契约 / 头文件 | `snapshot` `format` `out` `prefix` `rules`；成功响应带 `summary` `unresolved` `issues` |
+| `pincontract_gen` | 出契约 / 头文件 | `snapshot` `format` `out` `prefix` `rules`；给 `out` 时成功响应带 `summary` `unresolved` `issues`，不给则直接返回头文件文本 |
 | `pincontract_check` | 反查漂移 | `snapshot` `firmware` `prefix` `rules` `defines` `baseline` `strict` |
 | `pincontract_contract` | 读契约结构化数据 | `snapshot` `rules` |
 | `pincontract_diff` | 两份快照的改版清单 | `old` `new`；summary 含 `compReplaced` |
@@ -83,8 +83,8 @@ python -m pincontract mcp      # stdio，配到 DSH / Claude Code / Codex 的 MC
 ## 硬边界
 
 - 网表静音（netlistAvailable=false）时工具拒绝出结论——此时 net 全是 null，别绕过它手工编结论。
-- 推导不出编号的脚在 unresolved 里留空，工具不猜；agent 也别替它猜。MCP 的 gen / contract
-  都会把 unresolved 明细回给调用方，看到它非空就该去补 `fixtures/pin-rules.json`。
+- 推导不出编号的脚在 unresolved 里留空，工具不猜；agent 也别替它猜。MCP 的 `contract`
+  总会回 unresolved 明细，`gen` 在给了 `out` 时也会回——看到它非空就该去补 `fixtures/pin-rules.json`。
 - 条件编译求不出的分支（`#if UNKNOWN`）是 warn 不是 error；能确定的版本分支要主动给
   `--define` / `defines`，别让"求不出"变成"看起来干净"。
 - 快照 JSON 是唯一事实来源；改判据改 fixtures/pin-rules.json，不改生成物。
