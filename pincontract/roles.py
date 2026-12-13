@@ -30,7 +30,8 @@ _RAIL_SIGNAL_SUFFIX = re.compile(
 _RAIL_RE = re.compile(
     r"^(?:[ADP]?GND[A-Z]?|EARTH|VSS[A-Z0-9_]*"
     r"|A?V(?:CC|DD|BAT|BUS|SYS|IN|OUT|REF|MOTOR|SERVO|LED)[A-Z0-9_]*"
-    r"|[+-]?\d+(?:\.\d+)?V\d*[A-Z]?"
+    r"|[+-]?\d+(?:\.\d+)?V\d*(?:_[A-Z0-9]+)*[A-Z]?"
+    r"|BAT"
     r"|VBUS|VUSB|VIN|VBAT|VREF[A-Z0-9_]*"
     r"|POWER|PWR[A-Z0-9_]*)$",
     re.IGNORECASE,

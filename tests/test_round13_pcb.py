@@ -175,7 +175,8 @@ class ErrorTableTest(unittest.TestCase):
         # 46 → 50（第十九轮：DUPLICATE_DESIGNATOR_NO_ID / NET_MEMBER_GHOST /
         #          PCB_EXTRA_TEST_PAD / COMP_METADATA_CHANGED）
         # 50 → 51（第二十六轮：FIRMWARE_PIN_UNRESOLVED——规则缺口不再猜脚号）
-        self.assertEqual(len(_TABLE), 51)
+        # 51 → 53（第二十六轮：HEADER_NOT_FOUND / HEADER_NO_SIGNAL——排针侧契约）
+        self.assertEqual(len(_TABLE), 53)
 
 
 if __name__ == "__main__":

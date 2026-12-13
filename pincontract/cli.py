@@ -21,6 +21,8 @@ from pathlib import Path
 
 from . import __version__
 from .contract import RuleSet, build_contract
+from .header import build_header_contract
+from .emit.header_c import render_header_c, render_header_markdown
 from .emit import render_header, render_markdown, render_platformio, rule_sha256
 from .emit.stm32 import render_stm32_hal
 from .ingest import load_snapshot
@@ -301,6 +303,54 @@ def cmd_gen(args: argparse.Namespace) -> int:
     for issue in doc["issues"]:
         if issue["severity"] == "error":
             print(f"  ERROR {issue['code']} {issue['subject']}: {issue['message']}", file=sys.stderr)
+    return 2 if s["errors"] else 0
+
+
+def cmd_header(args: argparse.Namespace) -> int:
+    """排针侧契约：载板/扩展板板上没有主控，交付物是接线表而不是引脚宏。
+
+    为什么不并进 gen：gen 的产物是"某个脚 = 某个固件引脚号"，前提是主控在板上。
+    载板的排针脚名是纯数字序号，没有 IO 语义，硬套只会产出没人能用的宏，还会把
+    "这块板根本没有主控"糊过去。这里给的是"这根网络落在哪个排针脚、方向是什么、
+    板内又接了谁"，脚号留给对接方按自己的主控去定。
+    """
+    rules = _load_rules(args.rules)
+    try:
+        snap = load_snapshot(args.snapshot, project=args.project or _default_project(args.snapshot),
+                             page=args.page)
+    except IngestError as exc:
+        print(f"[{exc.code}] {exc}", file=sys.stderr)
+        return 1
+
+    ports = [d.strip() for d in (args.port or "").split(",") if d.strip()] or None
+    contract = build_header_contract(snap, rules, ports=ports)
+    doc = contract.to_dict()
+
+    header = render_header_c(contract, filename=Path(args.out).name if args.out else "board_header.h")
+    if args.out:
+        if not _write_text(args.out, header):
+            return 1
+        print(f"  头文件 {len(header.splitlines())} 行")
+    else:
+        sys.stdout.write(header)
+
+    if args.json and not _dump_json(doc, args.json):
+        return 1
+    if args.markdown and not _write_text(args.markdown, render_header_markdown(contract)):
+        return 1
+
+    s = doc["summary"]
+    print(
+        f"排针 {s['ports']}｜脚位 {s['portPins']}｜对外信号 {s['signalNets']}"
+        f"｜可达 {s['reachableNets']}｜板内自足 {s['internalNets']}"
+        f"｜错误 {s['errors']}｜警告 {s['warnings']}",
+        file=sys.stderr,
+    )
+    for issue in doc["issues"]:
+        if issue["severity"] == "error":
+            print(f"  ERROR {issue['code']} {issue['subject']}: {issue['message']}", file=sys.stderr)
+        elif issue["severity"] == "warn":
+            print(f"  WARN  {issue['code']} {issue['subject']}: {issue['message']}", file=sys.stderr)
     return 2 if s["errors"] else 0
 
 
@@ -1240,6 +1290,14 @@ def build_parser() -> argparse.ArgumentParser:
                    help="轮询间隔秒数，默认 1")
     _baseline_args(c)
     c.set_defaults(func=cmd_check)
+
+    h = sub.add_parser("header", help="载板/扩展板：从排针生成对外接线契约（没有主控时的交付物）")
+    common(h)
+    h.add_argument("--port", help="只处理这些排针位号，逗号分隔，如 U1,U2；默认自动识别")
+    h.add_argument("-o", "--out", help="C 头文件输出路径；省略则打到 stdout")
+    h.add_argument("--json", help="排针契约 JSON 输出路径")
+    h.add_argument("--markdown", help="Markdown 接线表输出路径")
+    h.set_defaults(func=cmd_header)
 
     x = sub.add_parser("fix", help="把引脚号写错的宏就地改对（默认只打印 diff）")
     common(x)

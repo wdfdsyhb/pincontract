@@ -1,0 +1,1518 @@
+{
+  "schemaVersion": 1,
+  "kind": "header",
+  "generatedAt": "2026-12-13T14:52:50+00:00",
+  "source": {
+    "project": "snapshot-3page-pcb",
+    "page": "3 页合并",
+    "capturedAt": "2026-12-13T14:52:50+00:00"
+  },
+  "ports": [
+    {
+      "designator": "J1",
+      "name": "KF301-5.0-2P",
+      "footprint": "CONN-TH_P5.00_KF301-5.0-2P",
+      "pitch": "5.00",
+      "rows": null,
+      "pinCount": 2,
+      "pins": [
+        {
+          "number": "1",
+          "name": "1",
+          "net": "5V_IN",
+          "role": "power"
+        },
+        {
+          "number": "2",
+          "name": "2",
+          "net": "GND",
+          "role": "ground"
+        }
+      ]
+    },
+    {
+      "designator": "J2",
+      "name": "PZ254V-11-07P",
+      "footprint": "HDR-TH_7P-P2.54-V-M",
+      "pitch": "2.54",
+      "rows": null,
+      "pinCount": 7,
+      "pins": [
+        {
+          "number": "1",
+          "name": "1",
+          "net": "5V",
+          "role": "power"
+        },
+        {
+          "number": "2",
+          "name": "2",
+          "net": "GND",
+          "role": "ground"
+        },
+        {
+          "number": "3",
+          "name": "3",
+          "net": "AMP_SD",
+          "role": "signal"
+        },
+        {
+          "number": "4",
+          "name": "4",
+          "net": null,
+          "role": "nc"
+        },
+        {
+          "number": "5",
+          "name": "5",
+          "net": "I2S_DOUT",
+          "role": "signal"
+        },
+        {
+          "number": "6",
+          "name": "6",
+          "net": "I2S_BCLK",
+          "role": "signal"
+        },
+        {
+          "number": "7",
+          "name": "7",
+          "net": "I2S_WS",
+          "role": "signal"
+        }
+      ]
+    },
+    {
+      "designator": "J3",
+      "name": "PZ254V-11-06P",
+      "footprint": "HDR-TH_6P-P2.54-V-M",
+      "pitch": "2.54",
+      "rows": null,
+      "pinCount": 6,
+      "pins": [
+        {
+          "number": "1",
+          "name": "1",
+          "net": "3V3",
+          "role": "power"
+        },
+        {
+          "number": "2",
+          "name": "2",
+          "net": "GND",
+          "role": "ground"
+        },
+        {
+          "number": "3",
+          "name": "3",
+          "net": "I2S_DIN",
+          "role": "signal"
+        },
+        {
+          "number": "4",
+          "name": "4",
+          "net": "I2S_BCLK",
+          "role": "signal"
+        },
+        {
+          "number": "5",
+          "name": "5",
+          "net": "I2S_WS",
+          "role": "signal"
+        },
+        {
+          "number": "6",
+          "name": "6",
+          "net": "GND",
+          "role": "ground"
+        }
+      ]
+    },
+    {
+      "designator": "J4",
+      "name": "CS-1165SDIG-1*8/Y/H8.5/PA6T",
+      "footprint": "HDR-TH_8P-P2.54-V-F-S2.54",
+      "pitch": "2.54",
+      "rows": null,
+      "pinCount": 8,
+      "pins": [
+        {
+          "number": "1",
+          "name": "1",
+          "net": "GND",
+          "role": "ground"
+        },
+        {
+          "number": "2",
+          "name": "2",
+          "net": "3V3",
+          "role": "power"
+        },
+        {
+          "number": "3",
+          "name": "3",
+          "net": "LCD_SCK",
+          "role": "signal"
+        },
+        {
+          "number": "4",
+          "name": "4",
+          "net": "LCD_MOSI",
+          "role": "signal"
+        },
+        {
+          "number": "5",
+          "name": "5",
+          "net": "LCD_RST",
+          "role": "signal"
+        },
+        {
+          "number": "6",
+          "name": "6",
+          "net": "LCD_DC",
+          "role": "signal"
+        },
+        {
+          "number": "7",
+          "name": "7",
+          "net": "LCD_CS",
+          "role": "signal"
+        },
+        {
+          "number": "8",
+          "name": "8",
+          "net": "LCD_BL",
+          "role": "signal"
+        }
+      ]
+    },
+    {
+      "designator": "J6",
+      "name": "PZ254V-11-03P",
+      "footprint": "HDR-TH_3P-P2.54-V-M_PZ254V-11-03P",
+      "pitch": "2.54",
+      "rows": null,
+      "pinCount": 3,
+      "pins": [
+        {
+          "number": "1",
+          "name": "1",
+          "net": "GND",
+          "role": "ground"
+        },
+        {
+          "number": "2",
+          "name": "2",
+          "net": "3V3",
+          "role": "power"
+        },
+        {
+          "number": "3",
+          "name": "3",
+          "net": "DS_DQ",
+          "role": "signal"
+        }
+      ]
+    },
+    {
+      "designator": "J7",
+      "name": "PZ254V-11-03P",
+      "footprint": "HDR-TH_3P-P2.54-V-M_PZ254V-11-03P",
+      "pitch": "2.54",
+      "rows": null,
+      "pinCount": 3,
+      "pins": [
+        {
+          "number": "1",
+          "name": "1",
+          "net": "GND",
+          "role": "ground"
+        },
+        {
+          "number": "2",
+          "name": "2",
+          "net": "3V3",
+          "role": "power"
+        },
+        {
+          "number": "3",
+          "name": "3",
+          "net": "LIGHT_AO",
+          "role": "signal"
+        }
+      ]
+    },
+    {
+      "designator": "J12",
+      "name": "={Manufacturer Part}",
+      "footprint": "CONN-TH_3P-P2.00_DEALON_PH-3AW_C2904959",
+      "pitch": "2.00",
+      "rows": null,
+      "pinCount": 3,
+      "pins": [
+        {
+          "number": "1",
+          "name": "1",
+          "net": "BAT",
+          "role": "power"
+        },
+        {
+          "number": "2",
+          "name": "2",
+          "net": null,
+          "role": "nc"
+        },
+        {
+          "number": "3",
+          "name": "3",
+          "net": "GND",
+          "role": "ground"
+        }
+      ]
+    },
+    {
+      "designator": "J13",
+      "name": "={Manufacturer Part}",
+      "footprint": "CONN-TH_4P-P2.54_PZ254V-11-04P-YL",
+      "pitch": "2.54",
+      "rows": null,
+      "pinCount": 4,
+      "pins": [
+        {
+          "number": "1",
+          "name": "1",
+          "net": "3V3",
+          "role": "power"
+        },
+        {
+          "number": "2",
+          "name": "2",
+          "net": "GND",
+          "role": "ground"
+        },
+        {
+          "number": "3",
+          "name": "3",
+          "net": "I2C_SDA",
+          "role": "signal"
+        },
+        {
+          "number": "4",
+          "name": "4",
+          "net": "I2C_SCL",
+          "role": "signal"
+        }
+      ]
+    },
+    {
+      "designator": "U1",
+      "name": "CS-1165SDIG-1*22",
+      "footprint": "HDR-TH_22P-P2.54-V-F",
+      "pitch": "2.54",
+      "rows": null,
+      "pinCount": 22,
+      "pins": [
+        {
+          "number": "1",
+          "name": "1",
+          "net": "3V3",
+          "role": "power"
+        },
+        {
+          "number": "2",
+          "name": "2",
+          "net": "3V3",
+          "role": "power"
+        },
+        {
+          "number": "3",
+          "name": "3",
+          "net": null,
+          "role": "nc"
+        },
+        {
+          "number": "4",
+          "name": "4",
+          "net": "LIGHT_AO",
+          "role": "signal"
+        },
+        {
+          "number": "5",
+          "name": "5",
+          "net": "I2S_BCLK",
+          "role": "signal"
+        },
+        {
+          "number": "6",
+          "name": "6",
+          "net": "I2S_WS",
+          "role": "signal"
+        },
+        {
+          "number": "7",
+          "name": "7",
+          "net": "I2S_DOUT",
+          "role": "signal"
+        },
+        {
+          "number": "8",
+          "name": "8",
+          "net": "DS_DQ",
+          "role": "signal"
+        },
+        {
+          "number": "9",
+          "name": "9",
+          "net": "STOP_KEY",
+          "role": "signal"
+        },
+        {
+          "number": "10",
+          "name": "10",
+          "net": null,
+          "role": "nc"
+        },
+        {
+          "number": "11",
+          "name": "11",
+          "net": "LED_DIN",
+          "role": "signal"
+        },
+        {
+          "number": "12",
+          "name": "12",
+          "net": "I2S_DIN",
+          "role": "signal"
+        },
+        {
+          "number": "13",
+          "name": "13",
+          "net": null,
+          "role": "nc"
+        },
+        {
+          "number": "14",
+          "name": "14",
+          "net": null,
+          "role": "nc"
+        },
+        {
+          "number": "15",
+          "name": "15",
+          "net": "AMP_SD",
+          "role": "signal"
+        },
+        {
+          "number": "16",
+          "name": "16",
+          "net": "LCD_CS",
+          "role": "signal"
+        },
+        {
+          "number": "17",
+          "name": "17",
+          "net": "LCD_MOSI",
+          "role": "signal"
+        },
+        {
+          "number": "18",
+          "name": "18",
+          "net": "LCD_SCK",
+          "role": "signal"
+        },
+        {
+          "number": "19",
+          "name": "19",
+          "net": "LCD_DC",
+          "role": "signal"
+        },
+        {
+          "number": "20",
+          "name": "20",
+          "net": "LCD_RST",
+          "role": "signal"
+        },
+        {
+          "number": "21",
+          "name": "21",
+          "net": "5V",
+          "role": "power"
+        },
+        {
+          "number": "22",
+          "name": "22",
+          "net": "GND",
+          "role": "ground"
+        }
+      ]
+    },
+    {
+      "designator": "U2",
+      "name": "CS-1165SDIG-1*22",
+      "footprint": "HDR-TH_22P-P2.54-V-F",
+      "pitch": "2.54",
+      "rows": null,
+      "pinCount": 22,
+      "pins": [
+        {
+          "number": "1",
+          "name": "1",
+          "net": "GND",
+          "role": "ground"
+        },
+        {
+          "number": "2",
+          "name": "2",
+          "net": null,
+          "role": "nc"
+        },
+        {
+          "number": "3",
+          "name": "3",
+          "net": null,
+          "role": "nc"
+        },
+        {
+          "number": "4",
+          "name": "4",
+          "net": "I2C_SDA",
+          "role": "signal"
+        },
+        {
+          "number": "5",
+          "name": "5",
+          "net": "I2C_SCL",
+          "role": "signal"
+        },
+        {
+          "number": "6",
+          "name": "6",
+          "net": "SD_MISO",
+          "role": "signal"
+        },
+        {
+          "number": "7",
+          "name": "7",
+          "net": "RADAR_RX",
+          "role": "signal"
+        },
+        {
+          "number": "8",
+          "name": "8",
+          "net": "RADAR_TX",
+          "role": "signal"
+        },
+        {
+          "number": "9",
+          "name": "9",
+          "net": "RADAR_OUT",
+          "role": "signal"
+        },
+        {
+          "number": "10",
+          "name": "10",
+          "net": null,
+          "role": "nc"
+        },
+        {
+          "number": "11",
+          "name": "11",
+          "net": null,
+          "role": "nc"
+        },
+        {
+          "number": "12",
+          "name": "12",
+          "net": null,
+          "role": "nc"
+        },
+        {
+          "number": "13",
+          "name": "13",
+          "net": null,
+          "role": "nc"
+        },
+        {
+          "number": "14",
+          "name": "14",
+          "net": null,
+          "role": "nc"
+        },
+        {
+          "number": "15",
+          "name": "15",
+          "net": null,
+          "role": "nc"
+        },
+        {
+          "number": "16",
+          "name": "16",
+          "net": null,
+          "role": "nc"
+        },
+        {
+          "number": "17",
+          "name": "17",
+          "net": "SD_CS",
+          "role": "signal"
+        },
+        {
+          "number": "18",
+          "name": "18",
+          "net": "LCD_BL",
+          "role": "signal"
+        },
+        {
+          "number": "19",
+          "name": "19",
+          "net": null,
+          "role": "nc"
+        },
+        {
+          "number": "20",
+          "name": "20",
+          "net": null,
+          "role": "nc"
+        },
+        {
+          "number": "21",
+          "name": "21",
+          "net": "GND",
+          "role": "ground"
+        },
+        {
+          "number": "22",
+          "name": "22",
+          "net": null,
+          "role": "nc"
+        }
+      ]
+    }
+  ],
+  "nets": [
+    {
+      "net": "3V3",
+      "role": "power",
+      "direction": "unknown",
+      "directionConfidence": "none",
+      "directionReason": "规则表没有匹配到方向线索，需人判",
+      "reachable": true,
+      "headerPins": [
+        {
+          "designator": "J13",
+          "pin": "1"
+        },
+        {
+          "designator": "J3",
+          "pin": "1"
+        },
+        {
+          "designator": "J4",
+          "pin": "2"
+        },
+        {
+          "designator": "J6",
+          "pin": "2"
+        },
+        {
+          "designator": "J7",
+          "pin": "2"
+        },
+        {
+          "designator": "U1",
+          "pin": "1"
+        },
+        {
+          "designator": "U1",
+          "pin": "2"
+        }
+      ],
+      "loads": [
+        {
+          "designator": "J9",
+          "name": "={Manufacturer Part}",
+          "pin": "4",
+          "pinName": "4",
+          "footprint": "TF-SMD_MUP-M621-1"
+        },
+        {
+          "designator": "U10",
+          "name": "={Manufacturer Part}",
+          "pin": "2",
+          "pinName": "VCC",
+          "footprint": "SOIC-8_L4.9-W3.9-P1.27-LS6.0-BL"
+        },
+        {
+          "designator": "U10",
+          "name": "={Manufacturer Part}",
+          "pin": "6",
+          "pinName": "VBAT",
+          "footprint": "SOIC-8_L4.9-W3.9-P1.27-LS6.0-BL"
+        },
+        {
+          "designator": "U11",
+          "name": "={Manufacturer Part}",
+          "pin": "1",
+          "pinName": "VCC",
+          "footprint": "WSOF-6_L2.6-W1.6-P0.50-TL-EP"
+        },
+        {
+          "designator": "U8",
+          "name": "={Manufacturer Part}",
+          "pin": "3",
+          "pinName": "VDD",
+          "footprint": "TDFN-8_L2.0-W2.0-P0.50-BL-EP1.2"
+        },
+        {
+          "designator": "U9",
+          "name": "={Manufacturer Part}",
+          "pin": "2",
+          "pinName": "VDD",
+          "footprint": "SENSOR-SMD_L3.0-W3.0-P1.00-BR"
+        }
+      ],
+      "passivePins": 13
+    },
+    {
+      "net": "5V",
+      "role": "power",
+      "direction": "unknown",
+      "directionConfidence": "none",
+      "directionReason": "规则表没有匹配到方向线索，需人判",
+      "reachable": true,
+      "headerPins": [
+        {
+          "designator": "J2",
+          "pin": "1"
+        },
+        {
+          "designator": "U1",
+          "pin": "21"
+        }
+      ],
+      "loads": [
+        {
+          "designator": "J5",
+          "name": "={Manufacturer Part}",
+          "pin": "5",
+          "pinName": "VCC",
+          "footprint": "SENSOR-TH_HLK-LD2410-P"
+        },
+        {
+          "designator": "U3",
+          "name": "={Manufacturer Part}",
+          "pin": "8",
+          "pinName": "VOUT",
+          "footprint": "ESOP-8_L4.9-W3.9-P1.27-LS6.0-BL-EP"
+        }
+      ],
+      "passivePins": 7
+    },
+    {
+      "net": "5V_IN",
+      "role": "power",
+      "direction": "unknown",
+      "directionConfidence": "none",
+      "directionReason": "规则表没有匹配到方向线索，需人判",
+      "reachable": true,
+      "headerPins": [
+        {
+          "designator": "J1",
+          "pin": "1"
+        }
+      ],
+      "loads": [],
+      "passivePins": 1
+    },
+    {
+      "net": "AMP_SD",
+      "role": "signal",
+      "direction": "unknown",
+      "directionConfidence": "none",
+      "directionReason": "规则表没有匹配到方向线索，需人判",
+      "reachable": true,
+      "headerPins": [
+        {
+          "designator": "J2",
+          "pin": "3"
+        },
+        {
+          "designator": "U1",
+          "pin": "15"
+        }
+      ],
+      "loads": [],
+      "passivePins": 1
+    },
+    {
+      "net": "BAT",
+      "role": "power",
+      "direction": "unknown",
+      "directionConfidence": "none",
+      "directionReason": "规则表没有匹配到方向线索，需人判",
+      "reachable": true,
+      "headerPins": [
+        {
+          "designator": "J12",
+          "pin": "1"
+        }
+      ],
+      "loads": [
+        {
+          "designator": "U3",
+          "name": "={Manufacturer Part}",
+          "pin": "6",
+          "pinName": "BAT",
+          "footprint": "ESOP-8_L4.9-W3.9-P1.27-LS6.0-BL-EP"
+        },
+        {
+          "designator": "U8",
+          "name": "={Manufacturer Part}",
+          "pin": "2",
+          "pinName": "CELL",
+          "footprint": "TDFN-8_L2.0-W2.0-P0.50-BL-EP1.2"
+        }
+      ],
+      "passivePins": 2
+    },
+    {
+      "net": "DS_DQ",
+      "role": "signal",
+      "direction": "unknown",
+      "directionConfidence": "none",
+      "directionReason": "规则表没有匹配到方向线索，需人判",
+      "reachable": true,
+      "headerPins": [
+        {
+          "designator": "J6",
+          "pin": "3"
+        },
+        {
+          "designator": "U1",
+          "pin": "8"
+        }
+      ],
+      "loads": [],
+      "passivePins": 1
+    },
+    {
+      "net": "GND",
+      "role": "ground",
+      "direction": "unknown",
+      "directionConfidence": "none",
+      "directionReason": "规则表没有匹配到方向线索，需人判",
+      "reachable": true,
+      "headerPins": [
+        {
+          "designator": "J1",
+          "pin": "2"
+        },
+        {
+          "designator": "J12",
+          "pin": "3"
+        },
+        {
+          "designator": "J13",
+          "pin": "2"
+        },
+        {
+          "designator": "J2",
+          "pin": "2"
+        },
+        {
+          "designator": "J3",
+          "pin": "2"
+        },
+        {
+          "designator": "J3",
+          "pin": "6"
+        },
+        {
+          "designator": "J4",
+          "pin": "1"
+        },
+        {
+          "designator": "J6",
+          "pin": "1"
+        },
+        {
+          "designator": "J7",
+          "pin": "1"
+        },
+        {
+          "designator": "U1",
+          "pin": "22"
+        },
+        {
+          "designator": "U2",
+          "pin": "1"
+        },
+        {
+          "designator": "U2",
+          "pin": "21"
+        }
+      ],
+      "loads": [
+        {
+          "designator": "J5",
+          "name": "={Manufacturer Part}",
+          "pin": "4",
+          "pinName": "GND",
+          "footprint": "SENSOR-TH_HLK-LD2410-P"
+        },
+        {
+          "designator": "J9",
+          "name": "={Manufacturer Part}",
+          "pin": "6",
+          "pinName": "6",
+          "footprint": "TF-SMD_MUP-M621-1"
+        },
+        {
+          "designator": "SW2",
+          "name": "={Manufacturer Part}",
+          "pin": "2",
+          "pinName": "2",
+          "footprint": "SW-SMD_L3.9-W3.0-P4.45"
+        },
+        {
+          "designator": "SW3",
+          "name": "={Manufacturer Part}",
+          "pin": "2",
+          "pinName": "2",
+          "footprint": "SW-SMD_L3.9-W3.0-P4.45"
+        },
+        {
+          "designator": "U10",
+          "name": "={Manufacturer Part}",
+          "pin": "5",
+          "pinName": "GND",
+          "footprint": "SOIC-8_L4.9-W3.9-P1.27-LS6.0-BL"
+        },
+        {
+          "designator": "U11",
+          "name": "={Manufacturer Part}",
+          "pin": "2",
+          "pinName": "ADDR",
+          "footprint": "WSOF-6_L2.6-W1.6-P0.50-TL-EP"
+        },
+        {
+          "designator": "U11",
+          "name": "={Manufacturer Part}",
+          "pin": "3",
+          "pinName": "GND",
+          "footprint": "WSOF-6_L2.6-W1.6-P0.50-TL-EP"
+        },
+        {
+          "designator": "U11",
+          "name": "={Manufacturer Part}",
+          "pin": "7",
+          "pinName": "EP",
+          "footprint": "WSOF-6_L2.6-W1.6-P0.50-TL-EP"
+        },
+        {
+          "designator": "U3",
+          "name": "={Manufacturer Part}",
+          "pin": "9",
+          "pinName": "EP",
+          "footprint": "ESOP-8_L4.9-W3.9-P1.27-LS6.0-BL-EP"
+        },
+        {
+          "designator": "U8",
+          "name": "={Manufacturer Part}",
+          "pin": "1",
+          "pinName": "CTG",
+          "footprint": "TDFN-8_L2.0-W2.0-P0.50-BL-EP1.2"
+        },
+        {
+          "designator": "U8",
+          "name": "={Manufacturer Part}",
+          "pin": "4",
+          "pinName": "GND",
+          "footprint": "TDFN-8_L2.0-W2.0-P0.50-BL-EP1.2"
+        },
+        {
+          "designator": "U8",
+          "name": "={Manufacturer Part}",
+          "pin": "6",
+          "pinName": "QSTRT",
+          "footprint": "TDFN-8_L2.0-W2.0-P0.50-BL-EP1.2"
+        },
+        {
+          "designator": "U8",
+          "name": "={Manufacturer Part}",
+          "pin": "9",
+          "pinName": "EP",
+          "footprint": "TDFN-8_L2.0-W2.0-P0.50-BL-EP1.2"
+        },
+        {
+          "designator": "U9",
+          "name": "={Manufacturer Part}",
+          "pin": "5",
+          "pinName": "GND",
+          "footprint": "SENSOR-SMD_L3.0-W3.0-P1.00-BR"
+        }
+      ],
+      "passivePins": 19
+    },
+    {
+      "net": "I2C_SCL",
+      "role": "signal",
+      "direction": "bidir",
+      "directionConfidence": "hint",
+      "directionReason": "网络名指向双向/总线信号，方向由外设模式决定",
+      "reachable": true,
+      "headerPins": [
+        {
+          "designator": "J13",
+          "pin": "4"
+        },
+        {
+          "designator": "U2",
+          "pin": "5"
+        }
+      ],
+      "loads": [
+        {
+          "designator": "U10",
+          "name": "={Manufacturer Part}",
+          "pin": "8",
+          "pinName": "SCL",
+          "footprint": "SOIC-8_L4.9-W3.9-P1.27-LS6.0-BL"
+        },
+        {
+          "designator": "U11",
+          "name": "={Manufacturer Part}",
+          "pin": "6",
+          "pinName": "SCL",
+          "footprint": "WSOF-6_L2.6-W1.6-P0.50-TL-EP"
+        },
+        {
+          "designator": "U8",
+          "name": "={Manufacturer Part}",
+          "pin": "7",
+          "pinName": "SCL",
+          "footprint": "TDFN-8_L2.0-W2.0-P0.50-BL-EP1.2"
+        },
+        {
+          "designator": "U9",
+          "name": "={Manufacturer Part}",
+          "pin": "3",
+          "pinName": "SCL",
+          "footprint": "SENSOR-SMD_L3.0-W3.0-P1.00-BR"
+        }
+      ],
+      "passivePins": 1
+    },
+    {
+      "net": "I2C_SDA",
+      "role": "signal",
+      "direction": "bidir",
+      "directionConfidence": "hint",
+      "directionReason": "网络名指向双向/总线信号，方向由外设模式决定",
+      "reachable": true,
+      "headerPins": [
+        {
+          "designator": "J13",
+          "pin": "3"
+        },
+        {
+          "designator": "U2",
+          "pin": "4"
+        }
+      ],
+      "loads": [
+        {
+          "designator": "U10",
+          "name": "={Manufacturer Part}",
+          "pin": "7",
+          "pinName": "SDA",
+          "footprint": "SOIC-8_L4.9-W3.9-P1.27-LS6.0-BL"
+        },
+        {
+          "designator": "U11",
+          "name": "={Manufacturer Part}",
+          "pin": "4",
+          "pinName": "SDA",
+          "footprint": "WSOF-6_L2.6-W1.6-P0.50-TL-EP"
+        },
+        {
+          "designator": "U8",
+          "name": "={Manufacturer Part}",
+          "pin": "8",
+          "pinName": "SDA",
+          "footprint": "TDFN-8_L2.0-W2.0-P0.50-BL-EP1.2"
+        },
+        {
+          "designator": "U9",
+          "name": "={Manufacturer Part}",
+          "pin": "4",
+          "pinName": "SDA",
+          "footprint": "SENSOR-SMD_L3.0-W3.0-P1.00-BR"
+        }
+      ],
+      "passivePins": 1
+    },
+    {
+      "net": "I2S_BCLK",
+      "role": "signal",
+      "direction": "unknown",
+      "directionConfidence": "none",
+      "directionReason": "规则表没有匹配到方向线索，需人判",
+      "reachable": true,
+      "headerPins": [
+        {
+          "designator": "J2",
+          "pin": "6"
+        },
+        {
+          "designator": "J3",
+          "pin": "4"
+        },
+        {
+          "designator": "U1",
+          "pin": "5"
+        }
+      ],
+      "loads": [],
+      "passivePins": 0
+    },
+    {
+      "net": "I2S_DIN",
+      "role": "signal",
+      "direction": "unknown",
+      "directionConfidence": "none",
+      "directionReason": "规则表没有匹配到方向线索，需人判",
+      "reachable": true,
+      "headerPins": [
+        {
+          "designator": "J3",
+          "pin": "3"
+        },
+        {
+          "designator": "U1",
+          "pin": "12"
+        }
+      ],
+      "loads": [],
+      "passivePins": 0
+    },
+    {
+      "net": "I2S_DOUT",
+      "role": "signal",
+      "direction": "unknown",
+      "directionConfidence": "none",
+      "directionReason": "规则表没有匹配到方向线索，需人判",
+      "reachable": true,
+      "headerPins": [
+        {
+          "designator": "J2",
+          "pin": "5"
+        },
+        {
+          "designator": "U1",
+          "pin": "7"
+        }
+      ],
+      "loads": [],
+      "passivePins": 0
+    },
+    {
+      "net": "I2S_WS",
+      "role": "signal",
+      "direction": "unknown",
+      "directionConfidence": "none",
+      "directionReason": "规则表没有匹配到方向线索，需人判",
+      "reachable": true,
+      "headerPins": [
+        {
+          "designator": "J2",
+          "pin": "7"
+        },
+        {
+          "designator": "J3",
+          "pin": "5"
+        },
+        {
+          "designator": "U1",
+          "pin": "6"
+        }
+      ],
+      "loads": [],
+      "passivePins": 0
+    },
+    {
+      "net": "LCD_BL",
+      "role": "signal",
+      "direction": "output",
+      "directionConfidence": "hint",
+      "directionReason": "网络名指向指示/背光类负载",
+      "reachable": true,
+      "headerPins": [
+        {
+          "designator": "J4",
+          "pin": "8"
+        },
+        {
+          "designator": "U2",
+          "pin": "18"
+        }
+      ],
+      "loads": [],
+      "passivePins": 0
+    },
+    {
+      "net": "LCD_CS",
+      "role": "signal",
+      "direction": "bidir",
+      "directionConfidence": "hint",
+      "directionReason": "网络名指向双向/总线信号，方向由外设模式决定",
+      "reachable": true,
+      "headerPins": [
+        {
+          "designator": "J4",
+          "pin": "7"
+        },
+        {
+          "designator": "U1",
+          "pin": "16"
+        }
+      ],
+      "loads": [],
+      "passivePins": 0
+    },
+    {
+      "net": "LCD_DC",
+      "role": "signal",
+      "direction": "unknown",
+      "directionConfidence": "none",
+      "directionReason": "规则表没有匹配到方向线索，需人判",
+      "reachable": true,
+      "headerPins": [
+        {
+          "designator": "J4",
+          "pin": "6"
+        },
+        {
+          "designator": "U1",
+          "pin": "19"
+        }
+      ],
+      "loads": [],
+      "passivePins": 0
+    },
+    {
+      "net": "LCD_MOSI",
+      "role": "signal",
+      "direction": "bidir",
+      "directionConfidence": "hint",
+      "directionReason": "网络名指向双向/总线信号，方向由外设模式决定",
+      "reachable": true,
+      "headerPins": [
+        {
+          "designator": "J4",
+          "pin": "4"
+        },
+        {
+          "designator": "U1",
+          "pin": "17"
+        }
+      ],
+      "loads": [
+        {
+          "designator": "J9",
+          "name": "={Manufacturer Part}",
+          "pin": "3",
+          "pinName": "3",
+          "footprint": "TF-SMD_MUP-M621-1"
+        }
+      ],
+      "passivePins": 0
+    },
+    {
+      "net": "LCD_RST",
+      "role": "signal",
+      "direction": "unknown",
+      "directionConfidence": "none",
+      "directionReason": "规则表没有匹配到方向线索，需人判",
+      "reachable": true,
+      "headerPins": [
+        {
+          "designator": "J4",
+          "pin": "5"
+        },
+        {
+          "designator": "U1",
+          "pin": "20"
+        }
+      ],
+      "loads": [],
+      "passivePins": 0
+    },
+    {
+      "net": "LCD_SCK",
+      "role": "signal",
+      "direction": "bidir",
+      "directionConfidence": "hint",
+      "directionReason": "网络名指向双向/总线信号，方向由外设模式决定",
+      "reachable": true,
+      "headerPins": [
+        {
+          "designator": "J4",
+          "pin": "3"
+        },
+        {
+          "designator": "U1",
+          "pin": "18"
+        }
+      ],
+      "loads": [
+        {
+          "designator": "J9",
+          "name": "={Manufacturer Part}",
+          "pin": "5",
+          "pinName": "5",
+          "footprint": "TF-SMD_MUP-M621-1"
+        }
+      ],
+      "passivePins": 0
+    },
+    {
+      "net": "LED_DIN",
+      "role": "signal",
+      "direction": "output",
+      "directionConfidence": "hint",
+      "directionReason": "网络名指向指示/背光类负载",
+      "reachable": true,
+      "headerPins": [
+        {
+          "designator": "U1",
+          "pin": "11"
+        }
+      ],
+      "loads": [],
+      "passivePins": 1
+    },
+    {
+      "net": "LIGHT_AO",
+      "role": "signal",
+      "direction": "unknown",
+      "directionConfidence": "none",
+      "directionReason": "规则表没有匹配到方向线索，需人判",
+      "reachable": true,
+      "headerPins": [
+        {
+          "designator": "J7",
+          "pin": "3"
+        },
+        {
+          "designator": "U1",
+          "pin": "4"
+        }
+      ],
+      "loads": [],
+      "passivePins": 0
+    },
+    {
+      "net": "RADAR_OUT",
+      "role": "signal",
+      "direction": "unknown",
+      "directionConfidence": "none",
+      "directionReason": "规则表没有匹配到方向线索，需人判",
+      "reachable": true,
+      "headerPins": [
+        {
+          "designator": "U2",
+          "pin": "9"
+        }
+      ],
+      "loads": [
+        {
+          "designator": "J5",
+          "name": "={Manufacturer Part}",
+          "pin": "1",
+          "pinName": "OUT",
+          "footprint": "SENSOR-TH_HLK-LD2410-P"
+        }
+      ],
+      "passivePins": 0
+    },
+    {
+      "net": "RADAR_RX",
+      "role": "signal",
+      "direction": "bidir",
+      "directionConfidence": "hint",
+      "directionReason": "网络名指向双向/总线信号，方向由外设模式决定",
+      "reachable": true,
+      "headerPins": [
+        {
+          "designator": "U2",
+          "pin": "7"
+        }
+      ],
+      "loads": [
+        {
+          "designator": "J5",
+          "name": "={Manufacturer Part}",
+          "pin": "3",
+          "pinName": "RX",
+          "footprint": "SENSOR-TH_HLK-LD2410-P"
+        }
+      ],
+      "passivePins": 0
+    },
+    {
+      "net": "RADAR_TX",
+      "role": "signal",
+      "direction": "bidir",
+      "directionConfidence": "hint",
+      "directionReason": "网络名指向双向/总线信号，方向由外设模式决定",
+      "reachable": true,
+      "headerPins": [
+        {
+          "designator": "U2",
+          "pin": "8"
+        }
+      ],
+      "loads": [
+        {
+          "designator": "J5",
+          "name": "={Manufacturer Part}",
+          "pin": "2",
+          "pinName": "TX",
+          "footprint": "SENSOR-TH_HLK-LD2410-P"
+        }
+      ],
+      "passivePins": 0
+    },
+    {
+      "net": "SD_CS",
+      "role": "signal",
+      "direction": "bidir",
+      "directionConfidence": "hint",
+      "directionReason": "网络名指向双向/总线信号，方向由外设模式决定",
+      "reachable": true,
+      "headerPins": [
+        {
+          "designator": "U2",
+          "pin": "17"
+        }
+      ],
+      "loads": [
+        {
+          "designator": "J9",
+          "name": "={Manufacturer Part}",
+          "pin": "2",
+          "pinName": "2",
+          "footprint": "TF-SMD_MUP-M621-1"
+        }
+      ],
+      "passivePins": 0
+    },
+    {
+      "net": "SD_MISO",
+      "role": "signal",
+      "direction": "bidir",
+      "directionConfidence": "hint",
+      "directionReason": "网络名指向双向/总线信号，方向由外设模式决定",
+      "reachable": true,
+      "headerPins": [
+        {
+          "designator": "U2",
+          "pin": "6"
+        }
+      ],
+      "loads": [
+        {
+          "designator": "J9",
+          "name": "={Manufacturer Part}",
+          "pin": "7",
+          "pinName": "7",
+          "footprint": "TF-SMD_MUP-M621-1"
+        }
+      ],
+      "passivePins": 0
+    },
+    {
+      "net": "STOP_KEY",
+      "role": "signal",
+      "direction": "input",
+      "directionConfidence": "hint",
+      "directionReason": "网络名指向人机输入/反馈",
+      "reachable": true,
+      "headerPins": [
+        {
+          "designator": "U1",
+          "pin": "9"
+        }
+      ],
+      "loads": [
+        {
+          "designator": "SW3",
+          "name": "={Manufacturer Part}",
+          "pin": "1",
+          "pinName": "1",
+          "footprint": "SW-SMD_L3.9-W3.0-P4.45"
+        }
+      ],
+      "passivePins": 0
+    }
+  ],
+  "internal": [
+    {
+      "net": "KEY",
+      "role": "signal",
+      "direction": "input",
+      "directionConfidence": "hint",
+      "directionReason": "网络名指向人机输入/反馈",
+      "reachable": false,
+      "headerPins": [],
+      "loads": [
+        {
+          "designator": "SW2",
+          "name": "={Manufacturer Part}",
+          "pin": "1",
+          "pinName": "1",
+          "footprint": "SW-SMD_L3.9-W3.0-P4.45"
+        },
+        {
+          "designator": "U3",
+          "name": "={Manufacturer Part}",
+          "pin": "5",
+          "pinName": "KEY",
+          "footprint": "ESOP-8_L4.9-W3.9-P1.27-LS6.0-BL-EP"
+        }
+      ],
+      "passivePins": 0
+    },
+    {
+      "net": "SW_NODE",
+      "role": "signal",
+      "direction": "input",
+      "directionConfidence": "hint",
+      "directionReason": "网络名指向人机输入/反馈",
+      "reachable": false,
+      "headerPins": [],
+      "loads": [
+        {
+          "designator": "U3",
+          "name": "={Manufacturer Part}",
+          "pin": "7",
+          "pinName": "SW",
+          "footprint": "ESOP-8_L4.9-W3.9-P1.27-LS6.0-BL-EP"
+        }
+      ],
+      "passivePins": 1
+    }
+  ],
+  "issues": [],
+  "summary": {
+    "ports": 10,
+    "portPins": 80,
+    "signalNets": 22,
+    "reachableNets": 22,
+    "internalNets": 2,
+    "loads": 40,
+    "errors": 0,
+    "warnings": 0
+  }
+}

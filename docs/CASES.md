@@ -1,8 +1,8 @@
 # 测试案例包（对应立项反馈：独立案例 + 复现命令 + 运行结果 + 异常处理证据）
 
-以下输出为 2026-12-07 起在仓库根目录陆续实测采集（C23 为 2026-12-13），非构造文本；退出码为命令本身返回值。
-测试版本：`python -m pincontract --version` = pincontract 0.25.0（commit 随本轮改动更新）。
-单元测试 816 条全绿（其中 4 条 bash 行为用例在本机 WSL 环境自动跳过，CI 的 ubuntu 真跑）：`python -m unittest discover -s tests`。
+以下输出为 2026-12-07 起在仓库根目录陆续实测采集（C23 为 2026-12-13，C24 为 2026-12-13），非构造文本；退出码为命令本身返回值。
+测试版本：`python -m pincontract --version` = pincontract 0.26.0（commit 随本轮改动更新）。
+单元测试 837 条全绿（其中 4 条 bash 行为用例在本机 WSL 环境自动跳过，CI 的 ubuntu 真跑）：`python -m unittest discover -s tests`。
 
 ## 案例矩阵
 
@@ -29,6 +29,7 @@
 | C21 | **第六组真实固件方言** | XMC 逗号式与 Silabs 宏调用能认；端口别名（`CYBSP_LED_PORT` + `5`）整对不收，不教人把能编的代码改坏 | 见 C21 节四条命令 | 0 / 0 / 1 / 3 |
 | C22 | **规则缺口与高位端口** | 规则没覆盖的脚只报 warn、不给自动修复；瑞萨端口 10–15 补规则后能判对错 | 见 C22 节五条命令 | 0 / 0 / 2 / 3 / 0 |
 | C23 | **条件编译的真实写法** | `#elif` 链只留命中支、两层嵌套、`#undef` 后重定义、十六进制与 `1U` 后缀都能求值 | 见 C23 节三条命令 | 0 / 2 / 0 |
+| C24 | **载板排针侧契约** | 板上没有主控时，把「哪根网络落在哪个排针脚」生成成接线契约；排针靠封装识别不靠位号前缀，卡座排除，板内自足单列 | 见 C24 节三条命令 | 0 / 0 / 2 |
 
 ## C1 干净工程正向生成
 
@@ -1389,3 +1390,82 @@ $ python -m pincontract check fixtures/case1-esp32s3-clean.json --firmware fixtu
 全不命中走 else、第一支求不出时两支都留且标条件定义、外层 off 内层整块跳过）、
 NestedAndUndefTest（两层嵌套、撤下后重定义留最后一条、死分支里的 `#undef` 是 no-op）、
 CondChainFixtureTest（fixture 四种 `--define` 组合 + 三条端到端退出码）。
+
+## C24 载板排针侧契约（板上没有主控时，契约给谁）
+
+C7 已经把「这块板没有 MCU」写成正确结论：`gen` 报 `NO_CONTROLLER` 然后什么都不产出，
+不猜、不兜底。但扩展板、传感器载板、屏幕转接板这类东西真实存在，交付物也确实存在——
+它不是「固件引脚定义」，而是**排针接线契约**：哪只排针脚走哪根网络、这根网络归外部主控
+驱动还是板内自足、板内又挂着什么负载。
+
+`header` 子命令就是这条路径。fixture 用 `demo/snapshot-3page-pcb.json`（三页真实扩展板，
+46 器件 32 网络，真机抓取入库，见 C7）。
+
+```
+$ python -m pincontract header demo/snapshot-3page-pcb.json -o out/board_header.h --markdown out/排针接线表.md
+排针 10｜脚位 80｜对外信号 22｜可达 22｜板内自足 2｜错误 0｜警告 0
+  头文件 237 行
+[exit 0]
+```
+
+10 个排针是 U1/U2（`HDR-TH_22P-P2.54-V-F` 的 2×22）+ J1/J2/J3/J4/J6/J7/J12/J13，
+80 个脚位，22 根对外信号全部能在排针上摸到，板内自足 2 根（`KEY`、`SW_NODE`）。
+U1 逐脚：`4 LIGHT_AO` / `5 I2S_BCLK` / `11 LED_DIN` / `20 LCD_RST` / `21 5V` / `22 GND`。
+
+只关心一排时用 `--port`：
+
+```
+$ python -m pincontract header demo/snapshot-3page-pcb.json --port U1 -o out/u1.h
+排针 1｜脚位 22｜对外信号 14｜可达 14｜板内自足 2｜错误 0｜警告 0
+[exit 0]
+```
+
+位号写错必须响亮地失败，而不是给一份空头文件：
+
+```
+$ python -m pincontract header demo/snapshot-3page-pcb.json --port ZZ9 -o out/zz.h
+排针 0｜脚位 0｜对外信号 0｜可达 0｜板内自足 2｜错误 1｜警告 0
+  ERROR HEADER_NOT_FOUND ZZ9: 快照里没有找到对外排针/连接器（位号 ZZ9），排针契约无从生成
+[exit 2]
+```
+
+只选了电源排针（J12：BAT / 空 / GND）时给 warn 而不是装作有信号：
+
+```
+$ python -m pincontract header demo/snapshot-3page-pcb.json --port J12 -o out/j12.h
+排针 1｜脚位 3｜对外信号 0｜可达 0｜板内自足 2｜错误 0｜警告 1
+  WARN  HEADER_NO_SIGNAL J12: 排针上只有电源和地，一个信号网络都没有，这大概率是电源排针而不是信号接口
+[exit 0]
+```
+
+### 三个不肯让步的判断
+
+**宏值是字符串，不是数字。** `#define BOARD_U1_PIN04 "LIGHT_AO"` 而不是 `... 4`。
+排针脚号和主控 GPIO 编号毫无关系，写成数字一定会被人当引脚号用。测试里有一条防回归断言
+锁住这点：所有 `BOARD_<PORT>_PIN` 宏的值必须以双引号开头。
+
+**排针靠封装识别，不靠位号前缀。** 那块板的 U1/U2 是排针，位号是 U 不是 J。判据是
+「非器件类型 + 有脚 + 封装命中 `HDR-`/`CONN-TH`/`PZ254`/JST/XH/PH + 脚名全数字」，
+位号前缀 `J/CN/CON` 只是补充证据。同时 `TF-SMD` / `MICRO-SD` 这类卡座封装先排除——
+MicroSD 卡座是板载外设接口，不是对外排针（`J9` 因此不在 10 个排针里）。
+
+**板内自足按全板判，不按这次选的排针判。** `--port U1` 时 J2/J3/J4 仍然是排针，
+不能因为它们没被选中就掉进「板内负载」那一列；`DS_DQ` 挂在 U1.8 与 J6.3 上，只选 U1
+时它仍然是对外信号（经 J6 出去），不会因为 U1 之外还有落点就降级成板内自足。
+这条口径由 `test_other_headers_are_not_loads` 与 `test_internal_is_board_wide_not_selection_wide` 锁住。
+
+### 顺带修掉的一处分类错误
+
+`_RAIL_RE` 原来只认 `5V` / `3V3` 这种「数字+V」，真实板上 `5V_IN` 和 `BAT` 被当成信号网络
+（`5V_IN` 出现在对外信号表里，`BAT` 判 signal 还挂在 U3/U8 上）。补成
+`[+-]?\d+(?:\.\d+)?V\d*(?:_[A-Z0-9]+)*[A-Z]?` 加一条 `|BAT` 之后，两者正确归为电源轨，
+板内自足清单从 3 条（含 `5V_USB`）降到 2 条。
+
+### 回归测试
+
+`tests/test_round26_header.py` 21 条：HeaderPortDetection（U1/U2 靠封装识别、J 系列排针、
+J9 卡座排除、U3/U8/U9/U10/U11/D1/J5 不被误判）、HeaderContractBuild（10 排针 80 脚位、
+U1 逐脚网络与角色、方向来自规则表、落点跨排针、负载记录、板内自足集合）、
+HeaderPortFilter（`--port` 过滤、未知位号报 `HEADER_NOT_FOUND`、未选中的排针不算负载、
+板内自足按全板判）、HeaderRendering（宏形态、不得编造固件引脚号、Markdown 表头、
+JSON roundtrip）。

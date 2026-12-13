@@ -6,7 +6,7 @@
 
 [![CI](https://github.com/wdfdsyhb/pincontract/actions/workflows/pin-contract.yml/badge.svg)](https://github.com/wdfdsyhb/pincontract/actions/workflows/pin-contract.yml)
 [![Python](https://img.shields.io/badge/python-3.10--3.13-blue)](https://www.python.org/)
-[![Version](https://img.shields.io/badge/version-v0.25.0-green)](https://github.com/wdfdsyhb/pincontract/releases)
+[![Version](https://img.shields.io/badge/version-v0.26.0-green)](https://github.com/wdfdsyhb/pincontract/releases)
 [![License](https://img.shields.io/badge/license-MIT-lightgrey)](LICENSE)
 
 17 秒看懂它干什么：改版把 LED 从一个脚挪到另一个脚，固件里旧编号被当场拦下，`fix` 一条命令改对——
@@ -105,7 +105,7 @@ cd pincontract
 # 一键演示六幕：生成 → 校验 → 改版报错 → 修复回归 → 改版影响 → 看板
 python demo.py
 
-# 单元测试（816 条），纯标准库，不需要装 pytest）
+# 单元测试（837 条），纯标准库，不需要装 pytest）
 python -m unittest discover -s tests -v
 
 # 一键验收自检：真跑所有案例 + 单元测试 + 立项自证，出两份报告
@@ -206,6 +206,45 @@ python -m pincontract gen snapshot.json --list-controllers
 （daemon / 连接器 / 工程窗口），`pincontract capture --health` 内部调的就是它。
 
 链路前提四条，缺一条都会拦在第一步：daemon 在跑、扩展 Enabled、Config 页签勾了「允许外部交互」、EDA 里打开着工程。
+
+### 载板/扩展板：板上没有主控时，契约给排针
+
+扩展板、传感器载板、屏幕转接板这类东西，板上根本没有 MCU。它们交付的本质不是「固件引脚定义」，而是**排针接线契约**——哪只排针脚走什么网络、这个网络归外部主控驱动还是板内自足、板内挂着什么负载。
+
+这种情况 `gen` 会报 `NO_CONTROLLER` 然后什么都不产出，这是对的（不能编造主控）。但也不能就此收工：
+
+```bash
+# 抓快照（同上），然后走排针侧契约
+python -m pincontract header snapshot.json -o board_header.h --markdown 排针接线表.md --json header.json
+
+# 只关心某一排（位号不唯一时用）
+python -m pincontract header snapshot.json --port U1 -o u1_header.h
+```
+
+输出三样东西：
+
+| 产物 | 内容 | 给谁 |
+|---|---|---|
+| `board_header.h` | `#define BOARD_U1_PIN04 "LIGHT_AO"` / `BOARD_NET_I2C_SCL_DIR BIDIR` / `BOARD_NET_I2C_SCL_ON "J13.4,U2.5"` | 外部主控侧的固件，按名字接线，不按脚号 |
+| `排针接线表.md` | 对外网络表（网络/方向/排针落点/板内负载）+ 每个排针一张脚位表 | 焊接、调试、写说明书的人 |
+| `header.json` | schemaVersion 1 的完整结构，可 diff、可入库 | 自动化、评审 |
+
+三个设计决定：
+
+**宏值是字符串，不是数字。** `#define BOARD_U1_PIN04 "LIGHT_AO"` 而不是 `... 4`。因为排针脚号跟主控 GPIO 编号毫无关系，写成数字一定会被人当引脚号用。测试里有一条防回归断言锁住这点：所有 `BOARD_<PORT>_PIN` 宏的值必须以双引号开头。
+
+**排针靠封装识别，不靠位号前缀。** 那块扩展板的 U1/U2 是 `HDR-TH_22P-P2.54-V-F` 封装的两排 2×22 排针，位号是 U 不是 J。判据是「非器件类型 + 有脚 + 封装命中 HDR-/CONN-TH/PZ254/JST/XH/PH 这类特征 + 脚名全数字」，位号前缀 `J/CN/CON` 只是补充证据。同时 `TF-SMD` / `MICRO-SD` 这类卡座封装先排除——MicroSD 卡座是板载外设接口，不是对外排针。
+
+**「板内自足」要单独列。** 有些信号网络两端都在板上（比如按键的 `KEY` 和 `SW_NODE`），外部主控根本碰不到。把它们混进「对外信号」会让接线表变长且误导。`header` 把它们放进 `internal` 单独一节，对外网络表里不出现。
+
+真机实测（三页 ESP32-S3 扩展板，46 器件 32 网络）：
+
+```
+排针 10｜脚位 80｜对外信号 22｜可达 22｜板内自足 2｜错误 0｜警告 0
+```
+
+10 个排针 = U1/U2（2×22）+ J1/J2/J3/J4/J6/J7/J12/J13，80 个脚位，22 根对外信号全部有排针落点，板内自足 2 根（KEY、SW_NODE）。U1 逐脚：`4 LIGHT_AO` / `5 I2S_BCLK` / `11 LED_DIN` / `20 LCD_RST` / `21 5V` / `22 GND`。
+
 
 ## 五、日常怎么用：基线、改版影响、看板、边改边查
 
@@ -488,11 +527,11 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      - uses: wdfdsyhb/pincontract@v0.25.0
+      - uses: wdfdsyhb/pincontract@v0.26.0
         with:
           snapshot: docs/snapshot.json   # pincontract capture 产物（或同构 fixture）
           firmware: firmware/            # 固件源码目录
-          install-ref: v0.25.0            # 生产建议钉 tag（只认 vX.Y.Z 或 40 位 commit；经 env 进入 bash，$(...) 不会先执行）
+          install-ref: v0.26.0            # 生产建议钉 tag（只认 vX.Y.Z 或 40 位 commit；经 env 进入 bash，$(...) 不会先执行）
 ```
 
 有 error 就红，报告全文在 log 里。可选开关：`rules`（自定义规则表）、`prefix`（宏前缀）、`baseline`（历史冲突基线，老工程接入不一夜全红）。
@@ -505,7 +544,7 @@ jobs:
 # 你的仓库 .pre-commit-config.yaml
 repos:
   - repo: https://github.com/wdfdsyhb/pincontract
-    rev: v0.25.0
+    rev: v0.26.0
     hooks:
       - id: pincontract-check
         args: ["docs/snapshot.json", "--firmware", "firmware/app"]
@@ -559,13 +598,13 @@ DeepSeek `deepseek-flash`、通义 `qwen-plus`、豆包 `doubao-seed-2-1-pro-260
 | 18 | 不敢让工具直接改文件时也有办法 | `fix ... --patch fix.patch` 出标准 unified diff，`git apply` 生效；`--backup-dir` 先备份，写完重读对账 | ✅ 补丁含 `-4`/`+7` 两行，源码在打补丁前未被改动 |
 | 19 | 规则表本身能被检查，缺口能补 | `rules` 查正则/重复 id/字段/覆盖率；`rules --snapshot X --init -o draft.json` 出草案 | ✅ case1 / case5 用内置表均 100% 覆盖、提示无需补规则；换一张只剩 IO 规则的薄表 + case5 才生成 `auto-pa`/`auto-pb` 两条（实测） |
 | 20 | 同一份契约能导到别的生态 | `gen ... --zephyr board.overlay --arduino pins_arduino.h` | ✅ ESP32 出 `<&gpio0 4 ...>`，STM32 出 `<&gpioa 5 ...>`，解析不出只写注释 |
-| 21 | 别的仓库能把「引脚对不上」接进 CI | `uses: wdfdsyhb/pincontract@v0.25.0` + `snapshot`/`firmware` 两个入参 | ✅ composite action（`action.yml`），本仓库 CI 用同一退出码约定 |
+| 21 | 别的仓库能把「引脚对不上」接进 CI | `uses: wdfdsyhb/pincontract@v0.26.0` + `snapshot`/`firmware` 两个入参 | ✅ composite action（`action.yml`），本仓库 CI 用同一退出码约定 |
 | 22 | 结果页要能看、能搜、能打印 | `gen ... --html board.html`：深色跟随系统、`@media print`、页内筛选框、窄屏横滚 | ✅ `prefers-color-scheme:dark` + `pc-filter` + `.tbl-box`（回归测试锁死） |
 | 23 | action 壳有自动化测试，不是只在 README 里好看 | `tests/test_action_hook.py`：静态结构（bash 数组 / install-ref 白名单 / 可选参引号）+ 等价片段真跑（空格路径、注入 BLOCK、tag/commit PASS） | ✅ WSL 环境自动跳过，CI 的 ubuntu / Git Bash 真跑 |
 | 24 | 一张验收表能一键跑完、逐条断言、出报告，评委和 CI 用同一份 | `python -m pincontract selfcheck -o out/selfcheck.md`（加 `--with-tests` 连单元测试一起跑） | ✅ 13 条案例全用子进程真跑、不读预设结果，生成 Markdown 报告；退出码 0 全过 / 2 有断言失败，已接进 CI 门禁 |
 | 25 | 每次采集自动留痕，能看快照演进历史 | `pincontract capture ... --out snap.json` 后 `python -m pincontract history --dir .pincontract` | ✅ sha256 去重，JSONL 追加，按时间顺序显示工程/图页/器件/网络数
 | 26 | 报告里能一眼看到引脚预算 KPI | `gen ... --html board.html`，看板顶部统计卡 | ✅ IO 使用率 / 保留脚占比 / 未解析数，分母为 0 显示 n/a，不崩
-| 27 | 每个错误码有可查的百科页 | `python -m pincontract errors` / `errors --code X`，详见 docs/ERRORS.md | ✅ 51 个码，分快照摄取/固件扫描/契约生成/固件校验/图板对账五阶段，含处理建议
+| 27 | 每个错误码有可查的百科页 | `python -m pincontract errors` / `errors --code X`，详见 docs/ERRORS.md | ✅ 53 个码，分快照摄取/固件扫描/契约生成/固件校验/图板对账五阶段，含处理建议
 | 28 | 交互式引导演示，不用记命令 | `python demo.py --interactive`，选案例→看冲突→fix→复验 | ✅ 3 案例，fix 只改临时副本不碰 fixtures，EOF/Ctrl-C 优雅退出
 | 29 | 大网表性能可复测 | `python tools/benchmark.py --sizes 100,500,2000`，docs/BENCHMARK.md | ✅ 真跑 gen/check 子进程取中位数，2000 信号 check 约 1.3s
 | 30 | 编辑器里直接 pinpoint 问题行 | `.vscode/tasks.json` + problemMatcher，docs/VSCODE.md | ✅ check/selfcheck 两个 Task，错误带文件:行号进 Problems 面板
@@ -596,7 +635,7 @@ DeepSeek `deepseek-flash`、通义 `qwen-plus`、豆包 `doubao-seed-2-1-pro-260
 
 `tests/test_pincontract.py::TestRealEdaSnapshot` 里 5 条用例直接读这份真实快照，快照不存在时整组 skip —— CI 无 EDA 环境照样绿，有快照就自动升级成真数据校验。
 
-**已验证**：真实 EDA 采集、解析、契约生成、头文件/表格/PlatformIO 输出、反向校验、自动修复、816 个单元测试（含 5 条单页 + 5 条真实 3 页 + 6 条真实 5 页工程用例，一组专门盯「工具假装成功」的坏输入用例，以及一组盯六组共十四类固件方言（AVR 寄存器名 / SPL·CubeMX·LL 两行式 / C 常量声明 / 8051 位声明 / nRF 映射函数 / Mbed / 瑞萨 FSP / TI 两半式 / EFM32 逗号式 / XMC 逗号式 / Silabs 宏调用 / NXP `_GPIO` 后缀 / PIC XC8 四位脚号 / 端口别名两半式）的用例）、一键演示、CI workflow（Windows + Linux × Python 3.10–3.13，覆盖率门禁 85%）。全部实跑，跑法与输出见上。`out/` 是自行生成的目录，不入库。
+**已验证**：真实 EDA 采集、解析、契约生成、头文件/表格/PlatformIO 输出、反向校验、自动修复、837 个单元测试（含 5 条单页 + 5 条真实 3 页 + 6 条真实 5 页工程用例，一组专门盯「工具假装成功」的坏输入用例，以及一组盯六组共十四类固件方言（AVR 寄存器名 / SPL·CubeMX·LL 两行式 / C 常量声明 / 8051 位声明 / nRF 映射函数 / Mbed / 瑞萨 FSP / TI 两半式 / EFM32 逗号式 / XMC 逗号式 / Silabs 宏调用 / NXP `_GPIO` 后缀 / PIC XC8 四位脚号 / 端口别名两半式）的用例）、一键演示、CI workflow（Windows + Linux × Python 3.10–3.13，覆盖率门禁 85%）。全部实跑，跑法与输出见上。`out/` 是自行生成的目录，不入库。
 
 **真机现场再造**（2026-12-12）：不是只读现成工程，而是在嘉立创EDA 专业版 4.1.123 里用
 `easyeda sch place` / `sch connect` / `sch save` 从空页画出 ESP32-S3-WROOM-1 + 10k 限流 + 红色 LED，
@@ -650,7 +689,7 @@ python tools/make_demo_video.py demo/video/pincontract-demo.mp4
 
 **引脚预算 KPI**：看板顶部多了三张卡——IO 使用率、保留脚占比、未解析数。分母为 0 显示 n/a，不崩。
 
-**错误码百科**：`python -m pincontract errors` 列出全部 51 个诊断码，按五个阶段分组，每个码带含义和处理建议；`errors --code PIN_NUMBER_MISMATCH` 查单个。完整版同步在 `docs/ERRORS.md`，报告里的码可以对着搜。
+**错误码百科**：`python -m pincontract errors` 列出全部 53 个诊断码，按五个阶段分组，每个码带含义和处理建议；`errors --code PIN_NUMBER_MISMATCH` 查单个。完整版同步在 `docs/ERRORS.md`，报告里的码可以对着搜。
 
 **交互式演示**：`python demo.py --interactive` 引导选案例（干净 / 漂移可修 / 多主控）、看真实 check 输出、问要不要 fix、再复验。fix 只作用于临时复制的固件，不碰 fixtures 源文件。
 
