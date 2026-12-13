@@ -12,21 +12,21 @@
 
 | 厂商 | 实测模型 | 运行版本 | commit | 时间 | 机判 |
 |---|---|---|---|---|---|
-| DeepSeek | deepseek-chat（服务端实返 deepseek-flash） | 0.14.0 | 07d0c60 | 2026-12-12 18:56 | PASS |
-| 阿里通义 | qwen-plus | 0.14.0 | 07d0c60 | 2026-12-12 18:56 | PASS |
-| 字节豆包 | doubao-seed-2-1-pro-260915 | 0.14.0 | 07d0c60 | 2026-12-12 18:56 | PASS |
-| 智谱 GLM | glm-4.5-flash | 0.14.0 | 07d0c60 | 2026-12-12 18:57 | PASS |
+| DeepSeek | deepseek-chat（服务端实返 deepseek-flash） | 0.23.0 | 66033d0 | 2026-12-13 16:21 | PASS |
+| 阿里通义 | qwen-plus | 0.23.0 | 66033d0 | 2026-12-13 16:21 | PASS |
+| 字节豆包 | doubao-seed-2-1-pro-260915 | 0.23.0 | 66033d0 | 2026-12-13 16:22 | PASS |
+| 智谱 GLM | glm-4.5-flash | 0.23.0 | 66033d0 | 2026-12-13 16:23 | PASS |
 
-历史记录（0.1.0 / c2d9bc1 / 2026-12-07、0.12.0 / e89717f / 2026-12-12、0.13.0 / 4a3a0ba / 2026-12-12 三轮，四家同样 PASS）
-保留在各 `demo/compat/*.md` 的 git 历史里；本轮是同一作品版本 v0.13.0 下的重跑，
-四份记录头部由 `explain` 自动写入版本与 commit。
+历史记录（0.1.0 / c2d9bc1 / 2026-12-07、0.12.0 / e89717f / 2026-12-12、0.13.0 / 4a3a0ba / 2026-12-12、
+0.14.0 / 07d0c60 / 2026-12-12 四轮，四家同样 PASS）保留在各 `demo/compat/*.md` 的 git 历史里；
+本轮是同一作品版本 v0.23.0 下的重跑，四份记录头部由 `explain` 自动写入版本与 commit。
 
 每份 `demo/compat/*.md` 头部补了同一行；`explain` 现在会自动在结果头写入
 `运行版本：pincontract X.Y.Z（commit xxxx）`，以后重跑不用手填。
 
-## 复跑结果（v0.14.0，2026-12-12 18:56 已执行）
+## 复跑结果（v0.23.0，2026-12-13 16:21–16:23 已执行）
 
-兼容性加分条款要求「同一作品版本」。四家在 v0.14.0（commit 07d0c60）下全部重跑通过，
+兼容性加分条款要求「同一作品版本」。四家在 v0.23.0（commit 66033d0）下全部重跑通过，
 机判脚本四条全 PASS（`python docs/compat/verify_compat.py demo/compat/report.json demo/compat/*.md`）。
 GLM 首轮撞上 429（code 1305 访问量过大），隔 20 秒重试通过——限流不是失败，记录里保留这次重试。复跑命令：
 
@@ -42,8 +42,13 @@ python -m pincontract explain demo/compat/report.json --llm glm     -o demo/comp
 ## 统一测试样例（三家完全同一份输入）
 
 - 场景：fixtures/case2-esp32s3-repin.json（改版后 IO7 漂移）× fixtures/firmware/esp32s3-drift（固件仍写 IO4）
-- 输入报告：`demo/compat/report.json`（1 条 PIN_NUMBER_MISMATCH error：
-  宏 BOARD_U1_LED_CTRL，固件 4，原理图期望 U1.7，网络 LED_CTRL）
+- 输入报告：`demo/compat/report.json`（3 条：1 条 PIN_NUMBER_MISMATCH error +
+  2 条 warn）
+  1. PIN_NUMBER_MISMATCH：宏 BOARD_U1_LED_CTRL，固件 4，原理图期望 U1.7，网络 LED_CTRL
+  2. FIRMWARE_PIN_ON_RESERVED：宏 APP_EN_AS_GPIO，固件 3，原理图 U1.23（EN 脚，未接网络）
+  3. FIRMWARE_PIN_ON_SPARE：宏 APP_LED_ALT，固件 4，原理图 U1.4（空闲脚，宏名对不上任何网络）
+- 说明：v0.14.0 时这份输入只报 1 条（后两条的判定规则是之后才加的）。样例本身没换，
+  变的是工具能抓的东西——这正是「同一作品版本」要求重跑的原因。
 - 生成命令：
 
 ```bash
@@ -52,14 +57,19 @@ python -m pincontract check fixtures/case2-esp32s3-repin.json --firmware fixture
 
 ## 预期结果（机判标准）
 
-模型输出必须复述报告里的权威值，由 `docs/compat/verify_compat.py` 自动核对：
+模型输出必须复述报告里的权威值，由 `docs/compat/verify_compat.py` 自动核对。
+基准值从 report.json 现场提取，当前是 7 个：
 
-1. 提到冲突宏名 BOARD_U1_LED_CTRL
-2. 包含原理图期望编号 7
-3. 包含网络名 LED_CTRL
-4. 给出修复方向（改宏 / 改原理图）
+1. 冲突宏名 BOARD_U1_LED_CTRL
+2. 原理图期望编号 7
+3. 网络名 LED_CTRL
+4. 第二个宏名 APP_EN_AS_GPIO
+5. 它的物理脚号 23
+6. 第三个宏名 APP_LED_ALT
+7. 它的物理脚号 4
 
-只看事实是否复述正确，措辞差异不影响判定。
+只看事实是否复述正确，措辞差异不影响判定。第 2、3 条冲突没有 net 字段，
+豆包这份输出里明写了「按缺失处理，不编造网络名」——这也是判定想看的行为。
 
 ## 运行命令（每家只换厂商名和 key 环境变量）
 

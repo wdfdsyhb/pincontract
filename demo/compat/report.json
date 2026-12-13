@@ -2,6 +2,9 @@
   "schemaVersion": 1,
   "firmwareFiles": "fixtures/firmware/esp32s3-drift",
   "macrosScanned": 6,
+  "pcbChecked": false,
+  "problems": [],
+  "notes": [],
   "conflicts": [
     {
       "code": "PIN_NUMBER_MISMATCH",
@@ -11,15 +14,42 @@
       "schematicPin": "U1.7",
       "net": "LED_CTRL",
       "message": "BOARD_U1_LED_CTRL 指向网络 LED_CTRL，原理图上该网络挂在 U1.7（脚名 IO7，应写 7），固件写的是 4",
-      "fix": "把 BOARD_U1_LED_CTRL 改成原理图上的编号 7",
+      "fix": "把 BOARD_U1_LED_CTRL 改成 7",
       "file": "fixtures\\firmware\\esp32s3-drift\\app_pins.h",
-      "line": 7
+      "line": 7,
+      "expected": "7"
+    },
+    {
+      "code": "FIRMWARE_PIN_ON_RESERVED",
+      "severity": "warn",
+      "macro": "APP_EN_AS_GPIO",
+      "firmwarePin": "3",
+      "schematicPin": "U1.23",
+      "net": null,
+      "message": "APP_EN_AS_GPIO=3 指向原理图的 U1.23（未接网络），该脚角色是 spare",
+      "fix": "若这是想复用固定功能脚，明写注释说明；否则换到可分配脚",
+      "file": "fixtures\\firmware\\esp32s3-drift\\app_pins.h",
+      "line": 13,
+      "expected": null
+    },
+    {
+      "code": "FIRMWARE_PIN_ON_SPARE",
+      "severity": "warn",
+      "macro": "APP_LED_ALT",
+      "firmwarePin": "4",
+      "schematicPin": "U1.4",
+      "net": null,
+      "message": "APP_LED_ALT=4 指向空闲脚 U1.4，宏名与任何网络都对不上",
+      "fix": "确认是有意借用空闲脚就保留（建议注释说明）；否则换到可分配脚或对上网络的宏名",
+      "file": "fixtures\\firmware\\esp32s3-drift\\app_pins.h",
+      "line": 16,
+      "expected": null
     }
   ],
   "summary": {
     "macros": 6,
     "errors": 1,
-    "warnings": 0,
+    "warnings": 2,
     "info": 0
   }
 }
