@@ -1,0 +1,461 @@
+"""把 pincontract 包成 MCP server（stdio 传输，零依赖）。
+
+为什么要有这个：这套工具现在的用法是"人敲命令看输出"。但评审和真实用户都在
+Agent 里干活——Cursor / Claude Code / Codex / DSH 都是 MCP 客户端。不提供 MCP，
+Agent 只能靠 shell 调 CLI 再解析 stdout，一旦输出格式微调就断。
+
+协议实现只做必要的那部分，刻意不引第三方 SDK：这个仓库从第一天起就是零依赖，
+装个 mcp 包会让"pip install 完就能跑"这条承诺失效。stdio 传输的规则很短：
+一行一条 JSON-RPC 消息，stdout 只许写合法消息，日志一律走 stderr。
+
+覆盖的方法：
+  initialize / notifications/initialized / ping / tools/list / tools/call
+
+工具级失败用 isError:true 回（协议这么规定），不抛 JSON-RPC error——
+后者是"协议层坏了"，前者是"工具跑了但没成功"，客户端处理方式不同。
+"""
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+from . import __version__
+from .contract import RuleSet, build_contract
+from .ingest import load_snapshot
+from .lint import check as lint_check
+from .lint import scan_firmware
+from .model import IngestError
+from .pcbcheck import compare_pcb
+from .schdiff import diff_snapshots
+
+SERVER_NAME = "pincontract"
+
+# 客户端报的版本在表里就照它回，否则回我们自己最新的。协议要求服务端在
+# 响应里给出"我要用的版本"，客户端不支持就自己断开——不能装作答应了。
+SUPPORTED_PROTOCOLS = ("2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25")
+LATEST_PROTOCOL = "2025-06-18"
+
+INSTRUCTIONS = """pincontract 把嘉立创EDA原理图的权威网表变成固件能直接用的引脚契约。
+
+典型顺序：先 pincontract_gen 出 board_pins.h，再把固件里已有的宏用 pincontract_check
+回校原理图。check 的冲突带 severity：error 会让 CI 失败（引脚接错），warn 是可疑
+（宏指向空闲脚、分支求不出值），info 只是提示。
+
+不要凭记忆回答"这个板子 IO4 接了什么"——用 pincontract_contract 或 pincontract_check
+读真实网表，答案里的 schematicPin / net 是原理图上的原值。"""
+
+
+class ToolError(Exception):
+    """工具跑了但没成功。回 isError:true，不是 JSON-RPC error。"""
+
+
+def _text(payload: Any) -> dict[str, Any]:
+    if not isinstance(payload, str):
+        payload = json.dumps(payload, ensure_ascii=False, indent=2)
+    return {"content": [{"type": "text", "text": payload}], "isError": False}
+
+
+def _err(message: str) -> dict[str, Any]:
+    return {"content": [{"type": "text", "text": message}], "isError": True}
+
+
+# ---------------------------------------------------------------- 参数解析
+
+
+def _req_str(args: dict[str, Any], key: str) -> str:
+    value = args.get(key)
+    if not isinstance(value, str) or not value.strip():
+        raise ToolError("参数 {} 必须是非空字符串（收到 {!r}）".format(key, value))
+    return value.strip()
+
+
+def _opt_str(args: dict[str, Any], key: str, default: str | None = None) -> str | None:
+    value = args.get(key)
+    if value is None:
+        return default
+    if not isinstance(value, str):
+        raise ToolError("参数 {} 必须是字符串（收到 {!r}）".format(key, value))
+    return value.strip() or default
+
+
+def _opt_bool(args: dict[str, Any], key: str, default: bool = False) -> bool:
+    value = args.get(key)
+    if value is None:
+        return default
+    if not isinstance(value, bool):
+        raise ToolError("参数 {} 必须是布尔（收到 {!r}）".format(key, value))
+    return value
+
+
+def _rules(path: str | None) -> RuleSet:
+    from .cli import _resolve_rules
+
+    p = _resolve_rules(path)
+    if not p.exists():
+        raise ToolError("规则表不存在：{}".format(p))
+    if p.is_dir():
+        raise ToolError("--rules 指的是目录，不是文件：{}".format(p))
+    try:
+        return RuleSet.load(p)
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise ToolError("规则表 {} 读不了：{}".format(p, exc)) from exc
+
+
+def _snapshot(path: str, project: str | None = None):
+    try:
+        return load_snapshot(path, project=project or Path(path).stem)
+    except IngestError as exc:
+        raise ToolError("[{}] {}".format(exc.code, exc)) from exc
+    except OSError as exc:
+        raise ToolError("快照读不了（{}）：{}".format(path, exc)) from exc
+
+
+# ---------------------------------------------------------------- 工具实现
+
+
+def tool_gen(args: dict[str, Any]) -> dict[str, Any]:
+    from .emit import render_header, render_markdown, render_platformio
+    from .emit.firmware import render_arduino_pins, render_zephyr_overlay
+    from .emit.stm32 import render_stm32_hal
+
+    snap = _snapshot(_req_str(args, "snapshot"), _opt_str(args, "project"))
+    rules = _rules(_opt_str(args, "rules"))
+    controllers = [d.strip() for d in (_opt_str(args, "controller") or "").split(",") if d.strip()] or None
+    contract = build_contract(snap, rules, controller_designators=controllers)
+
+    fmt = _opt_str(args, "format", "c")
+    prefix = _opt_str(args, "prefix", "BOARD_") or "BOARD_"
+    if fmt == "c":
+        text = render_header(contract, prefix=prefix, filename=Path(_opt_str(args, "filename", "board_pins.h") or "board_pins.h").name)
+    elif fmt == "md":
+        text = render_markdown(contract)
+    elif fmt == "pio":
+        text = render_platformio(contract, board=_opt_str(args, "board", "BOARD_ID") or "BOARD_ID",
+                                 env=_opt_str(args, "env", "app") or "app", prefix=prefix)
+    elif fmt == "hal":
+        text = render_stm32_hal(contract, prefix=prefix, hal_include=_opt_str(args, "halInclude"))
+    elif fmt == "zephyr":
+        text = render_zephyr_overlay(contract, prefix=prefix)
+    elif fmt == "arduino":
+        text = render_arduino_pins(contract, prefix=prefix)
+    else:
+        raise ToolError("format 只能是 c / md / pio / hal / zephyr / arduino，收到 {!r}".format(fmt))
+
+    out = _opt_str(args, "out")
+    if out:
+        target = Path(out)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8", newline="\n")
+        return _text({"written": str(target), "format": fmt, "bytes": len(text.encode("utf-8")),
+                      "controllers": [c.designator for c in contract.controllers]})
+    return _text(text)
+
+
+def tool_check(args: dict[str, Any]) -> dict[str, Any]:
+    snap = _snapshot(_req_str(args, "snapshot"), _opt_str(args, "project"))
+    rules = _rules(_opt_str(args, "rules"))
+    firmware = _req_str(args, "firmware")
+    controllers = [d.strip() for d in (_opt_str(args, "controller") or "").split(",") if d.strip()] or None
+    prefix = _opt_str(args, "prefix", "BOARD_") or "BOARD_"
+    strict = _opt_bool(args, "strict")
+
+    contract = build_contract(snap, rules, controller_designators=controllers)
+    scan = scan_firmware([firmware])
+
+    # 扫不动就是没查。返回空冲突列表会被 Agent 当成"干净"，比报错更坏。
+    if not scan.ok:
+        detail = "；".join("[{}] {}：{}".format(p.code, p.path, p.reason) for p in scan.problems)
+        raise ToolError("固件没扫成功，固件侧一条都没核对：{}".format(detail or firmware))
+    if not scan.pins:
+        raise ToolError("固件里认出 0 个引脚宏（路径对但没找到可识别的 #define）：{}".format(firmware))
+
+    conflicts = lint_check(contract, scan.pins, prefix=prefix, strict=strict, firmware_read=True)
+    conflicts = conflicts + compare_pcb(snap)
+    payload = {
+        "snapshot": str(Path(snap.raw.get("source") or "")),
+        "project": snap.project,
+        "page": snap.page,
+        "firmware": firmware,
+        "macrosScanned": len(scan.pins),
+        "pcbChecked": snap.pcb_available,
+        "conflicts": [c.to_dict() for c in conflicts],
+        "summary": {
+            "macros": len(scan.pins),
+            "errors": sum(1 for c in conflicts if c.severity == "error"),
+            "warnings": sum(1 for c in conflicts if c.severity == "warn"),
+            "info": sum(1 for c in conflicts if c.severity == "info"),
+        },
+    }
+    return _text(payload)
+
+
+def tool_contract(args: dict[str, Any]) -> dict[str, Any]:
+    snap = _snapshot(_req_str(args, "snapshot"), _opt_str(args, "project"))
+    rules = _rules(_opt_str(args, "rules"))
+    controllers = [d.strip() for d in (_opt_str(args, "controller") or "").split(",") if d.strip()] or None
+    contract = build_contract(snap, rules, controller_designators=controllers)
+    doc = contract.to_dict()
+    return _text({
+        "source": doc["source"],
+        "summary": doc["summary"],
+        "controllers": doc["controllers"],
+        "signals": doc["signals"],
+        "issues": doc["issues"],
+    })
+
+
+def tool_diff(args: dict[str, Any]) -> dict[str, Any]:
+    old = _snapshot(_req_str(args, "old"), _opt_str(args, "project"))
+    new = _snapshot(_req_str(args, "new"), _opt_str(args, "project"))
+    changes = diff_snapshots(old, new)
+    return _text({
+        "changes": [c.to_dict() for c in changes],
+        "summary": {
+            "total": len(changes),
+            "pinNetChanged": sum(1 for c in changes if c.code == "PIN_NET_CHANGED"),
+            "compAdded": sum(1 for c in changes if c.code == "COMP_ADDED"),
+            "compRemoved": sum(1 for c in changes if c.code == "COMP_REMOVED"),
+            "metadataOnly": sum(1 for c in changes if c.code == "COMP_METADATA_CHANGED"),
+        },
+    })
+
+
+def tool_errors(args: dict[str, Any]) -> dict[str, Any]:
+    from . import errors as errors_mod
+
+    code = _opt_str(args, "code")
+    if code:
+        item = errors_mod.find(code)
+        if item is None:
+            raise ToolError("没有这个诊断码：{}（用不带 code 的调用列出全部）".format(code))
+        return _text(item)
+    return _text(errors_mod.all_codes())
+
+
+TOOLS: dict[str, dict[str, Any]] = {
+    "pincontract_gen": {
+        "fn": tool_gen,
+        "description": "从原理图快照生成固件引脚头文件或引脚表（正向）。format=c 出 board_pins.h，"
+                       "md 出人读的引脚表，pio 出 platformio.ini 片段，hal/zephyr/arduino 出对应生态的宏。"
+                       "给 out 就写文件并回路径，不给就把内容直接返回。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "snapshot": {"type": "string", "description": "easyeda sch read 的快照 JSON 路径（capture.py 产出）"},
+                "format": {"type": "string", "enum": ["c", "md", "pio", "hal", "zephyr", "arduino"],
+                           "description": "输出形态，默认 c"},
+                "prefix": {"type": "string", "description": "宏前缀，默认 BOARD_"},
+                "out": {"type": "string", "description": "写到这个路径；省略则直接返回内容"},
+                "filename": {"type": "string", "description": "format=c 时写进 banner 的文件名，默认 board_pins.h"},
+                "board": {"type": "string", "description": "format=pio 时的 PlatformIO board，默认 BOARD_ID"},
+                "env": {"type": "string", "description": "format=pio 时的 env 名，默认 app"},
+                "halInclude": {"type": "string", "description": "format=hal 时 include 的 HAL 头，默认按型号推断"},
+                "controller": {"type": "string", "description": "指定位号当主控（逗号分隔），省略则自动识别"},
+                "rules": {"type": "string", "description": "自定义规则表 JSON 路径"},
+                "project": {"type": "string", "description": "覆盖快照里的工程名"},
+            },
+            "required": ["snapshot"],
+            "additionalProperties": False,
+        },
+    },
+    "pincontract_check": {
+        "fn": tool_check,
+        "description": "拿固件里已有的引脚宏回校原理图（反向），返回逐条冲突。"
+                       "error 是接错（会让 CI 失败），warn 是可疑，info 是提示。"
+                       "固件扫不动时返回 isError 而不是空冲突列表——没查不等于干净。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "snapshot": {"type": "string", "description": "原理图快照 JSON 路径"},
+                "firmware": {"type": "string", "description": "固件源码目录或单个文件"},
+                "prefix": {"type": "string", "description": "宏前缀，默认 BOARD_"},
+                "strict": {"type": "boolean", "description": "warn 也算失败（默认 false）"},
+                "controller": {"type": "string", "description": "指定位号当主控（逗号分隔）"},
+                "rules": {"type": "string", "description": "自定义规则表 JSON 路径"},
+                "project": {"type": "string", "description": "覆盖快照里的工程名"},
+            },
+            "required": ["snapshot", "firmware"],
+            "additionalProperties": False,
+        },
+    },
+    "pincontract_contract": {
+        "fn": tool_contract,
+        "description": "把快照解析成引脚契约：每个主控脚的角色、接的网络、可分配性，以及信号方向。"
+                       "想知道'IO4 到底接了什么'就用它，答案里的 net 来自官方制造网表，不是猜的。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "snapshot": {"type": "string", "description": "原理图快照 JSON 路径"},
+                "controller": {"type": "string", "description": "指定位号当主控（逗号分隔）"},
+                "rules": {"type": "string", "description": "自定义规则表 JSON 路径"},
+                "project": {"type": "string", "description": "覆盖快照里的工程名"},
+            },
+            "required": ["snapshot"],
+            "additionalProperties": False,
+        },
+    },
+    "pincontract_diff": {
+        "fn": tool_diff,
+        "description": "对比两份快照，列出这次改版动了哪些网络和器件。"
+                       "COMP_METADATA_CHANGED 只是库型号/供应商编号被补齐，不算换料。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "old": {"type": "string", "description": "改版前的快照"},
+                "new": {"type": "string", "description": "改版后的快照"},
+                "project": {"type": "string", "description": "覆盖两个快照里的工程名"},
+            },
+            "required": ["old", "new"],
+            "additionalProperties": False,
+        },
+    },
+    "pincontract_errors": {
+        "fn": tool_errors,
+        "description": "诊断码百科：给 code 查单个码的含义与处理建议，不给就列全部。"
+                       "看 check 报告里不认识的码时用它，别猜。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "code": {"type": "string", "description": "诊断码，如 PIN_NUMBER_MISMATCH"},
+            },
+            "additionalProperties": False,
+        },
+    },
+}
+
+
+# ---------------------------------------------------------------- 协议层
+
+
+def _server_capabilities() -> dict[str, Any]:
+    # 只声明 tools。没实现 resources/prompts 就不声明，客户端才不会来问。
+    return {"tools": {"listChanged": False}}
+
+
+def handle(msg: Any) -> dict[str, Any] | None:
+    """处理一条消息，返回要写回的那条；通知返回 None。
+
+    不在这里读写流，纯粹是数据进数据出——这样单测不用起子进程。
+    """
+    if not isinstance(msg, dict):
+        return _error(None, -32600, "消息必须是 JSON 对象")
+    if msg.get("jsonrpc") != "2.0":
+        return _error(msg.get("id"), -32600, 'jsonrpc 必须是 "2.0"')
+
+    method = msg.get("method")
+    msg_id = msg.get("id")
+    if not isinstance(method, str):
+        # 带 id 却没有 method：客户端在发响应，本服务端不发请求，忽略。
+        if msg_id is None:
+            return None
+        return _error(msg_id, -32600, "缺 method")
+
+    if msg_id is None:
+        # 通知：按协议不能回任何东西，包括错误。
+        return None
+
+    if method == "initialize":
+        params = msg.get("params") if isinstance(msg.get("params"), dict) else {}
+        asked = params.get("protocolVersion")
+        version = asked if asked in SUPPORTED_PROTOCOLS else LATEST_PROTOCOL
+        return _result(msg_id, {
+            "protocolVersion": version,
+            "capabilities": _server_capabilities(),
+            "serverInfo": {"name": SERVER_NAME, "title": "pincontract 引脚契约", "version": __version__},
+            "instructions": INSTRUCTIONS,
+        })
+
+    if method == "ping":
+        return _result(msg_id, {})
+
+    if method == "tools/list":
+        return _result(msg_id, {"tools": [
+            {"name": name, "description": spec["description"], "inputSchema": spec["inputSchema"]}
+            for name, spec in TOOLS.items()
+        ]})
+
+    if method == "tools/call":
+        params = msg.get("params") if isinstance(msg.get("params"), dict) else {}
+        name = params.get("name")
+        if not isinstance(name, str) or name not in TOOLS:
+            return _result(msg_id, _err("没有这个工具：{!r}。可用：{}".format(name, ", ".join(TOOLS))))
+        args = params.get("arguments")
+        if args is None:
+            args = {}
+        if not isinstance(args, dict):
+            return _result(msg_id, _err("arguments 必须是对象（收到 {}）".format(type(args).__name__)))
+        try:
+            return _result(msg_id, TOOLS[name]["fn"](args))
+        except ToolError as exc:
+            return _result(msg_id, _err(str(exc)))
+        except Exception as exc:  # noqa: BLE001 — 工具内部炸了也要回一条，不能让客户端挂着
+            return _result(msg_id, _err("工具 {} 执行失败：{}: {}".format(name, type(exc).__name__, exc)))
+
+    return _error(msg_id, -32601, "不支持的方法：{}".format(method))
+
+
+def _result(msg_id: Any, result: dict[str, Any]) -> dict[str, Any]:
+    return {"jsonrpc": "2.0", "id": msg_id, "result": result}
+
+
+def _error(msg_id: Any, code: int, message: str) -> dict[str, Any]:
+    return {"jsonrpc": "2.0", "id": msg_id, "error": {"code": code, "message": message}}
+
+
+def serve(stdin=None, stdout=None) -> int:
+    """stdio 主循环：一行一条消息，读到 EOF 就退。"""
+    src = stdin or sys.stdin
+    dst = stdout or sys.stdout
+    for line in src:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            msg = json.loads(line)
+        except json.JSONDecodeError as exc:
+            # 解析失败连 id 都拿不到，只能 id=null。
+            out = _error(None, -32700, "JSON 解析失败：{}".format(exc))
+        else:
+            out = handle(msg)
+        if out is None:
+            continue
+        dst.write(json.dumps(out, ensure_ascii=False) + "\n")
+        dst.flush()
+    return 0
+
+
+def selftest() -> int:
+    """不接客户端跑一遍握手，CI 与本地都能验。
+
+    只证明协议层通，不证明工具跑得对——工具靠各自的单测。
+    """
+    transcript = [
+        {"jsonrpc": "2.0", "id": 1, "method": "initialize",
+         "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "selftest", "version": "0"}}},
+        {"jsonrpc": "2.0", "method": "notifications/initialized"},
+        {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+        {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "pincontract_errors", "arguments": {"code": "PIN_NUMBER_MISMATCH"}}},
+        {"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "nope", "arguments": {}}},
+    ]
+    ok = True
+    for msg in transcript:
+        out = handle(msg)
+        if out is None:
+            print("  通知 {} 无响应（正确）".format(msg["method"]))
+            continue
+        if "error" in out:
+            print("  {} -> JSON-RPC error {}".format(msg.get("method"), out["error"]))
+            ok = False
+            continue
+        result = out["result"]
+        if msg.get("method") == "tools/list":
+            names = [t["name"] for t in result["tools"]]
+            print("  tools/list -> {} 个工具：{}".format(len(names), ", ".join(names)))
+        elif msg.get("method") == "tools/call":
+            print("  tools/call {} -> isError={}".format(msg["params"]["name"], result["isError"]))
+        else:
+            print("  {} -> protocolVersion {}".format(msg["method"], result.get("protocolVersion")))
+    print("协议自检：" + ("通过" if ok else "失败"))
+    return 0 if ok else 1

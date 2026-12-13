@@ -1056,6 +1056,25 @@ def cmd_evidence(args: argparse.Namespace) -> int:
         print("报告路径是目录不是文件：" + str(out), file=sys.stderr)
         return 1
     return evidence_mod.run_evidence(out, quiet=False)
+def cmd_mcp(args: argparse.Namespace) -> int:
+    """MCP server：stdio 上跑 JSON-RPC，让 Agent 直接调用而不必 shell 出去解析 stdout。
+
+    --selftest 不接客户端跑一遍握手（CI 用），默认进 stdio 主循环。
+    """
+    from . import mcp_server
+
+    if args.selftest:
+        return mcp_server.selftest()
+    # stdout 是协议通道，任何 print 都会污染流。_force_utf8 只改编码不改去向，
+    # 但工具实现里的 print 必须一个都不能有——这里把 stdout 换成 stderr 兜底。
+    real_stdout = sys.stdout
+    sys.stdout = sys.stderr
+    try:
+        return mcp_server.serve(sys.stdin, real_stdout)
+    finally:
+        sys.stdout = real_stdout
+
+
 def cmd_selfcheck(args: argparse.Namespace) -> int:
     """验收自检：真跑全套案例，逐条断言，出 Markdown 报告。"""
     out = args.out
@@ -1227,6 +1246,10 @@ def build_parser() -> argparse.ArgumentParser:
     ev = sub.add_parser("evidence", help="立项自证：报名目标逐条对照实现与真跑证据")
     ev.add_argument("-o", "--out", help="Markdown 报告输出路径；省略则打到 stdout")
     ev.set_defaults(func=cmd_evidence)
+    mc = sub.add_parser("mcp", help="MCP server（stdio）：让 Agent 直接调用 gen/check/contract/diff")
+    mc.add_argument("--selftest", action="store_true",
+                    help="不接客户端跑一遍握手自检（CI 用），通过返回 0")
+    mc.set_defaults(func=cmd_mcp)
     e.set_defaults(func=cmd_explain)
     return p
 
