@@ -93,6 +93,13 @@ _MCU_STRONG_HINTS = (
     # 8051 家族：STC（国内高校最常见）、AT89、以及沁恒的 8051 线。
     # 只认带数字的型号，裸 "stc" 会误伤名字里带这三个字母的其它器件。
     "stc8", "stc12", "stc15", "stc89", "at89",
+    # TI 的 ARM 线（MSP432 / CC13xx）与 Silicon Labs 的 Cortex-M（EFM32/EFR32）。
+    # 这两家在国内工程里不少，但符号脚名是 PA5 这种通用形态，靠脚名认不出主控，
+    # 只能靠型号前缀。
+    "msp432", "cc13", "cc26", "efm32", "efr32",
+    # 瑞萨 RA 系列：R7FA4M1AB3CFM 这种型号前缀是 r7fa，
+    # 也有工程直接写 RA4M1 / RA6M5。
+    "r7fa", "ra4m1", "ra4m2", "ra6m",
     "msp430g", "msp430f", "msp430e",
     "pic10", "pic12", "pic16", "pic18", "pic24", "pic32",
 )

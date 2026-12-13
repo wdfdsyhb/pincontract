@@ -132,6 +132,15 @@ _IO_NAME = re.compile(r"^IO(\d{1,3})$")
 _AVR_REG = re.compile(r"^(?:PORT|PIN|DDR)([A-K])(\d{1,2})$", re.IGNORECASE)
 # 裸寄存器名 PORTB / PIND / DDRA 指整个端口（8 只脚），不是某一只脚。
 _AVR_PORT_ONLY = re.compile(r"^(?:PORT|PIN|DDR)[A-K]$")
+# ARM Mbed OS 的脚名：PA_5 / PB_0 / PC_13。下划线分隔端口字母与脚号，
+# 这是 Mbed 官方 pinmap 的固定形态，与 STM32 的 PA5 是同一只脚。
+_MBED_PIN = re.compile(r"^P([A-K])_(\d{1,2})$", re.IGNORECASE)
+# 瑞萨 FSP / RA：BSP_IO_PORT_00_PIN_04。端口与脚号都是两位十进制，
+# 拼出来的 P004 就是 RA 手册与 FSP 里的引脚名（P + 三位）。
+_RENESAS_PIN = re.compile(r"^BSP_IO_PORT_(\d{2})_PIN_(\d{2})$", re.IGNORECASE)
+# Silicon Labs EFM32/EFR32 的逗号式：一只脚写成一个宏的两个参数，
+# 端口与脚号都在值里，形如 gpioPortA, 4。
+_EFM32_PAIR = re.compile(r"^gpioPort([A-K])\s*,\s*(\d{1,2})$", re.IGNORECASE)
 _STRING_LIT = re.compile(r'^"([^"]*)"$')
 _PLAIN_INT = re.compile(r"^(\d{1,3})(?:[uUlL]{0,3})$")
 _HEX_INT = re.compile(r"^0[xX]([0-9a-fA-F]{1,4})(?:[uUlL]{0,3})$")
@@ -367,6 +376,21 @@ def normalize_pin_value(value: str) -> tuple[str, str] | None:
     if m:
         # 8051 的 P1^0 就是 P1 口第 0 位，与原理图符号的 P1.0 同一只脚
         return f"P{m.group(1)}.{m.group(2)}", "sbit_8051"
+
+    m = _MBED_PIN.match(v)
+    if m:
+        # Mbed 的 PA_5 与 STM32 的 PA5 是同一只脚，只多一个下划线
+        return ("P" + m.group(1) + m.group(2)).upper(), "mbed_pin"
+    m = _RENESAS_PIN.match(v)
+    if m:
+        # BSP_IO_PORT_00_PIN_04 -> P004，就是 RA 手册里的引脚名
+        # BSP 端口写两位（00-15），RA 手册与符号库写 P004 / P1004：
+        # 端口去掉前导零、脚号保留两位，才和原理图上的引脚名逐字对得上。
+        return f"P{int(m.group(1))}{m.group(2)}", "renesas_bsp"
+    m = _EFM32_PAIR.match(v)
+    if m:
+        # EFM32 把一只脚写成「端口, 脚号」两个参数
+        return ("P" + m.group(1) + m.group(2)).upper(), "efm32_pair"
     m = _MSP_P.match(v)
     if m:
         # MSP430 固件惯写 P1_0；原理图符号是 P1.0，归一成同一种
@@ -474,7 +498,9 @@ def scan_firmware(paths: Iterable[str | Path], *, from_directory: set[str] | Non
     return scan
 
 
-_HAL_PORT_VALUE = re.compile(r"^GPIO([A-K])$")
+# 端口写法不止 STM32 的 GPIOA：TI SimpleLink / MSP432 / CC13xx 写 gpioPortA，
+# 只认 GPIO[A-K] 会让这类工程的两半永远配不上（_PIN 那半能认，端口那半落空）。
+_HAL_PORT_VALUE = re.compile(r"^(?:GPIO|gpioPort)([A-K])$", re.IGNORECASE)
 # 下划线式 GPIO_PIN_5 与驼峰式 GPIO_Pin_5 都要认：STM32 老 SPL 与沁恒
 # CH32 的官方例程都写 GPIO_Pin_5，只认下划线会让整类工程一个脚都配不上。
 # 三种前缀都要认：HAL 的 GPIO_PIN_5、SPL/沁恒的 GPIO_Pin_5、LL 库的 LL_GPIO_PIN_5。
@@ -505,13 +531,19 @@ def _hal_half(macro: str) -> tuple[str, str] | None:
 
 
 def _pair_stm32_hal(scan: FirmwareScan) -> None:
-    """STM32 HAL / CubeMX 写法配对：<BASE>_PORT GPIOB + <BASE>_PIN GPIO_PIN_5 → PB5。
+    """两半式配对：<BASE>_PORT GPIOB + <BASE>_PIN GPIO_PIN_5 → PB5。
+
+    覆盖 STM32 HAL / CubeMX / LL，以及 TI SimpleLink 的
+    X_PORT gpioPortA + X_PIN 4（脚号那一半是裸数字）。
 
     两半单独都推不出完整脚号（GPIOA 只是端口，GPIO_PIN_5 不知道是哪个端口），
     只有同一文件里同一 BASE 的两半都齐且形状对才配；配上的从 unparsed 撤下、
     升级成真引脚。不硬配单边：宁可不认，也不把端口猜成脚号。
     """
-    halves: dict[tuple[str, str], dict[str, tuple[str, int, str]]] = {}
+    # 脚号那一半有两种去处：GPIO_PIN_5 这种认不出整体的落在 unparsed，
+    # 裸数字 4 那种被 normalize 当成独立引脚进了 pins。配对要把两边都收进来，
+    # 否则 TI 的 X_PIN 4 会同时出现"配不上"和"引脚 4"两条自相矛盾的说法。
+    halves: dict[tuple[str, str], dict[str, tuple[str, int, str, str]]] = {}
     for idx, (filename, lineno, macro, value) in enumerate(scan.unparsed):
         half = _hal_half(macro)
         if half is None:
@@ -523,42 +555,99 @@ def _pair_stm32_hal(scan: FirmwareScan) -> None:
         if side == "port":
             m = _HAL_PORT_VALUE.match(value)
             if m:
-                halves.setdefault((filename, base), {})["port"] = (m.group(1), idx, suffix)
+                halves.setdefault((filename, base), {})["port"] = (
+                    m.group(1), idx, suffix, "unparsed")
         else:
+            # GPIO_PIN_5 / GPIO_Pin_5 / LL_GPIO_PIN_5 单独认不出是哪个端口，
+            # 全部落在 unparsed 里等这一轮配对
             m = _HAL_PIN_VALUE.match(value)
             if m:
-                halves.setdefault((filename, base), {})["pin"] = (m.group(1), idx, suffix)
-    drop: set[int] = set()
+                halves.setdefault((filename, base), {})["pin"] = (
+                    m.group(1), idx, suffix, "unparsed")
+    for idx, pin in enumerate(scan.pins):
+        half = _hal_half(pin.macro)
+        if half is None:
+            continue
+        suffix, side = half
+        filename = pin.file
+        base = pin.macro[: -len(suffix)]
+        if not base or side != "pin":
+            continue
+        raw = pin.raw_value.strip().rstrip(",;")
+        m = _HAL_PIN_VALUE.match(raw)
+        num = ""
+        if m:
+            num = m.group(1)
+        else:
+            # TI SimpleLink / MSP432 / CC13xx 的脚号那一半是裸数字：
+            # X_PORT gpioPortA + X_PIN 4。只认 GPIO_PIN_n 会让这类工程
+            # 端口认得出、脚号认不出，两半永远配不上。
+            m = _PLAIN_INT.match(raw)
+            if not m:
+                continue
+            num = m.group(1)
+            # 与 normalize 同一套八进制口径，别在配对路径上另立一套：
+            # X_PIN 010 是 8 号脚，X_PIN 08 连合法常量都不是。
+            if len(num) > 1 and num.startswith("0"):
+                if _BAD_OCTAL.match(raw):
+                    continue
+                num = str(int(num, 8))
+        slot = halves.setdefault((filename, base), {})
+        # 端口那一半没落在 unparsed 里（理论上不会）时，别用 pins 里的覆盖它
+        slot.setdefault("pin", (num, idx, suffix, "pins"))
+
+    drop_unparsed: set[int] = set()
+    drop_pins: set[int] = set()
     for (filename, base), side in halves.items():
         if "port" not in side or "pin" not in side:
             continue
-        port, pidx, _ = side["port"]
-        num, nidx, _pin_suffix = side["pin"]
-        drop.update((pidx, nidx))
+        port, pidx, _ps, psrc = side["port"]
+        num, nidx, _ns, nsrc = side["pin"]
+        if psrc == "unparsed":
+            drop_unparsed.add(pidx)
+        else:
+            drop_pins.add(pidx)
+        if nsrc == "unparsed":
+            drop_unparsed.add(nidx)
+        else:
+            drop_pins.add(nidx)
         # raw_value 直接抄固件里那两行的原值：CubeMX 写 GPIO_PIN_5、SPL 写
-        # GPIO_Pin_5、LL 写 LL_GPIO_PIN_5，报告里统一成一种会让人认不出自己的代码。
-        port_raw = scan.unparsed[pidx][3]
-        pin_raw = scan.unparsed[nidx][3]
+        # GPIO_Pin_5、LL 写 LL_GPIO_PIN_5、TI 写 gpioPortA + 4，
+        # 报告里统一成一种会让人认不出自己的代码。
+        if psrc == "unparsed":
+            port_raw = scan.unparsed[pidx][3]
+            line_no = scan.unparsed[pidx][1]
+        else:
+            port_raw = scan.pins[pidx].raw_value
+            line_no = scan.pins[pidx].line
+        if nsrc == "unparsed":
+            pin_raw = scan.unparsed[nidx][3]
+            line_no = min(line_no, scan.unparsed[nidx][1])
+        else:
+            pin_raw = scan.pins[nidx].raw_value
+            line_no = min(line_no, scan.pins[nidx].line)
         scan.pins.append(
             FirmwarePin(
                 macro=base,
                 raw_value=f"{port_raw} + {pin_raw}",
                 pin=("P" + port + num).upper(),
-                line=min(scan.unparsed[pidx][1], scan.unparsed[nidx][1]),
+                line=line_no,
                 file=filename,
                 style="stm32_hal_pair",
             )
         )
-    if drop:
+    if drop_pins:
+        scan.pins = [p for i, p in enumerate(scan.pins) if i not in drop_pins]
+    if drop_unparsed:
         # 配上对的宏已经从"认不出"里撤下来了，那条 note 也就成了假话：
         # 用户读报告会看到「LED_PIN 认不出引脚号」而 pins 里明明有 LED。
         # 按 (文件, 行号, 宏名) 前缀把对应 note 摘掉。
         stale = {
             f"{scan.unparsed[i][0]}:{scan.unparsed[i][1]} {scan.unparsed[i][2]} "
-            for i in drop
+            for i in drop_unparsed
         }
         scan.notes = [n for n in scan.notes if not any(n.startswith(s) for s in stale)]
-        scan.unparsed = [e for i, e in enumerate(scan.unparsed) if i not in drop]
+        scan.unparsed = [e for i, e in enumerate(scan.unparsed) if i not in drop_unparsed]
 
 
 def _eval_cond(kind: str, expr: str, defines: dict[str, str]) -> bool | None:

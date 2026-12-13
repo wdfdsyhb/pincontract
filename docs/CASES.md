@@ -1,8 +1,8 @@
 # 测试案例包（对应立项反馈：独立案例 + 复现命令 + 运行结果 + 异常处理证据）
 
 以下所有输出为 2026-12-07 在仓库根目录实测采集，非构造文本；退出码为命令本身返回值。
-测试版本：`python -m pincontract --version` = pincontract 0.18.0（commit 随本轮改动更新）。
-单元测试 614 条全绿（其中 4 条 bash 行为用例在本机 WSL 环境自动跳过，CI 的 ubuntu 真跑）：`python -m unittest discover -s tests`。
+测试版本：`python -m pincontract --version` = pincontract 0.19.0（commit 随本轮改动更新）。
+单元测试 638 条全绿（其中 4 条 bash 行为用例在本机 WSL 环境自动跳过，CI 的 ubuntu 真跑）：`python -m unittest discover -s tests`。
 
 ## 案例矩阵
 
@@ -23,6 +23,7 @@
 | C15 | **板卡版本条件编译** | `#if BOARD_REV == 1` 双分支：求不出活动分支时降级成 warn，指定后按分支判 | `python -m pincontract check fixtures/case2-esp32s3-repin.json --firmware fixtures/firmware/esp32s3-boardrev`；加 `--define BOARD_REV=1` / `=2` | 0 / 2 / 0 |
 | C16 | **三种真实固件方言** | AVR 寄存器名 / SPL 驼峰配对 / Arduino 常量声明都能认，且 `fix` 改号不毁语义 | 见 C16 节三条命令 | 0 / 0 / 0 |
 | C17 | **第二组真实固件方言** | CubeMX 两半 / Zephyr 的 nRF 映射 / LL 库 / 8051 `sbit` 都能认，`fix` 只换编号不换形态 | 见 C17 节三条命令 | 0 / 0 / 0 |
+| C18 | **第三组真实固件方言** | Mbed `PA_5` / 瑞萨 `BSP_IO_PORT` / TI `gpioPortA`+裸数字 / EFM32 逗号式都能认，`fix` 保住各家写法 | 见 C18 节四条命令 | 0 / 0 / 0 / 0 |
 
 ## C1 干净工程正向生成
 
@@ -117,7 +118,7 @@ capture.py 在打开的嘉立创EDA工程上现场跑过 `sch read` → `gen`：
 
 ```
 $ python -m unittest discover -s tests
-Ran 614 tests (skipped=4)
+Ran 638 tests (skipped=4)
 OK
 ```
 
@@ -823,3 +824,113 @@ $ python -m pincontract check fixtures/case5-stm32f103.json --firmware fixtures/
 `raw_value` 一律抄固件里的原值（`GPIOA + GPIO_PIN_5` / `GPIOA + GPIO_Pin_5` / `GPIOA + LL_GPIO_PIN_5`），
 不统一成一种写法。报告是给人读的，CubeMX 工程的人看到 `GPIO_Pin_5` 才认得出自己那两行；
 统一成下划线式虽然「好看」，却让人对不上代码。
+
+## C18 第三组真实固件方言（Mbed / 瑞萨 FSP / TI 两半式 / EFM32 逗号式）
+
+第二组（C17）补完，再换一批工程。这四类有个共同点：**端口与脚号分开写时，只认半边等于没认**。
+
+### 现象
+
+```c
+/* ARM Mbed OS —— 端口字母 + 下划线 + 脚号 */
+#define LED_CTRL  PA_5
+
+/* 瑞萨 RA + FSP —— 两位十进制端口 + 两位十进制脚号 */
+#define LED_CTRL  BSP_IO_PORT_00_PIN_04
+
+/* TI SimpleLink / MSP432 / CC13xx —— 端口不是 GPIOx，脚号是裸数字 */
+#define LED_CTRL_PORT  gpioPortA
+#define LED_CTRL_PIN   4
+
+/* Silicon Labs EFM32 —— 端口与脚号在同一行的逗号式 */
+#define LED_CTRL  gpioPortA, 5
+```
+
+四份工程喂进去，`unparsed` 里一条不落。
+
+### 修法
+
+| 缺口 | 成因 | 改法 |
+|---|---|---|
+| Mbed `PA_5` | 只认 `Pxn` 与 `GPIO_PIN_n` | 加 `^P([A-K])_(\d{1,2})$` → `PA5`（`mbed_pin`） |
+| 瑞萨 `BSP_IO_PORT_00_PIN_04` | 形态完全没见过 | 加 `^BSP_IO_PORT_(\d{2})_PIN_(\d{2})$`，端口去前导零、脚号保两位 → `P004`（`renesas_bsp`） |
+| TI `gpioPortA` + `4` | 端口正则只认 `GPIO[A-K]`；脚号半边是裸数字，被当成独立引脚 | 端口正则改 `^(?:GPIO|gpioPort)([A-K])$`；配对逻辑从 `pins` 里也收脚号半边，裸数字按同一套八进制口径换算 |
+| EFM32 `gpioPortA, 5` | 逗号式不是两个宏 | 加 `^gpioPort([A-K])\s*,\s*(\d{1,2})$` → `PA5`（`efm32_pair`） |
+
+顺带一条：瑞萨 RA 的符号脚名是 `P004` 这种通用形态，`pin-rules.json` 里没有对应家族规则，
+`firmwarePin` 就是空的，`check` 会拿**物理脚号 2** 去比固件写的 `P004`，四条全报漂移（假红）。
+补 `renesas-ra-p` 规则（`^P(\d)(\d{2})$` → `P$1$2`，`family` 限定 `r7fa` / `ra4m1` / `ra4m2` / `ra6m`）
+之后才是 0 差异。家族限定不能省：同形的 `P004` 在别的厂家里是别的东西。
+
+`roles.py` 的 MCU 强词表同时补了 `r7fa` / `ra4m1` / `ra4m2` / `ra6m`、`msp432` / `cc13` / `cc26`、
+`efm32` / `efr32`——这几家的符号脚名都是 `PA5` 这种通用形态，靠脚名认不出主控，只能靠型号前缀。
+认不出主控，整张图就没有 controllers，脚名收上来也对不上任何一只脚。
+
+### 真实输出
+
+```
+$ python -m pincontract check fixtures/case5-stm32f103.json --firmware fixtures/firmware/mbed-pins
+扫了 4 个引脚宏，发现 0 条差异
+
+$ python -m pincontract check fixtures/case9-renesas-ra4m1.json --firmware fixtures/firmware/renesas-fsp
+扫了 4 个引脚宏，发现 0 条差异
+
+$ python -m pincontract check fixtures/case5-stm32f103.json --firmware fixtures/firmware/ti-simplelink
+扫了 4 个引脚宏，发现 0 条差异
+
+$ python -m pincontract check fixtures/case5-stm32f103.json --firmware fixtures/firmware/efm32-pair
+扫了 4 个引脚宏，发现 0 条差异
+```
+
+四种写法归一到同一只脚：
+
+```
+BOARD_U1_LED_CTRL  PA5   mbed_pin        PA_5
+BOARD_U1_LED_CTRL  P004  renesas_bsp     BSP_IO_PORT_00_PIN_04
+BOARD_U1_LED_CTRL  PA5   stm32_hal_pair  gpioPortA + 5
+BOARD_U1_LED_CTRL  PA5   efm32_pair      gpioPortA, 5
+```
+
+### fix 也得跟上，否则报了冲突一条都改不了
+
+写错一份（`mbed-pins-drift` / `renesas-fsp-drift` / `ti-simplelink-drift` / `efm32-pair-drift`），
+`fix` 的输出全部「只换编号，不换写法」：
+
+```
+- #define BOARD_U1_LED_CTRL  PA_4
++ #define BOARD_U1_LED_CTRL  PA_5
+
+- #define BOARD_U1_LED_CTRL  BSP_IO_PORT_01_PIN_04
++ #define BOARD_U1_LED_CTRL  BSP_IO_PORT_00_PIN_04
+
+- #define BOARD_U1_LED_CTRL_PORT  gpioPortB
++ #define BOARD_U1_LED_CTRL_PORT  gpioPortA
+- #define BOARD_U1_LED_CTRL_PIN   4
++ #define BOARD_U1_LED_CTRL_PIN   5
+
+- #define BOARD_U1_LED_CTRL  gpioPortB, 5
++ #define BOARD_U1_LED_CTRL  gpioPortA, 5
+```
+
+四条都是硬要求，不是风格偏好：`PA5` 在 Mbed 里不是合法宏；`BSP_IO_PORT_0_PIN_4` 这个宏不存在
+（必须两位定长）；TI 的端口半边是 `GPIO_Port` 指针常量，写成 `"PA5"` 编译不过；EFM32 的逗号式
+只改前半截会拼出 `"PA5" 5` 这种废行——第一版就是这么错出去的，被 drift 用例抓住。
+
+### 对应的回归测试
+
+`tests/test_round22_dialects3.py`（24 条，五组）：
+
+- `MbedPinTest`：归一、与 `PA5` 比较一致、不抢 `GPIO_PIN_5`、fixture 对 case5 无 error。
+- `RenesasFspTest`：两位定长归一（端口去零 / 脚号保零）、`pin-rules.json` 推得出 `firmwarePin`、
+  fixture 对 case9 无 error、`R7FA4M1AB3CFM` 认得出是 MCU。
+- `TiPortTest`：裸数字两半配对、`raw_value` 抄原值、八进制 `010` → 8、`08` 不配、
+  单边不猜、fixture 对 case5 无 error。
+- `Efm32PairTest`：逗号式归一、单写端口不算脚、fixture 无 error、EFM32/EFR32/MSP432/CC1352 认得出。
+- `Dialect3FixTest`：四种写法各改一遍，且都不出现 `"PA5"` 字面量；TI drift 报且只报 1 条
+  `PIN_NUMBER_MISMATCH`，`expected` 是 `PA5`。
+
+### 一处刻意的取舍
+
+瑞萨的 `P004` 与 nRF 的 `P0.04` 长得像，但**没有**合并成同一个规范形态。它们是两家不同的编号体系，
+合并会让 `check` 把 nRF 工程里写 `P0.04` 的脚认成瑞萨的 0 号口 4 号脚，反过来也一样。
+只在 `_norm` 里对 `P<数字>.<数字>` 补两位（`P0.4` 与 `P0.04` 同一只脚），不跨家族对齐。

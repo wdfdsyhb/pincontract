@@ -149,8 +149,9 @@ class RulesCheckTest(unittest.TestCase):
     def test_builtin_rules_are_clean(self):
         report = rules_mod.check(RULES)
         self.assertEqual([i.message for i in report.errors], [])
-        # 0.11 加了 msp430-p / pic-gp 两个家族（MSP430 P1.0 / PIC GP5 写法透传），5→7
-        self.assertEqual(report.families, 7)
+        # 0.11 加了 msp430-p / pic-gp 两个家族（MSP430 P1.0 / PIC GP5 写法透传），5→7；
+        # 0.19 加了 renesas-ra-p（瑞萨 RA 符号 P004 与 FSP 的 BSP_IO_PORT_00_PIN_04 归一），7→8
+        self.assertEqual(report.families, 8)
 
     def test_coverage_counts_against_contract(self):
         contract = _contract().to_dict()

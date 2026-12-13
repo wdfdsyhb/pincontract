@@ -57,6 +57,20 @@
       },
       "gpio": "$1",
       "evidence": "Microchip PIC 符号用 GP<n> 命名（XC8 固件惯写 GP5）"
+    },
+    {
+      "id": "renesas-ra-p",
+      "match": {
+        "pinName": "^P(\\d)(\\d{2})$"
+      },
+      "gpio": "P$1$2",
+      "family": [
+        "r7fa",
+        "ra4m1",
+        "ra4m2",
+        "ra6m"
+      ],
+      "evidence": "瑞萨 RA 符号用 P<端口><两位脚号>（P004/P100），FSP 固件写 BSP_IO_PORT_00_PIN_04，两边归一后都是 P004。family 限定在 RA 系列：同形的 P004 在别的厂家里是别的东西，不限家族会误伤"
     }
   ],
   "reservedPins": [

@@ -116,7 +116,7 @@ _CONST_LINE = re.compile(
 )
 
 
-def _style_value(old_value: str, new_pin: str) -> str:
+def _style_value(old_value: str, new_pin: str, side: str | None = None) -> str:
     """按原来的写法套新编号，别把人的风格改掉。
 
     new_pin 不是纯数字（PA5 / P1.02 这种脚名）时，数字类的写法全都套不上：
@@ -149,6 +149,34 @@ def _style_value(old_value: str, new_pin: str) -> str:
         m = re.match(r"^GPIO([A-K])$", v)
         if m and re.fullmatch(r"P([A-K])\d{1,3}", new_pin):
             return "GPIO" + new_pin[1]
+        # TI SimpleLink 的端口那一半写 gpioPortA（不是 GPIOA），
+        # 换成 "PA5" 字面量会让整行不再是指针常量，编译直接挂。
+        m = re.match(r"^gpioPort([A-K])$", v, re.IGNORECASE)
+        if m and re.fullmatch(r"P([A-K])\d{1,3}", new_pin):
+            return "gpioPort" + new_pin[1]
+        # 脚号那一半是裸数字时（TI 的 X_PIN 4），只换数字，别把整行改成脚名：
+        # 端口信息在另一行，改成 "PA5" 会让两半都变成脚名，谁也编不过。
+        if side == "pin" and re.fullmatch(r"\d{1,3}[uUlL]*", v):
+            nm = re.fullmatch(r"P[A-K](\d{1,3})", new_pin)
+            if nm:
+                suffix = v[len(v.rstrip("uUlL")):]
+                return nm.group(1) + suffix
+        # Mbed 的 PA_5：下划线是语法的一部分（PA5 在 Mbed 里不是合法宏）。
+        m = re.fullmatch(r"P([A-K])_(\d{1,2})", v, re.IGNORECASE)
+        nm = re.fullmatch(r"P([A-K])(\d{1,3})", new_pin)
+        if m and nm:
+            return f"P{nm.group(1)}_{nm.group(2)}"
+        # 瑞萨 FSP 的 BSP_IO_PORT_00_PIN_04：端口两位十进制、脚号两位定长，
+        # 少一个前导零就是另一个宏（BSP_IO_PORT_0_PIN_4 不存在）。
+        # 注意这里的端口是数字（P004 的 0 是端口号），不是 P[A-K] 的字母。
+        m = re.fullmatch(r"BSP_IO_PORT_(\d{2})_PIN_(\d{2})", v, re.IGNORECASE)
+        rn = re.fullmatch(r"P(\d)(\d{2})", new_pin)
+        if m and rn:
+            return f"BSP_IO_PORT_{int(rn.group(1)):02d}_PIN_{int(rn.group(2)):02d}"
+        # EFM32 的 gpioPortA, 5：端口与脚号在一行里，逗号后面的空格是写法的一部分。
+        m = re.fullmatch(r"gpioPort([A-K])\s*,\s*(\d{1,2})", v, re.IGNORECASE)
+        if m and nm:
+            return f"gpioPort{nm.group(1)}, {nm.group(2)}"
         return '"' + new_pin.replace("\\", "\\\\").replace('"', '\\"') + '"'
     m = re.match(r"^GPIO_NUM_(\d{1,3})$", v)
     if m:
@@ -182,6 +210,17 @@ def _hal_halves(macro: str) -> list[tuple[str, str]]:
     return out
 
 
+# EFM32 把端口与脚号写在一行的逗号式里：gpioPortA, 5。
+# 通用 #define 的值分组在逗号处断开，只改前半截会拼出 "PA5" 5 这种废行。
+# 分组与 _DEFINE_LINE 对齐（头/名字/值/尾），值里含逗号，靠非捕获组整体咬住。
+_EFM_LINE = re.compile(
+    r"^(\s*#\s*define\s+([A-Za-z_]\w*)\s+)"
+    r"(gpioPort[A-K]\s*,\s*\d{1,2})"
+    r"(.*)$",
+    re.IGNORECASE,
+)
+
+
 def _decl_match(body: str, macro: str) -> re.Match | None:
     """这行是不是 macro 的定义行？#define 与文件级常量两种写法都认。
 
@@ -189,6 +228,9 @@ def _decl_match(body: str, macro: str) -> re.Match | None:
     被 lint 扫到了、也报了冲突，fix 却一条都改不了——报告说"能自动修"，
     跑完什么都没动，比不报还糟。
     """
+    m = _EFM_LINE.match(body)
+    if m and m.group(2) == macro:
+        return m
     m = _DEFINE_LINE.match(body)
     if m and m.group(2) == macro:
         return m
@@ -233,7 +275,7 @@ def plan(conflicts: list[Conflict]) -> list[Patch]:
                     if not hm:
                         continue
                     h_head, _h_macro, h_value, h_tail = hm.groups()
-                    h_new = _style_value(h_value, new_pin)
+                    h_new = _style_value(h_value, new_pin, _side)
                     if h_new == h_value.strip():
                         continue
                     if h_tail and not h_tail[0].isspace() and h_tail[0] not in ";,)]}":

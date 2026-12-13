@@ -305,6 +305,27 @@ def stc89c52(designator="U1"):
 
 CASE8 = finalize([stc89c52()] + LED_CIRCUIT + BUTTON_CIRCUIT)
 
+
+# case9：瑞萨 RA4M1（FSP）。FSP 里引脚不写 P004，写 BSP_IO_PORT_00_PIN_04；
+# 符号库与 RA 手册写 P004 / P100。两种写法必须归一成同一只脚，
+# 否则整个 RA 工程一个脚都对不上。
+def renesas_ra4m1(designator="U1"):
+    pins = [
+        pin(1, "VCC", V3),
+        pin(2, "P004", "LED_CTRL"),
+        pin(3, "P005", "BUTTON"),
+        pin(4, "P100", "I2C_SDA"),
+        pin(5, "P101", "I2C_SCL"),
+        pin(6, "P108", "UART0_TX"),
+        pin(7, "P109", "UART0_RX"),
+        pin(8, "MD", None),
+        pin(9, "VSS", GND),
+    ]
+    return comp(designator, "part", "R7FA4M1AB3CFM", "Package_QFP:LQFP-64", pins, supplier="C2934202")
+
+
+CASE9 = finalize([renesas_ra4m1()] + LED_CIRCUIT + BUTTON_CIRCUIT + [SENSOR])
+
 if __name__ == "__main__":
     write("case1-esp32s3-clean.json", CASE1)
     write("case2-esp32s3-repin.json", CASE2)
@@ -315,3 +336,4 @@ if __name__ == "__main__":
     write("case6-suffix-pins.json", CASE6)
     write("case7-nrf52840.json", CASE7)
     write("case8-stc89.json", CASE8)
+    write("case9-renesas-ra4m1.json", CASE9)
