@@ -6,7 +6,7 @@
 
 [![CI](https://github.com/wdfdsyhb/pincontract/actions/workflows/pin-contract.yml/badge.svg)](https://github.com/wdfdsyhb/pincontract/actions/workflows/pin-contract.yml)
 [![Python](https://img.shields.io/badge/python-3.10--3.13-blue)](https://www.python.org/)
-[![Version](https://img.shields.io/badge/version-v0.21.0-green)](https://github.com/wdfdsyhb/pincontract/releases)
+[![Version](https://img.shields.io/badge/version-v0.22.0-green)](https://github.com/wdfdsyhb/pincontract/releases)
 [![License](https://img.shields.io/badge/license-MIT-lightgrey)](LICENSE)
 
 17 秒看懂它干什么：改版把 LED 从一个脚挪到另一个脚，固件里旧编号被当场拦下，`fix` 一条命令改对——
@@ -105,7 +105,7 @@ cd pincontract
 # 一键演示六幕：生成 → 校验 → 改版报错 → 修复回归 → 改版影响 → 看板
 python demo.py
 
-# 单元测试（662 条），纯标准库，不需要装 pytest）
+# 单元测试（674 条），纯标准库，不需要装 pytest）
 python -m unittest discover -s tests -v
 
 # 一键验收自检：真跑所有案例 + 单元测试 + 立项自证，出两份报告
@@ -270,6 +270,8 @@ python -m pincontract rules --snapshot snapshot.json --init -o pin-rules.draft.j
 | EFM32 逗号式 | `#define LED gpioPortA, 5`（端口与脚号同一行） | `PA5`（`efm32_pair`） |
 | PIC 位寻址 SFR | `LATBbits.LATB3` / `PORTAbits.RA2` / `PORTA.RA2`（XC8 与 XC16/XC32） | `RB3` / `RA2`（`pic_sfr`） |
 | PIC 裸脚名 | `#define LED_PIN RB3`（与符号脚名同形） | `RB3`（`pic_bare`） |
+| XMC（DAVE）逗号式 | `#define LED XMC_GPIO_PORT0, 4`（端口是数字） | `P0.4`（`xmc_pair`） |
+| Silabs Gecko | `SL_GPIO_PORT_A_PIN(5)`（整只脚是一个宏调用） | `PA5`（`silabs_sl`） |
 | 设备树 | `cs-gpios = <&gpio0 13 GPIO_ACTIVE_HIGH>` | `13` |
 
 三条收窄，都是为了不把"不是引脚的东西"算成引脚——假红比漏收更伤人，用户会开始不信报告：
@@ -287,6 +289,12 @@ python -m pincontract rules --snapshot snapshot.json --init -o pin-rules.draft.j
   所以整对撤下，每个前缀只留一条说明：`BOARD_U1_LED_CTRL 端口是数字实例（GPIO1），
   本工具没有该家族的脚名规则，未当引脚扫描`。整个工程都这样时 `check` 退 1 并直说原因，
   不会让你去查路径。
+- **端口是别名，整对也不收**。ModusToolbox 与各家 BSP 写 `BOARD_X_PORT CYBSP_LED_PORT` +
+  `BOARD_X_PIN 5`，`CYBSP_LED_PORT` 的定义在别的文件里。本工具不做跨文件宏展开，认不出它是
+  `GPIOA`，于是 `5` 被当成独立引脚，`check` 报「应写 PA5，固件写的是 5」——**照着改反而编不过**。
+  同样整对撤下，说明写成 `端口是别名（CYBSP_LED_PORT），定义不在本文件里，本工具不做跨文件
+  宏展开，未当引脚扫描`。三条排除要留着：字母口 `GPIOA`、AVR 裸端口 `PORTB`、以及名字碰巧
+  以 `_GPIO` 结尾但值是脚号的 `APP_EN_AS_GPIO GPIO_NUM_3`，都不当别名。
 
 AVR 那三个前缀（`PORT` 输出 / `PIN` 输入 / `DDR` 方向）指向同一只物理脚，所以归一化必须一致；
 但 `fix` 改号时**保留原前缀**：把 `PORTD2` 改成 `PIND2` 等于把输出改成输入，那不是修编号，是改电路。
@@ -301,6 +309,10 @@ AVR 那三个前缀（`PORT` 输出 / `PIN` 输入 / `DDR` 方向）指向同一
 （`PA5` 在 Mbed 里不是合法宏），`BSP_IO_PORT_01_PIN_04` → `BSP_IO_PORT_00_PIN_04` 保持两位定长，
 `gpioPortB, 5` → `gpioPortA, 5` 保留逗号式，TI 的两半各改各的（端口换成 `gpioPortA`、脚号换成 `5`），
 谁也不许被压成 `"PA5"` 字面量——那行是编译器要的指针常量，不是给人看的字符串。
+
+第四组（XMC / Silabs）同理：`XMC_GPIO_PORT0, 6` → `XMC_GPIO_PORT0, 4` 保数字端口与逗号，
+`SL_GPIO_PORT_A_PIN(6)` → `SL_GPIO_PORT_A_PIN(5)` 保住宏调用形态。XMC 的脚号去前导零
+（`P0.04` 出 `XMC_GPIO_PORT0, 4`，不是 `PORT0, 04`），因为没人那么写。
 
 ### 给 Agent 用：MCP server（stdio，零依赖）
 
@@ -443,11 +455,11 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      - uses: wdfdsyhb/pincontract@v0.21.0
+      - uses: wdfdsyhb/pincontract@v0.22.0
         with:
           snapshot: docs/snapshot.json   # capture.py 产物（或同构 fixture）
           firmware: firmware/            # 固件源码目录
-          install-ref: v0.21.0            # 生产建议钉 tag（只认 vX.Y.Z 或 40 位 commit；经 env 进入 bash，$(...) 不会先执行）
+          install-ref: v0.22.0            # 生产建议钉 tag（只认 vX.Y.Z 或 40 位 commit；经 env 进入 bash，$(...) 不会先执行）
 ```
 
 有 error 就红，报告全文在 log 里。可选开关：`rules`（自定义规则表）、`prefix`（宏前缀）、`baseline`（历史冲突基线，老工程接入不一夜全红）。
@@ -460,7 +472,7 @@ jobs:
 # 你的仓库 .pre-commit-config.yaml
 repos:
   - repo: https://github.com/wdfdsyhb/pincontract
-    rev: v0.21.0
+    rev: v0.22.0
     hooks:
       - id: pincontract-check
         args: ["docs/snapshot.json", "--firmware", "firmware/app"]
@@ -503,7 +515,7 @@ DeepSeek `deepseek-flash`、通义 `qwen-plus`、豆包 `doubao-seed-2-1-pro-260
 | 8 | 能就地修复且不改风格 | `pincontract fix --apply` 保留 `GPIO_NUM_n` / `"PA5"` 原写法 | ✅ `pincontract/fix.py` |
 | 9 | 网表静音时拒绝出结论 | `case3-netlist-muted.json` 抛 `NETLIST_MUTED` | ✅ `test_muted_netlist_is_an_error` |
 | 10 | 至少 3 个可运行测试案例 | 见第七节，全部实跑 | ✅ |
-| 11 | 自动化测试 | `python -m unittest discover -s tests` | ✅ 662 tests OK（行为用例 CI ubuntu 真跑）（含 explain/PCB 对账/diff/STM32 HAL/多页合并/脚名归一化/生成物自洽/坏输入与写回安全/真实 3 页与 5 页工程用例） |
+| 11 | 自动化测试 | `python -m unittest discover -s tests` | ✅ 674 tests OK（行为用例 CI ubuntu 真跑）（含 explain/PCB 对账/diff/STM32 HAL/多页合并/脚名归一化/生成物自洽/坏输入与写回安全/真实 3 页与 5 页工程用例） |
 | 12 | 零依赖、评委机器直接跑 | 只用标准库 | ✅ |
 | 13 | 能进 CI | 退出码 0/1/2 语义 + 自带 workflow | ✅ |
 | 14 | 老工程能渐进接入，不被历史问题一夜卡死 | `check --write-baseline` 签收一次，之后 `--baseline` 只报新增，压掉的条数照打 | ✅ 压 2 条报 0 条，退出码 0 |
@@ -513,7 +525,7 @@ DeepSeek `deepseek-flash`、通义 `qwen-plus`、豆包 `doubao-seed-2-1-pro-260
 | 18 | 不敢让工具直接改文件时也有办法 | `fix ... --patch fix.patch` 出标准 unified diff，`git apply` 生效；`--backup-dir` 先备份，写完重读对账 | ✅ 补丁含 `-4`/`+7` 两行，源码在打补丁前未被改动 |
 | 19 | 规则表本身能被检查，缺口能补 | `rules` 查正则/重复 id/字段/覆盖率；`rules --snapshot X --init -o draft.json` 出草案 | ✅ case1 / case5 用内置表均 100% 覆盖、提示无需补规则；换一张只剩 IO 规则的薄表 + case5 才生成 `auto-pa`/`auto-pb` 两条（实测） |
 | 20 | 同一份契约能导到别的生态 | `gen ... --zephyr board.overlay --arduino pins_arduino.h` | ✅ ESP32 出 `<&gpio0 4 ...>`，STM32 出 `<&gpioa 5 ...>`，解析不出只写注释 |
-| 21 | 别的仓库能把「引脚对不上」接进 CI | `uses: wdfdsyhb/pincontract@v0.21.0` + `snapshot`/`firmware` 两个入参 | ✅ composite action（`action.yml`），本仓库 CI 用同一退出码约定 |
+| 21 | 别的仓库能把「引脚对不上」接进 CI | `uses: wdfdsyhb/pincontract@v0.22.0` + `snapshot`/`firmware` 两个入参 | ✅ composite action（`action.yml`），本仓库 CI 用同一退出码约定 |
 | 22 | 结果页要能看、能搜、能打印 | `gen ... --html board.html`：深色跟随系统、`@media print`、页内筛选框、窄屏横滚 | ✅ `prefers-color-scheme:dark` + `pc-filter` + `.tbl-box`（回归测试锁死） |
 | 23 | action 壳有自动化测试，不是只在 README 里好看 | `tests/test_action_hook.py`：静态结构（bash 数组 / install-ref 白名单 / 可选参引号）+ 等价片段真跑（空格路径、注入 BLOCK、tag/commit PASS） | ✅ WSL 环境自动跳过，CI 的 ubuntu / Git Bash 真跑 |
 | 24 | 一张验收表能一键跑完、逐条断言、出报告，评委和 CI 用同一份 | `python -m pincontract selfcheck -o out/selfcheck.md`（加 `--with-tests` 连单元测试一起跑） | ✅ 13 条案例全用子进程真跑、不读预设结果，生成 Markdown 报告；退出码 0 全过 / 2 有断言失败，已接进 CI 门禁 |
@@ -550,7 +562,7 @@ DeepSeek `deepseek-flash`、通义 `qwen-plus`、豆包 `doubao-seed-2-1-pro-260
 
 `tests/test_pincontract.py::TestRealEdaSnapshot` 里 5 条用例直接读这份真实快照，快照不存在时整组 skip —— CI 无 EDA 环境照样绿，有快照就自动升级成真数据校验。
 
-**已验证**：真实 EDA 采集、解析、契约生成、头文件/表格/PlatformIO 输出、反向校验、自动修复、662 个单元测试（含 5 条单页 + 5 条真实 3 页 + 6 条真实 5 页工程用例，一组专门盯「工具假装成功」的坏输入用例，以及一组盯三组共十类固件方言（AVR 寄存器名 / SPL·CubeMX·LL 两行式 / C 常量声明 / 8051 位声明 / nRF 映射函数 / Mbed / 瑞萨 FSP / TI 两半式 / EFM32 逗号式）的用例）、一键演示、CI workflow（Windows + Linux × Python 3.10–3.13，覆盖率门禁 85%）。全部实跑，跑法与输出见上。`out/` 是自行生成的目录，不入库。
+**已验证**：真实 EDA 采集、解析、契约生成、头文件/表格/PlatformIO 输出、反向校验、自动修复、674 个单元测试（含 5 条单页 + 5 条真实 3 页 + 6 条真实 5 页工程用例，一组专门盯「工具假装成功」的坏输入用例，以及一组盯三组共十类固件方言（AVR 寄存器名 / SPL·CubeMX·LL 两行式 / C 常量声明 / 8051 位声明 / nRF 映射函数 / Mbed / 瑞萨 FSP / TI 两半式 / EFM32 逗号式）的用例）、一键演示、CI workflow（Windows + Linux × Python 3.10–3.13，覆盖率门禁 85%）。全部实跑，跑法与输出见上。`out/` 是自行生成的目录，不入库。
 
 **真机现场再造**（2026-12-12）：不是只读现成工程，而是在嘉立创EDA 专业版 4.1.123 里用
 `easyeda sch place` / `sch connect` / `sch save` 从空页画出 ESP32-S3-WROOM-1 + 10k 限流 + 红色 LED，
@@ -566,15 +578,15 @@ LED_CTRL 挂 IO4，保存后由 `capture.py` 原样抓成 `fixtures/live-esp32s3
 **明确的边界**：
 
 - 只处理"引脚定义"这一层。不生成外设初始化代码，不判断电气参数是否合适。
-- 规则表覆盖 ESP32 / STM32 / nRF / RP2040 / MSP430 / PIC / AVR / 8051 / 瑞萨 RA 九类引脚命名（PIC 分 `GPn`、`Rxn` 与 `RAn` 三套），外加 C 常量声明、HAL/SPL/CubeMX/MCUXpresso/LL 两行式、TI 裸数字两半式、EFM32 逗号式、设备树、nRF 映射函数、8051 `sbit` 位声明、Mbed `PA_5`、瑞萨 `BSP_IO_PORT`、PIC 位寻址 `LATBbits.LATB3` 等写法形态。
-- 数字端口实例（i.MX RT 的 `GPIO1` + `4U`）**整对不收**，只留一条说明：规则表里没有那个家族的脚名，硬认会捏出「引脚 1 被两个网络占用」这种凭空的冲突。其他系列同理，要加规则才认，不加就进 `unresolved` 并写清为什么没认出来。
+- 规则表覆盖 ESP32 / STM32 / nRF / RP2040 / MSP430 / PIC / AVR / 8051 / 瑞萨 RA 九类引脚命名（PIC 分 `GPn`、`Rxn` 与 `RAn` 三套），外加 C 常量声明、HAL/SPL/CubeMX/MCUXpresso/LL 两行式、TI 裸数字两半式、EFM32 与 XMC 逗号式、Silabs 宏调用、设备树、nRF 映射函数、8051 `sbit` 位声明、Mbed `PA_5`、瑞萨 `BSP_IO_PORT`、PIC 位寻址 `LATBbits.LATB3` 等写法形态。
+- 数字端口实例（i.MX RT 的 `GPIO1` + `4U`）与端口别名（ModusToolbox 的 `CYBSP_LED_PORT` + `5`）**整对不收**，只留一条说明：规则表里没有那个家族的脚名、别名定义在别的文件里，硬认会捏出「引脚 1 被两个网络占用」「应写 PA5，固件写的是 5」这种凭空的冲突。其他系列同理，要加规则才认，不加就进 `unresolved` 并写清为什么没认出来。
 - 网络名拼错不自动改。改哪个名字是人的决定，工具猜一个反而把错藏起来。
 
 ## 十二、演示视频
 
 在线看：**https://wdfdsyhb.github.io/pincontract/** —— 打开就能播，不用下载。
 
-成片：[demo/video/pincontract-demo.mp4](demo/video/pincontract-demo.mp4)，1920×1080 / 24fps / 3 分 50 秒 / 带中文旁白。备用地址：[Release 附件](https://github.com/wdfdsyhb/pincontract/releases/download/v0.21.0/pincontract-demo.mp4)；仓库里也能直接看 [raw 直链](https://raw.githubusercontent.com/wdfdsyhb/pincontract/main/demo/video/pincontract-demo.mp4)。
+成片：[demo/video/pincontract-demo.mp4](demo/video/pincontract-demo.mp4)，1920×1080 / 24fps / 3 分 50 秒 / 带中文旁白。备用地址：[Release 附件](https://github.com/wdfdsyhb/pincontract/releases/download/v0.22.0/pincontract-demo.mp4)；仓库里也能直接看 [raw 直链](https://raw.githubusercontent.com/wdfdsyhb/pincontract/main/demo/video/pincontract-demo.mp4)。
 
 画面不是录屏，是脚本真跑一遍命令、把真实 stdout 与退出码回放成终端。每条命令都当场执行，换台机器重跑，画面跟着真实结果变——不会出现"演示里能跑、你那儿不行"。
 

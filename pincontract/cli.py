@@ -455,6 +455,16 @@ def cmd_check(args: argparse.Namespace) -> int:
                 "这次校验没有意义。",
                 file=sys.stderr,
             )
+        elif any("端口是别名" in n for n in scan.notes):
+            # ModusToolbox / 各家 BSP：端口是 CYBSP_LED_PORT 这种板级别名，
+            # 定义在别的文件里。只认脚号半边会报「应写 PA5，固件写的是 5」——
+            # 照着改反而编不过，所以整对撤下，并在这里直说是哪种情况。
+            print(
+                "没扫到任何引脚宏：这份固件的引脚写成了「端口别名 + 脚号」两半"
+                "（如 CYBSP_LED_PORT + 5），别名定义不在被扫描的源码里，"
+                "本工具不做跨文件宏展开，两半都没有当引脚扫描。这次校验没有意义。",
+                file=sys.stderr,
+            )
         else:
             print("没扫到任何引脚宏，这次校验没有意义（检查路径是否指对了源码目录）", file=sys.stderr)
         return 1

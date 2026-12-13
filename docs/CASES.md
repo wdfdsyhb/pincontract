@@ -1,8 +1,8 @@
 # 测试案例包（对应立项反馈：独立案例 + 复现命令 + 运行结果 + 异常处理证据）
 
 以下所有输出为 2026-12-07 在仓库根目录实测采集，非构造文本；退出码为命令本身返回值。
-测试版本：`python -m pincontract --version` = pincontract 0.21.0（commit 随本轮改动更新）。
-单元测试 662 条全绿（其中 4 条 bash 行为用例在本机 WSL 环境自动跳过，CI 的 ubuntu 真跑）：`python -m unittest discover -s tests`。
+测试版本：`python -m pincontract --version` = pincontract 0.22.0（commit 随本轮改动更新）。
+单元测试 674 条全绿（其中 4 条 bash 行为用例在本机 WSL 环境自动跳过，CI 的 ubuntu 真跑）：`python -m unittest discover -s tests`。
 
 ## 案例矩阵
 
@@ -26,6 +26,7 @@
 | C18 | **第三组真实固件方言** | Mbed `PA_5` / 瑞萨 `BSP_IO_PORT` / TI `gpioPortA`+裸数字 / EFM32 逗号式都能认，`fix` 保住各家写法 | 见 C18 节四条命令 | 0 / 0 / 0 / 0 |
 | C19 | **第四组真实固件方言** | PIC 位寻址 SFR（`LATBbits.LATB3` / `PORTA.RA2`）与裸脚名都能认，不折进 STM32 的 `PA2` | 见 C19 节两条命令 | 0 / 2 |
 | C20 | **第五组真实固件方言** | MCUXpresso 的 `_GPIO` 后缀能配对；数字端口实例（`GPIO1` + `4U`）整对不收，不捏造假冲突 | 见 C20 节两条命令 | 0 / 1 |
+| C21 | **第六组真实固件方言** | XMC 逗号式与 Silabs 宏调用能认；端口别名（`CYBSP_LED_PORT` + `5`）整对不收，不教人把能编的代码改坏 | 见 C21 节四条命令 | 0 / 0 / 1 / 3 |
 
 ## C1 干净工程正向生成
 
@@ -120,7 +121,7 @@ capture.py 在打开的嘉立创EDA工程上现场跑过 `sch read` → `gen`：
 
 ```
 $ python -m unittest discover -s tests
-Ran 662 tests (skipped=4)
+Ran 674 tests (skipped=4)
 OK
 ```
 
@@ -1092,3 +1093,143 @@ $ python -m pincontract check fixtures/case5-stm32f103.json --firmware fixtures/
 问题是 i.MX RT 的脚名是 `GPIO_AD_B0_04` / `GPIO_B1_02` 这种「实例 + 组 + 序号」三段式，
 组名（AD / B / SD）与脚号不是一一对应，得靠芯片的 pinmux 表——那是几 MB 的器件数据，
 本工具不内置器件库，硬编一个只会对某几颗芯片对、别的全错。宁可不认，也不给半对的答案。
+
+## C21 第六组真实固件方言（XMC 逗号式 / Silabs 宏调用 / 端口别名）
+
+第六批探针换到 Infineon 与 Silicon Labs，顺带把 ModusToolbox 的 BSP 宏也试了。三种写法里，
+前两种是漏收，第三种是**又一种假红**——比漏收更伤人，因为报告会教用户把能编译的代码改坏。
+
+### 现象
+
+```c
+/* Infineon XMC（DAVE 生成）：端口是数字，脚号在同一行的逗号后 */
+#define BOARD_U1_LED_CTRL   XMC_GPIO_PORT0, 4
+#define BOARD_U1_BUTTON     XMC_GPIO_PORT0, 5
+
+/* Silicon Labs Gecko SDK：整只脚是一个宏调用 */
+#define BOARD_U1_LED_CTRL   SL_GPIO_PORT_A_PIN(5)
+#define BOARD_U1_BUTTON     SL_GPIO_PORT_B_PIN(0)
+
+/* ModusToolbox BSP：端口是别名，定义在别的文件里 */
+#define BOARD_U1_LED_CTRL_PORT     CYBSP_LED_PORT
+#define BOARD_U1_LED_CTRL_PIN      5
+```
+
+前两种原来整条进 `unparsed`：`_DEFINE_RE` 把值切到第一个空白/逗号处，`XMC_GPIO_PORT0,` 这种
+带逗号的值根本没有归一分支；`SL_GPIO_PORT_A_PIN(5)` 更是一个宏调用，不是端口名也不是整数。
+
+第三种最麻烦。端口那一半 `CYBSP_LED_PORT` 认不出（本工具不做跨文件宏展开），但脚号那一半
+`5` 认得出——它被当成独立引脚 5，于是 `check` 报：
+
+```
+[ERROR] PIN_NUMBER_MISMATCH  BOARD_U1_LED_CTRL 指向网络 LED_CTRL，原理图上该网络挂在 U1.2
+        （脚名 PA5，应写 PA5），固件写的是 5
+```
+
+照这条建议把 `5` 改成 `PA5`，编不过——`_PIN` 那一半是给 `HAL_GPIO_WritePin(port, pin, ...)`
+用的纯脚号，不是脚名。
+
+### 修法
+
+| 写法 | 结果 | 为什么 |
+|---|---|---|
+| `XMC_GPIO_PORT0, 4` | `P0.4`（`xmc_pair`） | 新增 `_XMC_PAIR`；端口去前导零、脚号不补零（手册写 `P0.4`，不写 `P0.04`） |
+| `SL_GPIO_PORT_A_PIN(5)` | `PA5`（`silabs_sl`） | 新增 `_SILABS_PIN`，端口字母与脚号都在括号里 |
+| `X_PORT CYBSP_LED_PORT` + `X_PIN 5` | **整对不收**，留一条说明 | 端口是别名，认不出就是认不出；只留脚号半边必假红 |
+
+三条非显然判断：
+
+- **XMC 的脚号不补零**。nRF 的 `P0.04` 补两位是作者自己的写法（`P0.4` 与 `P0.04` 都有人写，
+  比较层用 `_norm` 对齐）；XMC 手册统一写 `P0.4`，补零反而让人对不上自己代码里的 `PORT0, 4`。
+  所以 `normalize_pin_value` 出 `P0.4`，而 `_norm` 比较时仍按 nRF 口径补两位——两套口径各管一头。
+- **别名整对撤下，不是撤半边**。撤掉端口那一半、留下 `5`，那还是「引脚 5」，假冲突只是换个编号。
+  和第五组 NXP 数字实例是同一套处理（`_skip_unresolved_port_pairs`），撤完每个前缀留一条 note。
+- **三条排除必须留着**，否则会把正常写法误撤：字母口 `GPIOA` / `gpioPortA`（正常配对）、
+  AVR 裸端口 `PORTB`（有自己那句「整只端口」说明）、名字碰巧以 `_GPIO` 结尾但值是脚号的
+  `APP_EN_AS_GPIO GPIO_NUM_3`（能归一成 3，是脚号不是端口）。
+
+### 真实输出
+
+对准的工程（`fixtures/firmware/xmc-dave` 对 `case7-nrf52840`）：
+
+```
+$ python -m pincontract check fixtures/case7-nrf52840.json --firmware fixtures/firmware/xmc-dave --rules fixtures/pin-rules.json
+扫了 4 个引脚宏，发现 0 条差异
+[exit 0]
+```
+
+> 这里 XMC 的 `P0.4` 与 nRF 的 `P0.04` 归一后同形，是**编号体系的巧合**，不是同一颗芯片。
+> 本工具比的是编号，不比型号——拿一块 nRF 的原理图去校验一份 XMC 固件，只要脚号对得上就不报。
+> 这是设计边界，不是漏洞：规则表按脚名形态匹配，家族限定只用在会串台的地方（PIC 的 `RAn`）。
+
+```
+$ python -m pincontract check fixtures/case5-stm32f103.json --firmware fixtures/firmware/silabs-sl --rules fixtures/pin-rules.json
+扫了 4 个引脚宏，发现 0 条差异
+[exit 0]
+```
+
+别名工程（`psoc6-alias` 对 `case5`）：
+
+```
+$ python -m pincontract check fixtures/case5-stm32f103.json --firmware fixtures/firmware/psoc6-alias --rules fixtures/pin-rules.json
+扫到 0 个引脚宏，这次一条差异都没比对
+[exit 1]
+
+注意 fixtures\firmware\psoc6-alias\app_pins.h:6 BOARD_U1_LED_CTRL 端口是别名（CYBSP_LED_PORT），
+     定义不在本文件里，本工具不做跨文件宏展开，未当引脚扫描
+注意 fixtures\firmware\psoc6-alias\app_pins.h:8 BOARD_U1_BUTTON 端口是别名（CYBSP_SW_PORT），
+     定义不在本文件里，本工具不做跨文件宏展开，未当引脚扫描
+没扫到任何引脚宏：这份固件的引脚写成了「端口别名 + 脚号」两半（如 CYBSP_LED_PORT + 5），
+别名定义不在被扫描的源码里，本工具不做跨文件宏展开，两半都没有当引脚扫描。这次校验没有意义。
+```
+
+退 1 是「没比成」而不是「比对失败」，提示直说是哪一类写法，不会让人去查路径。
+
+### fix 改号：只换编号，不换形态
+
+```
+$ python -m pincontract fix fixtures/case7-nrf52840.json --firmware fixtures/firmware/xmc-dave-drift --rules fixtures/pin-rules.json
+--- fixtures\firmware\xmc-dave-drift\app_pins.h:5
+- #define BOARD_U1_LED_CTRL   XMC_GPIO_PORT0, 6
++ #define BOARD_U1_LED_CTRL   XMC_GPIO_PORT0, 4
+  (PIN_NUMBER_MISMATCH：XMC_GPIO_PORT0, 6 -> XMC_GPIO_PORT0, 4（原理图 U1.2））
+--- fixtures\firmware\xmc-dave-drift\app_pins.h:6
+- #define BOARD_U1_BUTTON     XMC_GPIO_PORT0, 2
++ #define BOARD_U1_BUTTON     XMC_GPIO_PORT0, 5
+  (PIN_NUMBER_MISMATCH：XMC_GPIO_PORT0, 2 -> XMC_GPIO_PORT0, 5（原理图 U1.3））
+
+共 2 处待改。加 --apply 才会写回文件。
+[exit 3]
+```
+
+```
+$ python -m pincontract fix fixtures/case5-stm32f103.json --firmware fixtures/firmware/silabs-sl-drift --rules fixtures/pin-rules.json
+--- fixtures\firmware\silabs-sl-drift\app_pins.h:5
+- #define BOARD_U1_LED_CTRL   SL_GPIO_PORT_A_PIN(6)
++ #define BOARD_U1_LED_CTRL   SL_GPIO_PORT_A_PIN(5)
+--- fixtures\firmware\silabs-sl-drift\app_pins.h:6
+- #define BOARD_U1_BUTTON     SL_GPIO_PORT_B_PIN(2)
++ #define BOARD_U1_BUTTON     SL_GPIO_PORT_B_PIN(0)
+
+共 2 处待改。加 --apply 才会写回文件。
+[exit 3]
+```
+
+`XMC_GPIO_PORT0, 6` 不能压成 `P0.4` 字面量（那不是 XMC 的写法），`SL_GPIO_PORT_A_PIN(6)` 不能压成
+`PA5`（宏调用一没了，SDK 的 `sl_gpio_set_pin()` 收不到）。`fix` 只改数字部分，形态原样保留。
+
+### 回归测试
+
+`tests/test_round25_dialects6.py` 12 条：
+
+| 组 | 覆盖 |
+|---|---|
+| `XmcPairTest` | 归一成 `P0.4`；容忍空格（`PORT15,12`）；不补零；fixture 对 case7 无差异 |
+| `SilabsSlTest` | `SL_GPIO_PORT_A_PIN(5)` → `PA5`；括号内空格；两位脚号；fixture 对 case5 无差异 |
+| `PortAliasTest` | 整对撤下且 note 说清别名与跨文件；不报「应写 PA5」；0 宏提示说「端口别名」；字母口不当别名；AVR 裸端口保住自己的理由；`GPIO_NUM_3` 不被当端口 |
+
+### 一处刻意不做
+
+不做跨文件宏展开。把 `CYBSP_LED_PORT` 追到 `#define CYBSP_LED_PORT GPIOA` 在技术上可行，
+但要在整个工程目录里建宏索引、处理 `#if` 分支与 include 顺序——那是编译器干的活，做半套
+会在分支切换的工程上报错位的端口。认不出就整对撤下并说清原因，比猜一个准。

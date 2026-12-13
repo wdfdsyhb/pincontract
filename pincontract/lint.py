@@ -142,6 +142,13 @@ _RENESAS_PIN = re.compile(r"^BSP_IO_PORT_(\d{2})_PIN_(\d{2})$", re.IGNORECASE)
 # 端口与脚号都在值里，形如 gpioPortA, 4。
 _EFM32_PAIR = re.compile(r"^gpioPort([A-K])\s*,\s*(\d{1,2})$", re.IGNORECASE)
 
+# Infineon XMC：端口与脚号也写成逗号式，但端口是数字（0-15），
+# 形如 XMC_GPIO_PORT0, 5。与 EFM32 的 gpioPortA 是两套，正则不能混。
+_XMC_PAIR = re.compile(r"^XMC_GPIO_PORT(\d{1,2})\s*,\s*(\d{1,2})$", re.IGNORECASE)
+# Silicon Labs Gecko SDK（含 EFM32/EFR32 的 SL_ 别名层）：
+# 一只脚写成一个宏调用 SL_GPIO_PORT_A_PIN(5)，端口字母与脚号都在括号里。
+_SILABS_PIN = re.compile(r"^SL_GPIO_PORT_([A-K])_PIN\(\s*(\d{1,2})\s*\)$", re.IGNORECASE)
+
 # PIC 的位寻址 SFR：XC8 写 PORTAbits.RA2 / LATBbits.LATB3，XC16/XC32 省掉 bits 写 PORTA.RA2。
 # 外层（PORT 输入 / LAT 输出 / TRIS 方向）与内层（R / LAT / TRIS 前缀）指向同一只脚，
 # 所以归一成 RA2 这种端口名形态——与 #define LED RA2 完全等价。
@@ -404,6 +411,15 @@ def normalize_pin_value(value: str) -> tuple[str, str] | None:
     if m:
         # EFM32 把一只脚写成「端口, 脚号」两个参数
         return ("P" + m.group(1) + m.group(2)).upper(), "efm32_pair"
+    m = _XMC_PAIR.match(v)
+    if m:
+        # XMC 的端口是数字（0-15），脚号也是数字，手册与符号写 P0.5 这种形态。
+        # 不补前导零：P0.5 是 XMC 手册的写法，补成 P0.05 反而对不上。
+        return f"P{int(m.group(1))}.{int(m.group(2))}", "xmc_pair"
+    m = _SILABS_PIN.match(v)
+    if m:
+        # SL_GPIO_PORT_A_PIN(5) 与 STM32 的 PA5 是同一只脚（Gecko 的 port A 就是 GPIOA）
+        return ("P" + m.group(1) + m.group(2)).upper(), "silabs_sl"
     m = _PIC_SFR.match(v)
     if m and m.group(2).upper() == m.group(3).upper():
         # PIC 的位寻址 SFR：外层 PORT/LAT/TRIS 是寄存器，内层 RA2 才是脚。
@@ -512,7 +528,7 @@ def scan_firmware(paths: Iterable[str | Path], *, from_directory: set[str] | Non
             _scan_dts_text(text, str(f), scan)
         else:
             _scan_text(text, str(f), scan, defines)
-    _skip_numeric_port_pairs(scan)
+    _skip_unresolved_port_pairs(scan)
     _pair_stm32_hal(scan)
     if scan.skipped_defines > scan.unparsed_noted:
         scan.notes.append(
@@ -529,6 +545,12 @@ _HAL_PORT_VALUE = re.compile(r"^(?:GPIO|gpioPort)([A-K])$", re.IGNORECASE)
 # 这类工程的两半与字母端口的原理图脚名对不上，配不了，但也不能把 GPIO1 当引脚 1 收下——
 # 那会报一条"引脚 1 被两个网络占用"的假冲突，比漏收更伤人。
 _HAL_PORT_INSTANCE = re.compile(r"^GPIO(\d{1,2})$", re.IGNORECASE)
+# 端口那一半是个别名（CYBSP_LED_PORT / BSP_LED_PORT / BOARD_LED_PORT）：定义在别的文件里，
+# 本工具不做跨文件宏展开，推不出它是哪个口。同 BASE 的脚号半边跟着撤，
+# 否则那个裸数字会被当独立引脚，报"应写 PA5、固件写的是 5"——照着改反而编不过。
+_PORT_ALIAS = re.compile(r"^[A-Za-z_]\w*$")
+
+
 # 下划线式 GPIO_PIN_5 与驼峰式 GPIO_Pin_5 都要认：STM32 老 SPL 与沁恒
 # CH32 的官方例程都写 GPIO_Pin_5，只认下划线会让整类工程一个脚都配不上。
 # 三种前缀都要认：HAL 的 GPIO_PIN_5、SPL/沁恒的 GPIO_Pin_5、LL 库的 LL_GPIO_PIN_5。
@@ -559,18 +581,49 @@ def _hal_half(macro: str) -> tuple[str, str] | None:
     return None
 
 
-def _skip_numeric_port_pairs(scan: FirmwareScan) -> None:
-    """NXP 数字端口（`BOARD_X_GPIO GPIO1` + `BOARD_X_PIN 4U`）整对撤下。
+def _port_half_unresolved(raw: str) -> bool:
+    """端口那一半是不是"本工具推不出端口名"。
 
-    这类工程的端口是 GPIO1 / GPIO2 这种**数字实例**，原理图上的脚名是
-    `GPIO_AD_B0_04` 或 `PIO1_4`，本工具的规则表里没有对应家族，两半配不出脚名。
+    两类：数字实例（GPIO1，NXP i.MX RT / LPC）与别名（CYBSP_LED_PORT，
+    ModusToolbox 与各家 BSP 的板级宏）。
 
-    不配也不能就这么留着：`GPIO1` 会被 `_GPIO_SHORT` 收成引脚 1、`4U` 收成引脚 4，
-    `check` 于是报「引脚 1 被两个网络占用」——一条凭空捏造的冲突，比漏收更伤人。
-    端口那一半单独出现时（没写脚号）同样是假的：GPIO1 是端口实例，不是第 1 只脚。
+    三条排除，都是"看着像别名、其实另有归宿"：
+    - 字母口 `GPIOA` / `gpioPortA`：正常配对，不是别名。
+    - AVR 裸端口 `PORTB` / `PIND`：整只 8 位口，有自己那句说明，别抢。
+    - 能当归一的值（`GPIO_NUM_3`）：那是脚号 3，不是端口——
+      名字碰巧以 `_GPIO` 结尾（`APP_EN_AS_GPIO`）不能当端口半边看。
+    """
+    if _HAL_PORT_INSTANCE.match(raw):
+        return True
+    if _HAL_PORT_VALUE.match(raw) or _AVR_PORT_ONLY.match(raw):
+        return False
+    if not _PORT_ALIAS.match(raw):
+        return False
+    return normalize_pin_value(raw) is None
 
-    所以只要端口半边是数字实例就撤下；同 BASE 的脚号半边在的话一起撤。
-    每对只留一条说明，让人知道为什么这两个宏没进报告。
+
+def _port_half_reason(raw: str) -> str:
+    """给整对撤下写一句人话，说清是哪一类认不出。"""
+    if _HAL_PORT_INSTANCE.match(raw):
+        return (f"端口是数字实例（{raw}），本工具没有该家族的脚名规则，未当引脚扫描")
+    return (f"端口是别名（{raw}），定义不在本文件里，"
+            "本工具不做跨文件宏展开，未当引脚扫描")
+
+
+def _skip_unresolved_port_pairs(scan: FirmwareScan) -> None:
+    """端口那一半认不出时，同 BASE 的脚号半边也一起撤下。
+
+    两种现场，毛病同源——**半边能认、半边认不出，认出的那半单独去比原理图必假红**：
+
+    1. 端口是数字实例（NXP i.MX RT / LPC）：`BOARD_X_GPIO GPIO1` + `BOARD_X_PIN 4U`。
+       原理图脚名是 `GPIO_AD_B0_04` / `PIO1_4`，规则表里没有这个家族。
+       `GPIO1` 还会被 `_GPIO_SHORT` 收成引脚 1，`check` 报「引脚 1 被两个网络占用」。
+    2. 端口是别名（ModusToolbox / 各家 BSP）：`BOARD_X_PORT CYBSP_LED_PORT` + `BOARD_X_PIN 5`。
+       `CYBSP_LED_PORT` 的定义在别的文件里，本工具不做跨文件宏展开，认不出它是 GPIOA。
+       于是 `5` 被当独立引脚，`check` 报「应写 PA5，固件写的是 5」——照着改反而编不过。
+
+    两种都整对撤下，每个 BASE 留一条说明写清是哪种。撤整对而不是撤半边：
+    留下 `5` 照样是「引脚 5」，假冲突只是换个编号。
     """
     # (文件, base) → (端口原值, 位置, 索引)
     ports: dict[tuple[str, str], tuple[str, str, int]] = {}
@@ -580,7 +633,7 @@ def _skip_numeric_port_pairs(scan: FirmwareScan) -> None:
             continue
         base = pin.macro[: -len(half[0])]
         raw = pin.raw_value.strip().rstrip(",;")
-        if base and _HAL_PORT_INSTANCE.match(raw):
+        if base and _port_half_unresolved(raw):
             ports[(pin.file, base)] = (raw, "pins", idx)
     for idx, (filename, _lineno, macro, value) in enumerate(scan.unparsed):
         half = _hal_half(macro)
@@ -588,7 +641,7 @@ def _skip_numeric_port_pairs(scan: FirmwareScan) -> None:
             continue
         base = macro[: -len(half[0])]
         raw = value.strip().rstrip(",;")
-        if base and _HAL_PORT_INSTANCE.match(raw):
+        if base and _port_half_unresolved(raw):
             ports.setdefault((filename, base), (raw, "unparsed", idx))
     if not ports:
         return
@@ -615,10 +668,7 @@ def _skip_numeric_port_pairs(scan: FirmwareScan) -> None:
                 continue
             drop_unparsed.add(idx)
             line_no = min(line_no, uline)
-        notes.append(
-            f"{filename}:{line_no} {base} 端口是数字实例（{raw}），"
-            "本工具没有该家族的脚名规则，未当引脚扫描"
-        )
+        notes.append(f"{filename}:{line_no} {base} {_port_half_reason(raw)}")
 
     if drop_pins:
         scan.pins = [p for i, p in enumerate(scan.pins) if i not in drop_pins]

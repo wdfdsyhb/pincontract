@@ -177,7 +177,20 @@ def _style_value(old_value: str, new_pin: str, side: str | None = None) -> str:
         m = re.fullmatch(r"gpioPort([A-K])\s*,\s*(\d{1,2})", v, re.IGNORECASE)
         if m and nm:
             return f"gpioPort{nm.group(1)}, {nm.group(2)}"
-        # PIC 的位寻址 SFR：LATBbits.LATB3 -> LATBbits.LATB5。
+        # XMC 的 XMC_GPIO_PORT0, 4：端口是数字、脚号在逗号后。
+        # 原理图脚名是 P0.04，端口取第一位、脚号去前导零——
+        # 写成 XMC_GPIO_PORT0, 04 编译能过但没人这么写。
+        m = re.fullmatch(r"XMC_GPIO_PORT(\d{1,2})\s*,\s*(\d{1,2})", v, re.IGNORECASE)
+        xn = re.fullmatch(r"P(\d{1,2})\.(\d{1,3})", new_pin)
+        if m and xn:
+            return f"XMC_GPIO_PORT{int(xn.group(1))}, {int(xn.group(2))}"
+        # Silabs Gecko 的 SL_GPIO_PORT_A_PIN(5)：整只脚是一个宏调用，
+        # 改成 "PA5" 字面量就不再是宏，编不过。
+        m = re.fullmatch(r"SL_GPIO_PORT_([A-K])_PIN\(\s*(\d{1,2})\s*\)", v, re.IGNORECASE)
+        sn = re.fullmatch(r"P([A-K])(\d{1,3})", new_pin)
+        if m and sn:
+            return f"SL_GPIO_PORT_{sn.group(1)}_PIN({sn.group(2)})"
+        # PIC 的位寻址 SFR：LATBbits.LATB3 -> LATBbits.LATB5。        # PIC 的位寻址 SFR：LATBbits.LATB3 -> LATBbits.LATB5。
         # 外层（PORT 输入 / LAT 输出 / TRIS 方向）与内层前缀都不能动，
         # 换成 "PB5" 编译器直接报「未定义标识符」，而且丢掉输入输出的区别。
         # 换端口时外层也要跟着换：LATB 的 SFR 里没有 RC1，只改内层会拼出
@@ -239,6 +252,15 @@ _EFM_LINE = re.compile(
 )
 
 
+# Infineon XMC 的逗号式：XMC_GPIO_PORT0, 4。端口是数字，与 EFM32 的 gpioPortA 不同一套，
+# 通用值分组在逗号处断开，只改前半截会拼出 "P0.04" 4 这种废行。
+_XMC_LINE = re.compile(
+    r"^(\s*#\s*define\s+([A-Za-z_]\w*)\s+)"
+    r"(XMC_GPIO_PORT\d{1,2}\s*,\s*\d{1,2})"
+    r"(.*)$",
+    re.IGNORECASE,
+)
+
 def _decl_match(body: str, macro: str) -> re.Match | None:
     """这行是不是 macro 的定义行？#define 与文件级常量两种写法都认。
 
@@ -247,6 +269,12 @@ def _decl_match(body: str, macro: str) -> re.Match | None:
     跑完什么都没动，比不报还糟。
     """
     m = _EFM_LINE.match(body)
+    if m and m.group(2) == macro:
+        return m
+    m = _EFM_LINE.match(body)
+    if m and m.group(2) == macro:
+        return m
+    m = _XMC_LINE.match(body)
     if m and m.group(2) == macro:
         return m
     m = _DEFINE_LINE.match(body)
