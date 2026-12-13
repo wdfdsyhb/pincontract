@@ -29,10 +29,8 @@ sys.path.insert(0, str(ROOT / "fixtures"))
 import capture as cap  # noqa: E402
 from build_fixtures import CASE1  # noqa: E402
 from pincontract import impact as impact_mod  # noqa: E402
-from pincontract.cli import main  # noqa: E402
 from pincontract.contract import RuleSet, build_contract  # noqa: E402
 from pincontract.ingest import IngestError, parse_snapshot  # noqa: E402
-from pincontract.lint import Conflict  # noqa: E402
 from pincontract.pcbcheck import compare_pcb  # noqa: E402
 from pincontract.schdiff import diff_snapshots  # noqa: E402
 
