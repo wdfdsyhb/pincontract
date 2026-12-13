@@ -1,4 +1,88 @@
-# 当前状态（2026-12-12 更新，含 P0/P1 全部功能 + 展示与 CI 三件套 + selfcheck 一键验收 + 立项自证 + 页面数据驱动 + 展示层修复 + 审计修复必修 1-5 与建议修 6-13 + PCB 对账机械焊盘降级与 PCB 文档自动发现 + 固件侧设备树回流 + 真机现场再造 + 第二轮评审的误判与假绿修复，v0.14.0）
+# 当前状态（2026-12-13 更新，含 P0/P1 全部功能 + 展示与 CI 三件套 + selfcheck 一键验收 + 立项自证 + 页面数据驱动 + 展示层修复 + 审计修复必修 1-5 与建议修 6-13 + PCB 对账机械焊盘降级与 PCB 文档自动发现 + 固件侧设备树回流 + 真机现场再造 + 第二轮评审的误判与假绿修复 + 第十九轮证据链与数据完整性修复，v0.15.0）
+
+## 第十九轮审计：测试全绿但工具在骗人（v0.15.0）
+
+这一轮的问题不是"某个功能算错了"，而是**测试给错误的信心**：546 条用例全绿，但六处
+关键路径在真实场景下给出的是"看起来正常的错答案"。每处都补了针对该形态的回归用例，
+而不是只补一条"能跑通"的用例。
+
+### 1. 证据链假绿（最严重）
+
+`selfcheck --with-evidence` 把立项自证报告写到 `out/ai-evidence.md`，而 `tools/render_site.py`
+读的是 `docs/AI-EVIDENCE.md`。CI 跑完 selfcheck 再跑 `render_site --check`，两边看的不是同一份
+文件——代码和证据变了，在线页的证据表可以一动不动，CI 仍然绿。
+
+- `cli.py` 的 `--with-evidence` 默认写 `docs/AI-EVIDENCE.md`（`--evidence-out` 可覆盖）。
+- 新增 `tools/check_fresh.py`：重跑 evidence 到临时目录，抹平"生成时间/耗时"两行后与仓库里那份
+  逐字比对，不一致打前 5 处行差并退出 1。CI 在 `render_site --check` 之后加这一步。
+- `tests/test_evidence.py::test_docs_ai_evidence_in_sync` 原来只断言"每个 claim id 出现过"，
+  所以 `gen.py`、`check.py` 这种不存在的实现路径能长期绿。现在逐行比对 impl / command /
+  quote 前 20 字，并断言 LF 与"14/14 条兑现"。
+
+### 2. 元数据回填被当成器件替换
+
+`capture.enrich_names` 会把 `={Manufacturer Part}` 换成库型号、补上 supplierId。两份快照
+一份是在 `sch list` 失败时抓的、一份回填成功，`diff` 就把所有器件报成 `COMP_REPLACED`，
+`impact` 再把冲突按位号挂过去，报告立刻变得没法看。
+
+`schdiff._split_attr_diff` 拆成两类：identity（footprint / componentType / 真名换真名）→
+`COMP_REPLACED`；meta（supplierId、占位符或空名→真名）→ 新码 `COMP_METADATA_CHANGED`(info)，
+消息里明写"不算换料"。
+
+### 3. 采集溯源在多页/单页都可能丢
+
+- `--page P1` 只把 page 用在 `sch read` 的参数上，没写进快照 body；而 `sch read` 的 body
+  本身没有 page 字段，context 里只有 documentUuid。结果头文件 banner 的"图页"变成 UUID。
+- `merge_pages` 返回 `{"result": body}`，把外层 context 整块丢了——`--all-pages` 不带
+  `--project` 时 history 里的工程名退成 `-`。
+
+`capture.stamp_provenance(body, project, page)` 抽成独立函数（能被单测直接调），单页与多页
+分支都显式写 `project` / `page`；多页合并把各页 context 用 setdefault 合回去。
+
+### 4. ingest 不校验 net 成员
+
+`nets[].pins` 里的 `U1.9` 就算 U1 只有 1 个脚也照收。后果是两侧用的不是同一份成员表：
+契约的 signals 从器件脚构建，幽灵成员完全消失；`pcbcheck` 却直接拿 `snapshot.nets` 对板，
+幽灵成员参与对账——可能出现"契约没这条信号、PCB 却说缺/多"。
+
+现在 ingest 建 `known_pins` 集合逐条校验：幽灵剔除并记 `NET_MEMBER_GHOST`(warn)；
+整条网的成员全是幽灵时整条丢弃（`net_dropped`），因为那只脚在器件上根本不存在。
+
+### 5. 空固件列表当"扫过且干净"
+
+`impact.analyse(firmware_pins=[])` 走 `if firmware_pins:` 直接跳过比对，报告写"没有新冲突"。
+CLI 有 guard，库调用没有。现在空列表等价于"扫了但一个宏都没认出"：`firmware_scanned=False`，
+渲染时明写"固件侧一条都没比对"。
+
+### 6. 畸形块与身份不明
+
+- `"pcb": "oops"` 或 `[]`：`isinstance(pcb_body, dict)` 为假，`pcb_capture_failed` 判成 False，
+  静默当"没启用 PCB 对账"。现在非 dict 的 pcb 块一律按 `PCB_CAPTURE_FAILED` 处理。
+- 同 designator、两边 `primitiveId` 都是空串：`seen[designator] == primitive_id` 成立，
+  两个真实不同的器件被当"分段导出"合并，只给一条 warn。空 id 证明不了是同一器件，
+  现在报 `DUPLICATE_DESIGNATOR_NO_ID` 要求人工确认。
+
+### 顺手修的两处
+
+- `roles.is_rail_net` 的全局兜底含 `gnd`，`MY_GND_PLANE` 这类自定义地掉进"电源"，接在上面
+  的脚 role=power。电源兜底收窄到 vcc/vdd/vss/vbat/vbus，`is_ground_net` 另加
+  `(^|_)GND(_|$)` 兜底（`GND_SENSE` 这种采样名不误判）。
+- `--rules` 指到目录：Windows 上 `read_text` 抛 PermissionError，报成"读不到：[Errno 13]
+  Permission denied"，会把人引去查权限。现在直说"这是目录不是文件"。
+
+### 数字
+
+| 项 | v0.14.0 | v0.15.0 |
+|---|---|---|
+| 单元测试 | 517 | 546（skipped 4） |
+| 诊断码 | 46 | 50 |
+| 覆盖率 | 86%（4075 语句漏 553） | 87%（4141 语句漏 554） |
+| 成片 | 17 幕 3 分 50 秒 | 同长，结尾页 517→546 |
+
+新增 `tests/test_round19_audit.py`（32 条）专测这一轮的六类形态。其中两条踩过坑值得记：
+`capture.main()` 读 `sys.argv` 而不是收 argv 参数，测试要 `mock.patch.object(sys, "argv", ...)`；
+只挡 `gate`/`run_cli` 不够，`main()` 开头的 `find_cli()` 在没装 EDA 的 CI 机器上会直接
+SystemExit，本地因为装了 CLI 一直绿——这个 bug 是 CI 抓出来的。
 
 ## P0 功能：基线 / 改版影响 / HTML 看板（v0.4.0）
 
