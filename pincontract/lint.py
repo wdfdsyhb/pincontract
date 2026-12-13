@@ -512,6 +512,7 @@ def scan_firmware(paths: Iterable[str | Path], *, from_directory: set[str] | Non
             _scan_dts_text(text, str(f), scan)
         else:
             _scan_text(text, str(f), scan, defines)
+    _skip_numeric_port_pairs(scan)
     _pair_stm32_hal(scan)
     if scan.skipped_defines > scan.unparsed_noted:
         scan.notes.append(
@@ -524,6 +525,10 @@ def scan_firmware(paths: Iterable[str | Path], *, from_directory: set[str] | Non
 # 端口写法不止 STM32 的 GPIOA：TI SimpleLink / MSP432 / CC13xx 写 gpioPortA，
 # 只认 GPIO[A-K] 会让这类工程的两半永远配不上（_PIN 那半能认，端口那半落空）。
 _HAL_PORT_VALUE = re.compile(r"^(?:GPIO|gpioPort)([A-K])$", re.IGNORECASE)
+# NXP i.MX RT / LPC 的端口是数字实例（GPIO1 / GPIO2），不是字母口。
+# 这类工程的两半与字母端口的原理图脚名对不上，配不了，但也不能把 GPIO1 当引脚 1 收下——
+# 那会报一条"引脚 1 被两个网络占用"的假冲突，比漏收更伤人。
+_HAL_PORT_INSTANCE = re.compile(r"^GPIO(\d{1,2})$", re.IGNORECASE)
 # 下划线式 GPIO_PIN_5 与驼峰式 GPIO_Pin_5 都要认：STM32 老 SPL 与沁恒
 # CH32 的官方例程都写 GPIO_Pin_5，只认下划线会让整类工程一个脚都配不上。
 # 三种前缀都要认：HAL 的 GPIO_PIN_5、SPL/沁恒的 GPIO_Pin_5、LL 库的 LL_GPIO_PIN_5。
@@ -538,6 +543,7 @@ _HAL_PIN_VALUE = re.compile(r"^(?:LL_)?GPIO_Pin_(\d{1,3})$", re.IGNORECASE)
 # 顺序有讲究：长的先试，否则 _GPIO_Port 会被 _Port 抢先切成 base="LED_GPIO"。
 _HAL_HALF_SUFFIXES: tuple[tuple[str, str], ...] = (
     ("_GPIO_Port", "port"),
+    ("_GPIO", "port"),   # NXP MCUXpresso：BOARD_X_GPIO GPIO1 + BOARD_X_PIN 4U
     ("_PORT", "port"),
     ("_Port", "port"),
     ("_PIN", "pin"),
@@ -551,6 +557,82 @@ def _hal_half(macro: str) -> tuple[str, str] | None:
         if macro.endswith(suffix):
             return suffix, side
     return None
+
+
+def _skip_numeric_port_pairs(scan: FirmwareScan) -> None:
+    """NXP 数字端口（`BOARD_X_GPIO GPIO1` + `BOARD_X_PIN 4U`）整对撤下。
+
+    这类工程的端口是 GPIO1 / GPIO2 这种**数字实例**，原理图上的脚名是
+    `GPIO_AD_B0_04` 或 `PIO1_4`，本工具的规则表里没有对应家族，两半配不出脚名。
+
+    不配也不能就这么留着：`GPIO1` 会被 `_GPIO_SHORT` 收成引脚 1、`4U` 收成引脚 4，
+    `check` 于是报「引脚 1 被两个网络占用」——一条凭空捏造的冲突，比漏收更伤人。
+    端口那一半单独出现时（没写脚号）同样是假的：GPIO1 是端口实例，不是第 1 只脚。
+
+    所以只要端口半边是数字实例就撤下；同 BASE 的脚号半边在的话一起撤。
+    每对只留一条说明，让人知道为什么这两个宏没进报告。
+    """
+    # (文件, base) → (端口原值, 位置, 索引)
+    ports: dict[tuple[str, str], tuple[str, str, int]] = {}
+    for idx, pin in enumerate(scan.pins):
+        half = _hal_half(pin.macro)
+        if half is None or half[1] != "port":
+            continue
+        base = pin.macro[: -len(half[0])]
+        raw = pin.raw_value.strip().rstrip(",;")
+        if base and _HAL_PORT_INSTANCE.match(raw):
+            ports[(pin.file, base)] = (raw, "pins", idx)
+    for idx, (filename, _lineno, macro, value) in enumerate(scan.unparsed):
+        half = _hal_half(macro)
+        if half is None or half[1] != "port":
+            continue
+        base = macro[: -len(half[0])]
+        raw = value.strip().rstrip(",;")
+        if base and _HAL_PORT_INSTANCE.match(raw):
+            ports.setdefault((filename, base), (raw, "unparsed", idx))
+    if not ports:
+        return
+
+    drop_unparsed: set[int] = set()
+    drop_pins: set[int] = set()
+    notes: list[str] = []
+    for (filename, base), (raw, src, pidx) in ports.items():
+        (drop_pins if src == "pins" else drop_unparsed).add(pidx)
+        line_no = scan.pins[pidx].line if src == "pins" else scan.unparsed[pidx][1]
+        for idx, pin in enumerate(scan.pins):
+            half = _hal_half(pin.macro)
+            if half is None or half[1] != "pin" or pin.file != filename:
+                continue
+            if pin.macro[: -len(half[0])] != base:
+                continue
+            drop_pins.add(idx)
+            line_no = min(line_no, pin.line)
+        for idx, (ufile, uline, umacro, _v) in enumerate(scan.unparsed):
+            half = _hal_half(umacro)
+            if half is None or half[1] != "pin" or ufile != filename:
+                continue
+            if umacro[: -len(half[0])] != base:
+                continue
+            drop_unparsed.add(idx)
+            line_no = min(line_no, uline)
+        notes.append(
+            f"{filename}:{line_no} {base} 端口是数字实例（{raw}），"
+            "本工具没有该家族的脚名规则，未当引脚扫描"
+        )
+
+    if drop_pins:
+        scan.pins = [p for i, p in enumerate(scan.pins) if i not in drop_pins]
+    if drop_unparsed:
+        stale = {
+            f"{scan.unparsed[i][0]}:{scan.unparsed[i][1]} {scan.unparsed[i][2]} "
+            for i in drop_unparsed
+        }
+        scan.notes = [n for n in scan.notes if not any(n.startswith(s) for s in stale)]
+        scan.unparsed = [e for i, e in enumerate(scan.unparsed) if i not in drop_unparsed]
+    for note in notes:
+        scan.skipped_noted += 1
+        if scan.skipped_noted <= _MAX_SKIP_NOTES:
+            scan.notes.append(note)
 
 
 def _pair_stm32_hal(scan: FirmwareScan) -> None:

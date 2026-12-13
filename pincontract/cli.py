@@ -446,7 +446,17 @@ def cmd_check(args: argparse.Namespace) -> int:
     # 一个宏都没扫到 → 失败。空文件/二进制文件已经在上面的 problems 里挡掉，
     # 这里兜住"路径有效但里面没有 #define"这种半残状态。
     if not scan.pins:
-        print("没扫到任何引脚宏，这次校验没有意义（检查路径是否指对了源码目录）", file=sys.stderr)
+        # 整份工程都是 NXP 数字端口（GPIO1 + 4U）时，一个宏都收不上来是设计如此，
+        # 不是路径写错了。别让用户照着"检查路径"去排查一个不存在的问题。
+        if any("端口是数字实例" in n for n in scan.notes):
+            print(
+                "没扫到任何引脚宏：这份固件的引脚写成了「数字端口实例 + 脚号」两半"
+                "（如 GPIO1 + 4U），本工具还没有该家族的脚名规则，两半都没有当引脚扫描。"
+                "这次校验没有意义。",
+                file=sys.stderr,
+            )
+        else:
+            print("没扫到任何引脚宏，这次校验没有意义（检查路径是否指对了源码目录）", file=sys.stderr)
         return 1
     return exit_code_for(conflicts, strict=strict)
 

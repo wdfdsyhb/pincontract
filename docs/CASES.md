@@ -1,8 +1,8 @@
 # 测试案例包（对应立项反馈：独立案例 + 复现命令 + 运行结果 + 异常处理证据）
 
 以下所有输出为 2026-12-07 在仓库根目录实测采集，非构造文本；退出码为命令本身返回值。
-测试版本：`python -m pincontract --version` = pincontract 0.20.0（commit 随本轮改动更新）。
-单元测试 650 条全绿（其中 4 条 bash 行为用例在本机 WSL 环境自动跳过，CI 的 ubuntu 真跑）：`python -m unittest discover -s tests`。
+测试版本：`python -m pincontract --version` = pincontract 0.21.0（commit 随本轮改动更新）。
+单元测试 662 条全绿（其中 4 条 bash 行为用例在本机 WSL 环境自动跳过，CI 的 ubuntu 真跑）：`python -m unittest discover -s tests`。
 
 ## 案例矩阵
 
@@ -25,6 +25,7 @@
 | C17 | **第二组真实固件方言** | CubeMX 两半 / Zephyr 的 nRF 映射 / LL 库 / 8051 `sbit` 都能认，`fix` 只换编号不换形态 | 见 C17 节三条命令 | 0 / 0 / 0 |
 | C18 | **第三组真实固件方言** | Mbed `PA_5` / 瑞萨 `BSP_IO_PORT` / TI `gpioPortA`+裸数字 / EFM32 逗号式都能认，`fix` 保住各家写法 | 见 C18 节四条命令 | 0 / 0 / 0 / 0 |
 | C19 | **第四组真实固件方言** | PIC 位寻址 SFR（`LATBbits.LATB3` / `PORTA.RA2`）与裸脚名都能认，不折进 STM32 的 `PA2` | 见 C19 节两条命令 | 0 / 2 |
+| C20 | **第五组真实固件方言** | MCUXpresso 的 `_GPIO` 后缀能配对；数字端口实例（`GPIO1` + `4U`）整对不收，不捏造假冲突 | 见 C20 节两条命令 | 0 / 1 |
 
 ## C1 干净工程正向生成
 
@@ -119,7 +120,7 @@ capture.py 在打开的嘉立创EDA工程上现场跑过 `sch read` → `gen`：
 
 ```
 $ python -m unittest discover -s tests
-Ran 650 tests (skipped=4)
+Ran 662 tests (skipped=4)
 OK
 ```
 
@@ -1024,3 +1025,70 @@ $ python -m pincontract fix fixtures/case10-pic18f45k22.json --firmware fixtures
 `P13_0`（瑞萨 RL78）没有加。它长得像 MSP430 的 `P1_2`，但 `13` 是**两位端口号**、
 `0` 是脚号，按 `_MSP_P` 走会变成 `P1.3` 再拼个 `_0`——错得比不认更糟。
 要加就得给 RL78 单独一条正则与家族限定，这一版先让它进 `unparsed` 并写明「认不出引脚号」。
+
+## C20 第五组真实固件方言（NXP MCUXpresso 的 `_GPIO` 后缀 / 数字端口实例）
+
+第五批探针换到 NXP：MCUXpresso SDK 生成的 `board.h` 把端口写成 `_GPIO` 后缀，
+而 i.MX RT 这类芯片的端口根本不是一个字母，是 `GPIO1` 这种**实例编号**。
+
+### 现象
+
+```c
+/* MCUXpresso：后缀是 _GPIO，不是 _PORT */
+#define BOARD_U1_LED_CTRL_GPIO     GPIOA
+#define BOARD_U1_LED_CTRL_PIN      5
+
+/* i.MX RT / LPC 的 BSP：端口是数字实例 */
+#define BOARD_U1_LED_CTRL_GPIO     GPIO1
+#define BOARD_U1_LED_CTRL_PIN      4U
+```
+
+第一种原来两半都认不出——`_HAL_HALF_SUFFIXES` 里只有 `_PORT` / `_Port` / `_PIN` / `_Pin` / `_GPIO_Port`，
+没有 `_GPIO`。第二种更糟：两半各自被当成了独立引脚（`GPIO1` 走 `_GPIO_SHORT` 归一成 `1`、
+`4U` 归一成 `4`），于是 `check` 报「引脚 1 被两个网络占用」——一条凭空捏造的冲突，
+比不认更伤，因为用户会照着它去改板子。
+
+### 修法
+
+| 写法 | 结果 | 为什么 |
+|---|---|---|
+| `X_GPIO GPIOA` + `X_PIN 5` | 配成 `PA5`（`stm32_hal_pair`） | 后缀表加 `("_GPIO", "port")`，排在 `_GPIO_Port` 之后、`_PORT` 之前（长后缀先试） |
+| `X_GPIO GPIO1` + `X_PIN 4U` | **整对不收**，留一条说明 | 规则表里没有 `GPIO1` 这种家族的脚名（原理图写 `GPIO_AD_B0_04`），硬配会捏出假冲突 |
+
+数字端口那对的撤下要点：
+
+- 端口半边有两个去处。`GPIOA` 这种字母口进 `unparsed`，`GPIO1` 会被 `_GPIO_SHORT` 当引脚收进 `pins`——
+  两处都得找，只摘一处会留下半条假引脚。
+- 撤的是**整对**，不是半边。留下 `4U` 变成「引脚 4」照样是假冲突，只是从 1 号挪到 4 号。
+- 每个前缀只留一条说明，写清是哪只实例：
+  `BOARD_U1_LED_CTRL 端口是数字实例（GPIO1），本工具没有该家族的脚名规则，未当引脚扫描`。
+- 整个工程都是这种写法时，`check` 退 1 并直说原因，不让人去查路径——
+  这类工程的路径完全是对的，说「检查路径」等于指错方向。
+
+```python
+# pincontract/lint.py
+_HAL_HALF_SUFFIXES = (("_GPIO_Port", "port"), ("_GPIO", "port"), ("_PORT", "port"),
+                      ("_Port", "port"), ("_PIN", "pin"), ("_Pin", "pin"))
+_HAL_PORT_INSTANCE = re.compile(r"^GPIO(\d{1,2})$", re.IGNORECASE)
+```
+
+### 真实输出
+
+```
+$ python -m pincontract check fixtures/case5-stm32f103.json --firmware fixtures/firmware/nxp-gpio-suffix --rules fixtures/pin-rules.json
+扫了 4 个引脚宏，发现 0 条差异
+
+$ python -m pincontract check fixtures/case5-stm32f103.json --firmware fixtures/firmware/nxp-mcuxpresso --rules fixtures/pin-rules.json
+扫到 0 个引脚宏，这次一条差异都没比对
+注意 fixtures\firmware\nxp-mcuxpresso\app_pins.h:5 BOARD_U1_LED_CTRL 端口是数字实例（GPIO1），本工具没有该家族的脚名规则，未当引脚扫描
+注意 fixtures\firmware\nxp-mcuxpresso\app_pins.h:7 BOARD_U1_BUTTON 端口是数字实例（GPIO1），本工具没有该家族的脚名规则，未当引脚扫描
+没扫到任何引脚宏：这份固件的引脚写成了「数字端口实例 + 脚号」两半（如 GPIO1 + 4U），本工具还没有该家族的脚名规则，两半都没有当引脚扫描。这次校验没有意义。
+（退出码 1）
+```
+
+### 一处刻意不做
+
+给 `GPIO1` 这种实例口编一套脚名规则，让 `GPIO1 + 4U` 配成 `GPIO_AD_B0_04` 再与原理图比。
+问题是 i.MX RT 的脚名是 `GPIO_AD_B0_04` / `GPIO_B1_02` 这种「实例 + 组 + 序号」三段式，
+组名（AD / B / SD）与脚号不是一一对应，得靠芯片的 pinmux 表——那是几 MB 的器件数据，
+本工具不内置器件库，硬编一个只会对某几颗芯片对、别的全错。宁可不认，也不给半对的答案。
