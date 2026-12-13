@@ -141,6 +141,19 @@ _RENESAS_PIN = re.compile(r"^BSP_IO_PORT_(\d{2})_PIN_(\d{2})$", re.IGNORECASE)
 # Silicon Labs EFM32/EFR32 的逗号式：一只脚写成一个宏的两个参数，
 # 端口与脚号都在值里，形如 gpioPortA, 4。
 _EFM32_PAIR = re.compile(r"^gpioPort([A-K])\s*,\s*(\d{1,2})$", re.IGNORECASE)
+
+# PIC 的位寻址 SFR：XC8 写 PORTAbits.RA2 / LATBbits.LATB3，XC16/XC32 省掉 bits 写 PORTA.RA2。
+# 外层（PORT 输入 / LAT 输出 / TRIS 方向）与内层（R / LAT / TRIS 前缀）指向同一只脚，
+# 所以归一成 RA2 这种端口名形态——与 #define LED RA2 完全等价。
+# 内外层端口字母必须一致：PORTA 的 SFR 里不会有 RB3，写错了不猜。
+_PIC_SFR = re.compile(
+    r"^(PORT|LAT|TRIS)([A-K])(?:bits)?\.(?:R|LAT|PORT|TRIS)?([A-K])(\d{1,2})$",
+    re.IGNORECASE,
+)
+
+# 裸的 Rxn：有人直接 #define LED_PIN RB3（不经 SFR），与 PIC 符号脚名同形。
+# 只认 R 前缀而不是 P：Pxn 已经是 STM32 的写法，混进来会让两家串台。
+_PIC_BARE = re.compile(r"^R([A-K])(\d{1,2})$", re.IGNORECASE)
 _STRING_LIT = re.compile(r'^"([^"]*)"$')
 _PLAIN_INT = re.compile(r"^(\d{1,3})(?:[uUlL]{0,3})$")
 _HEX_INT = re.compile(r"^0[xX]([0-9a-fA-F]{1,4})(?:[uUlL]{0,3})$")
@@ -391,6 +404,16 @@ def normalize_pin_value(value: str) -> tuple[str, str] | None:
     if m:
         # EFM32 把一只脚写成「端口, 脚号」两个参数
         return ("P" + m.group(1) + m.group(2)).upper(), "efm32_pair"
+    m = _PIC_SFR.match(v)
+    if m and m.group(2).upper() == m.group(3).upper():
+        # PIC 的位寻址 SFR：外层 PORT/LAT/TRIS 是寄存器，内层 RA2 才是脚。
+        # 内外层端口字母不一致时说明写错了（PORTA 的 SFR 里没有 RB3），不猜。
+        # 归一成 RA2 而不是 PA2：PIC 符号脚名就是 RA2，而 PA2 是 STM32 的脚，
+        # 两者是不同家族的编号体系，混成一个会让图板对账串台。
+        return ("R" + m.group(3) + m.group(4)).upper(), "pic_sfr"
+    m = _PIC_BARE.match(v)
+    if m:
+        return v.upper(), "pic_bare"
     m = _MSP_P.match(v)
     if m:
         # MSP430 固件惯写 P1_0；原理图符号是 P1.0，归一成同一种

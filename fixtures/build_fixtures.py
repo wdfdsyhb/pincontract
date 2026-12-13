@@ -326,6 +326,28 @@ def renesas_ra4m1(designator="U1"):
 
 CASE9 = finalize([renesas_ra4m1()] + LED_CIRCUIT + BUTTON_CIRCUIT + [SENSOR])
 
+
+def pic18f45k22(designator="U1"):
+    """Microchip PIC18：符号脚名是 RA2 / RB3 这种「端口字母 + 脚号」。
+
+    与 STM32 的 PA2 长得像但不是一个体系（PIC 的 A 是 PORTA，STM32 的 A 是 GPIOA），
+    所以归一形态用 RA2，不折成 PA2。
+    """
+    pins = [
+        pin(1, "MCLR", None),
+        pin(11, "VDD", V3),
+        pin(12, "VSS", GND),
+        pin(5, "RB3", "LED_CTRL"),
+        pin(6, "RA2", "BUTTON"),
+        pin(18, "RC3", "I2C_SCL"),
+        pin(23, "RC4", "I2C_SDA"),
+        pin(24, "RC5", None),
+    ]
+    return comp(designator, "part", "PIC18F45K22-I/PT", "Package_QFP:TQFP-44", pins, supplier="C504228")
+
+
+CASE10 = finalize([pic18f45k22()] + LED_CIRCUIT + BUTTON_CIRCUIT + [SENSOR])
+
 if __name__ == "__main__":
     write("case1-esp32s3-clean.json", CASE1)
     write("case2-esp32s3-repin.json", CASE2)
@@ -337,3 +359,4 @@ if __name__ == "__main__":
     write("case7-nrf52840.json", CASE7)
     write("case8-stc89.json", CASE8)
     write("case9-renesas-ra4m1.json", CASE9)
+    write("case10-pic18f45k22.json", CASE10)

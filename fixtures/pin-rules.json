@@ -71,6 +71,22 @@
         "ra6m"
       ],
       "evidence": "瑞萨 RA 符号用 P<端口><两位脚号>（P004/P100），FSP 固件写 BSP_IO_PORT_00_PIN_04，两边归一后都是 P004。family 限定在 RA 系列：同形的 P004 在别的厂家里是别的东西，不限家族会误伤"
+    },
+    {
+      "id": "pic-ra-rb",
+      "match": {
+        "pinName": "^R([A-K])(\\d{1,2})$"
+      },
+      "gpio": "R$1$2",
+      "family": [
+        "pic10",
+        "pic12",
+        "pic16",
+        "pic18",
+        "pic24",
+        "pic32"
+      ],
+      "evidence": "PIC16/PIC18 符号脚名是 RA2 / RB3（端口字母 + 脚号），XC8 固件写 LATBbits.LATB3 或 PORTA.RA2，归一后是 RB3 / RA2。family 限定在 PIC 系列：同形的 R 前缀在别的厂家里不是端口名"
     }
   ],
   "reservedPins": [

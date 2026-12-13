@@ -177,6 +177,24 @@ def _style_value(old_value: str, new_pin: str, side: str | None = None) -> str:
         m = re.fullmatch(r"gpioPort([A-K])\s*,\s*(\d{1,2})", v, re.IGNORECASE)
         if m and nm:
             return f"gpioPort{nm.group(1)}, {nm.group(2)}"
+        # PIC 的位寻址 SFR：LATBbits.LATB3 -> LATBbits.LATB5。
+        # 外层（PORT 输入 / LAT 输出 / TRIS 方向）与内层前缀都不能动，
+        # 换成 "PB5" 编译器直接报「未定义标识符」，而且丢掉输入输出的区别。
+        # 换端口时外层也要跟着换：LATB 的 SFR 里没有 RC1，只改内层会拼出
+        # LATBbits.LATC1 这种编不过的行。
+        m = re.fullmatch(
+            r"(PORT|LAT|TRIS)([A-K])((?:bits)?\.(?:R|LAT|PORT|TRIS)?)([A-K])(\d{1,2})",
+            v,
+            re.IGNORECASE,
+        )
+        pic_nm = re.fullmatch(r"R([A-K])(\d{1,2})", new_pin)
+        if m and pic_nm:
+            inner = m.group(3) + pic_nm.group(1) + pic_nm.group(2)
+            return m.group(1) + pic_nm.group(1) + inner
+        # 裸的 Rxn（#define LED_PIN RB3）：本来就是脚名，直接换名字就行，
+        # 加引号会变成字符串字面量，PIC 的寄存器写法里没有这种东西。
+        if re.fullmatch(r"R[A-K]\d{1,2}", v, re.IGNORECASE) and pic_nm:
+            return new_pin
         return '"' + new_pin.replace("\\", "\\\\").replace('"', '\\"') + '"'
     m = re.match(r"^GPIO_NUM_(\d{1,3})$", v)
     if m:

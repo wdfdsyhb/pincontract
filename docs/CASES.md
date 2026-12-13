@@ -1,8 +1,8 @@
 # 测试案例包（对应立项反馈：独立案例 + 复现命令 + 运行结果 + 异常处理证据）
 
 以下所有输出为 2026-12-07 在仓库根目录实测采集，非构造文本；退出码为命令本身返回值。
-测试版本：`python -m pincontract --version` = pincontract 0.19.0（commit 随本轮改动更新）。
-单元测试 638 条全绿（其中 4 条 bash 行为用例在本机 WSL 环境自动跳过，CI 的 ubuntu 真跑）：`python -m unittest discover -s tests`。
+测试版本：`python -m pincontract --version` = pincontract 0.20.0（commit 随本轮改动更新）。
+单元测试 650 条全绿（其中 4 条 bash 行为用例在本机 WSL 环境自动跳过，CI 的 ubuntu 真跑）：`python -m unittest discover -s tests`。
 
 ## 案例矩阵
 
@@ -24,6 +24,7 @@
 | C16 | **三种真实固件方言** | AVR 寄存器名 / SPL 驼峰配对 / Arduino 常量声明都能认，且 `fix` 改号不毁语义 | 见 C16 节三条命令 | 0 / 0 / 0 |
 | C17 | **第二组真实固件方言** | CubeMX 两半 / Zephyr 的 nRF 映射 / LL 库 / 8051 `sbit` 都能认，`fix` 只换编号不换形态 | 见 C17 节三条命令 | 0 / 0 / 0 |
 | C18 | **第三组真实固件方言** | Mbed `PA_5` / 瑞萨 `BSP_IO_PORT` / TI `gpioPortA`+裸数字 / EFM32 逗号式都能认，`fix` 保住各家写法 | 见 C18 节四条命令 | 0 / 0 / 0 / 0 |
+| C19 | **第四组真实固件方言** | PIC 位寻址 SFR（`LATBbits.LATB3` / `PORTA.RA2`）与裸脚名都能认，不折进 STM32 的 `PA2` | 见 C19 节两条命令 | 0 / 2 |
 
 ## C1 干净工程正向生成
 
@@ -118,7 +119,7 @@ capture.py 在打开的嘉立创EDA工程上现场跑过 `sch read` → `gen`：
 
 ```
 $ python -m unittest discover -s tests
-Ran 638 tests (skipped=4)
+Ran 650 tests (skipped=4)
 OK
 ```
 
@@ -934,3 +935,92 @@ BOARD_U1_LED_CTRL  PA5   efm32_pair      gpioPortA, 5
 瑞萨的 `P004` 与 nRF 的 `P0.04` 长得像，但**没有**合并成同一个规范形态。它们是两家不同的编号体系，
 合并会让 `check` 把 nRF 工程里写 `P0.04` 的脚认成瑞萨的 0 号口 4 号脚，反过来也一样。
 只在 `_norm` 里对 `P<数字>.<数字>` 补两位（`P0.4` 与 `P0.04` 同一只脚），不跨家族对齐。
+
+
+## C19 第四组真实固件方言（PIC 位寻址 SFR）
+
+前三组补完，第四批工程又换了一类错法。这次不是「写法没见过」，是**认错家**。
+
+### 现象
+
+```c
+/* XC8：外层是寄存器，内层才是脚 */
+#define BOARD_U1_LED_CTRL   LATBbits.LATB3
+
+/* XC16 / XC32 省掉 bits */
+#define BOARD_U1_BUTTON     PORTA.RA2
+
+/* 有人干脆直接写脚名（与符号脚名同形） */
+#define BOARD_U1_I2C_SCL    RC3
+```
+
+三种写法原来全进 `unparsed`。但真正危险的不是漏收，是**收错**：
+PIC 的 `RA2` 与 STM32 的 `PA2` 长得像，若把 PIC 的端口折成 `PA2`，
+同一块板同时有 PIC 与 STM32 时图板对账会串台，两条网络的成员混在一起。
+
+### 修法
+
+| 写法 | 归一成 | 为什么 |
+|---|---|---|
+| `LATBbits.LATB3` / `PORTAbits.RA2` / `PORTA.RA2` | `RB3` / `RA2`（`pic_sfr`） | 外层 `PORT`/`LAT`/`TRIS` 是三个不同寄存器（输入 / 输出 / 方向），指向同一只脚；内层才是脚 |
+| `RB3`（裸脚名） | `RB3`（`pic_bare`） | 与符号脚名同形，直接透传；只认 `R` 前缀，`Pxn` 留给 STM32 |
+
+两条收窄：
+
+- **内外层端口字母必须一致**。`PORTAbits.RB3` 在真芯片上不存在（PORTA 的 SFR 里没有 RB3），
+  写错了不猜，进 `unparsed` 并说明理由。
+- **归一成 `RA2` 而不是 `PA2`**。PIC 的 A 是 PORTA、STM32 的 A 是 GPIOA，两套编号体系；
+  折成一个等于让两家的脚互相冒充。规则表里 `pic-ra-rb` 也单独一条（`family` 限定 `pic10` 到 `pic32`）。
+
+`roles.py` 不用改：`pic18` / `pic16` / `pic24` / `pic32` 这些型号前缀本来就在强词表里。
+
+### 真实输出
+
+```
+$ python -m pincontract check fixtures/case10-pic18f45k22.json --firmware fixtures/firmware/pic-xc8
+扫了 4 个引脚宏，发现 0 条差异
+```
+
+写错一份（LED 从 RB3 挪到 RB5、按键从 RA2 挪到 RA3）：
+
+```
+$ python -m pincontract check fixtures/case10-pic18f45k22.json --firmware fixtures/firmware/pic-xc8-drift
+扫了 4 个引脚宏，发现 2 条差异
+  [ERROR] PIN_NUMBER_MISMATCH  app_pins.h:5  BOARD_U1_LED_CTRL 指向网络 LED_CTRL，原理图上该网络挂在 U1.5（脚名 RB3，应写 RB3），固件写的是 RB5
+          -> 把 BOARD_U1_LED_CTRL 改成原理图上的编号 RB3
+  [ERROR] PIN_NUMBER_MISMATCH  app_pins.h:6  BOARD_U1_BUTTON 指向网络 BUTTON，原理图上该网络挂在 U1.6（脚名 RA2，应写 RA2），固件写的是 RA3
+          -> 把 BOARD_U1_BUTTON 改成原理图上的编号 RA2
+```
+
+### fix 要保住 SFR 的两层结构
+
+```
+$ python -m pincontract fix fixtures/case10-pic18f45k22.json --firmware fixtures/firmware/pic-xc8-drift
+--- fixtures\firmware\pic-xc8-drift\app_pins.h:5
+- #define BOARD_U1_LED_CTRL   LATBbits.LATB5
++ #define BOARD_U1_LED_CTRL   LATBbits.LATB3
+--- fixtures\firmware\pic-xc8-drift\app_pins.h:6
+- #define BOARD_U1_BUTTON     PORTAbits.RA3
++ #define BOARD_U1_BUTTON     PORTAbits.RA2
+共 2 处待改。加 --apply 才会写回文件。
+```
+
+换端口时**外层也要换**：`LATBbits.LATB5` 改成 `RC1` 时输出 `LATCbits.LATC1`，
+不是 `LATBbits.LATC1`——后者在真芯片里不存在（LATB 的 SFR 里没有 RC1）。
+这一条是 drift 用例逼出来的：第一版只改了内层，拼出的行编不过，测试断言「不许出现」才抓住。
+
+### 对应的回归测试
+
+`tests/test_round23_dialects4.py`（12 条，两组）：
+
+- `PicSfrTest`：三种写法归一一致、`LAT`/`PORT`/`TRIS` 指向同一只脚、不折进 STM32 的 `PA2`、
+  内外层端口不一致时不猜、裸脚名透传、fixture 对 case10 无 error 且无 `unparsed`、
+  `PIC18F45K22` 认得出是 MCU、规则表推得出 `firmwarePin`。
+- `PicFixTest`：改号保住 SFR 形态、drift 两条全改且改完 0 error、不许出现 `"RB3"` 字面量、
+  换端口时外层跟着换。
+
+### 一处刻意的取舍
+
+`P13_0`（瑞萨 RL78）没有加。它长得像 MSP430 的 `P1_2`，但 `13` 是**两位端口号**、
+`0` 是脚号，按 `_MSP_P` 走会变成 `P1.3` 再拼个 `_0`——错得比不认更糟。
+要加就得给 RL78 单独一条正则与家族限定，这一版先让它进 `unparsed` 并写明「认不出引脚号」。
