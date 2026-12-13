@@ -174,7 +174,10 @@ class ProvenanceStamped(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as td:
             target = Path(td) / "snap.json"
+            # find_cli 也要挡：CI 机器上没装 easyeda，不挡会在 main() 开头
+            # 就 SystemExit("找不到 easyeda CLI")，测试红得莫名其妙。
             with mock.patch.object(cap, "gate", lambda cli: None), \
+                    mock.patch.object(cap, "find_cli", lambda: "easyeda"), \
                     mock.patch.object(cap, "run_cli", fake):
                 rc, out, err = self._run_capture(
                     ["--all-pages", "--out", str(target)])
