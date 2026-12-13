@@ -66,6 +66,10 @@ _DEFINED_CALL = re.compile(r"defined\s*\(\s*([A-Za-z_]\w*)\s*\)|defined\s+([A-Za
 _IDENT_RE = re.compile(r"[A-Za-z_]\w*")
 _EXPR_OK = re.compile(r"^[\s0-9A-Za-z_()!<>=&|+\-*/%]+$")
 
+# #if 里的整数常量：0x0200 这种十六进制会被 _IDENT_RE 当成标识符 x0200，
+# 1U / 1UL 这种后缀会让 eval 直接抛。两者都归成十进制再去替换标识符。
+_INT_LITERAL = re.compile(r"(?<![\w.])(0[xX][0-9a-fA-F]+|0[bB][01]+|0[0-7]*|[1-9]\d*)(?:[uUlL]{0,3})(?![\w.])")
+
 # C 里 08 / 09 不是合法八进制常量，编译器会直接报错；按引脚号收下等于替它猜。
 _BAD_OCTAL = re.compile(r"^0\d*[89]")
 
@@ -897,6 +901,21 @@ def _eval_cond(kind: str, expr: str, defines: dict[str, str]) -> bool | None:
         return "1"
 
     text = _DEFINED_CALL.sub(_defined, text)
+
+    def _literal(m: re.Match) -> str:
+        body = m.group(1)
+        try:
+            if body[:2].lower() == "0x":
+                return str(int(body, 16))
+            if body[:2].lower() == "0b":
+                return str(int(body, 2))
+            if len(body) > 1 and body[0] == "0":
+                return str(int(body, 8))
+            return str(int(body, 10))
+        except ValueError:
+            return body
+
+    text = _INT_LITERAL.sub(_literal, text)
     unknown = False
 
     def _ident(m: re.Match) -> str:
@@ -920,9 +939,11 @@ def _eval_cond(kind: str, expr: str, defines: dict[str, str]) -> bool | None:
         return None
     if not _EXPR_OK.match(text):
         return None
-    # C 的 && || ! 换成 Python 的写法；单个 & | 两边都是整数，语义一致
+    # C 的 && || ! 换成 Python 的写法；单个 & | 两边都是整数，语义一致。
+    # 除号要换成整除：C 的 7/2 是 3，Python 的 7/2 是 3.5，#if 7/2 == 3 会被判假。
     py = text.replace("&&", " and ").replace("||", " or ")
     py = re.sub(r"!(?!=)", " not ", py)
+    py = re.sub(r"/(?!/)", "//", py)
     try:
         return bool(eval(py, {"__builtins__": {}}, {}))  # noqa: S307 - 字符集已限死
     except Exception:
@@ -944,6 +965,12 @@ def _push_cond(stack: list[dict], kind: str, expr: str, defines: dict[str, str])
         frame = stack[-1]
         if frame["state"] == "on":
             frame["state"] = "off"
+            frame["taken"] = True
+        elif frame["taken"]:
+            # 这一层已经有一支命中过：C 里后面的 #elif/#else 一律不编。
+            # 少了这条，#if/#elif/#elif/#else 链会把 #else 也当生效，
+            # 同一宏被两条分支各定义一次，报出来的是"这块板接错线"（实测）。
+            frame["state"] = "off"
         elif frame["state"] == "maybe" or frame["prev_maybe"]:
             frame["state"] = "maybe"
             frame["prev_maybe"] = True
@@ -951,6 +978,7 @@ def _push_cond(stack: list[dict], kind: str, expr: str, defines: dict[str, str])
             cond = True if kind == "else" else _eval_cond(kind, expr, defines)
             if cond is True:
                 frame["state"] = "on"
+                frame["taken"] = True
             elif cond is False:
                 frame["state"] = "off"
             else:
@@ -959,11 +987,11 @@ def _push_cond(stack: list[dict], kind: str, expr: str, defines: dict[str, str])
         return
     if not all(f["state"] != "off" for f in stack):
         # 外层已经确定不编译：里面再写 #if 也只是整块跳过
-        stack.append({"state": "off", "prev_maybe": False})
+        stack.append({"state": "off", "prev_maybe": False, "taken": False})
         return
     cond = _eval_cond(kind, expr, defines)
     state = "on" if cond is True else "off" if cond is False else "maybe"
-    stack.append({"state": state, "prev_maybe": state == "maybe"})
+    stack.append({"state": state, "prev_maybe": state == "maybe", "taken": state == "on"})
 
 
 def _split_declarators(text: str) -> list[str]:

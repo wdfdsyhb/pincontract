@@ -1,8 +1,8 @@
 # 测试案例包（对应立项反馈：独立案例 + 复现命令 + 运行结果 + 异常处理证据）
 
-以下所有输出为 2026-12-07 在仓库根目录实测采集，非构造文本；退出码为命令本身返回值。
-测试版本：`python -m pincontract --version` = pincontract 0.22.0（commit 随本轮改动更新）。
-单元测试 758 条全绿（其中 4 条 bash 行为用例在本机 WSL 环境自动跳过，CI 的 ubuntu 真跑）：`python -m unittest discover -s tests`。
+以下输出为 2026-12-07 起在仓库根目录陆续实测采集（C23 为 2026-12-13），非构造文本；退出码为命令本身返回值。
+测试版本：`python -m pincontract --version` = pincontract 0.25.0（commit 随本轮改动更新）。
+单元测试 816 条全绿（其中 4 条 bash 行为用例在本机 WSL 环境自动跳过，CI 的 ubuntu 真跑）：`python -m unittest discover -s tests`。
 
 ## 案例矩阵
 
@@ -28,6 +28,7 @@
 | C20 | **第五组真实固件方言** | MCUXpresso 的 `_GPIO` 后缀能配对；数字端口实例（`GPIO1` + `4U`）整对不收，不捏造假冲突 | 见 C20 节两条命令 | 0 / 1 |
 | C21 | **第六组真实固件方言** | XMC 逗号式与 Silabs 宏调用能认；端口别名（`CYBSP_LED_PORT` + `5`）整对不收，不教人把能编的代码改坏 | 见 C21 节四条命令 | 0 / 0 / 1 / 3 |
 | C22 | **规则缺口与高位端口** | 规则没覆盖的脚只报 warn、不给自动修复；瑞萨端口 10–15 补规则后能判对错 | 见 C22 节五条命令 | 0 / 0 / 2 / 3 / 0 |
+| C23 | **条件编译的真实写法** | `#elif` 链只留命中支、两层嵌套、`#undef` 后重定义、十六进制与 `1U` 后缀都能求值 | 见 C23 节三条命令 | 0 / 2 / 0 |
 
 ## C1 干净工程正向生成
 
@@ -122,7 +123,7 @@ pincontract capture 在打开的嘉立创EDA工程上现场跑过 `sch read` →
 
 ```
 $ python -m unittest discover -s tests
-Ran 762 tests (skipped=4)
+Ran 820 tests (skipped=4)
 OK
 ```
 
@@ -1338,3 +1339,53 @@ $ python -m pincontract check fixtures/case11-renesas-ra6m-port10.json --firmwar
 
 tests/test_round26_safety.py 里 RuleGapTest 与 ShorthandTest 共 7 条，覆盖规则缺口不猜脚号、
 fix.plan 返回空、case11 端口 10/15 归一、写对时零差异、泛名宏不给 expected。
+
+## C23 条件编译的真实写法（#elif 链 / 嵌套 / 撤下重定义 / 常量写法）
+
+现场的条件编译不是只有 `#if 0` 与 `#if BOARD_REV == 1` 两种。这一节把
+「求值器算错一支就报成接错线」的四种写法各钉一条命令。
+
+fixture：`fixtures/firmware/esp32s3-condchain/app_pins.h`，一份文件里混排：
+`#if defined(HW_REV) && HW_REV >= 3` 起头的三支 `#elif` 加 `#else` 兜底、
+功能开关里再套版本判断的两层嵌套、`#ifndef` 给的构建系统默认值、
+条件块里先 `#undef` 再重定义。默认值下与 case1 原理图完全一致。
+
+```
+$ python -m pincontract check fixtures/case1-esp32s3-clean.json --firmware fixtures/firmware/esp32s3-condchain
+扫了 4 个引脚宏，发现 0 条差异
+[exit 0]
+```
+
+`--define` 压过源码里的 `#ifndef` 默认值，走的是另一支：
+
+```
+$ python -m pincontract check fixtures/case1-esp32s3-clean.json --firmware fixtures/firmware/esp32s3-condchain --define HW_REV=2
+扫了 4 个引脚宏，发现 2 条差异
+  [ERROR] PIN_NUMBER_MISMATCH        app_pins.h:28            BOARD_U1_LED_CTRL 指向网络 LED_CTRL，原理图上该网络挂在 U1.4（脚名 IO4，应写 4），固件写的是 5
+          -> 把 BOARD_U1_LED_CTRL 改成 4
+  [ERROR] PIN_NUMBER_MISMATCH        app_pins.h:40            BOARD_U1_BUTTON 指向网络 BUTTON，原理图上该网络挂在 U1.5（脚名 IO5，应写 5），固件写的是 4
+          -> 把 BOARD_U1_BUTTON 改成 5
+[exit 2]
+```
+
+`--define HW_REV=1` 同样退 2（LED 落在 IO3）。`--define FEATURE_LEVEL=1` 仍退 0——
+功能开关那一支改的只是分支走向，最终值没变。
+
+### 这一轮修掉的两个静默错误
+
+- **`#elif` 链命中第一支后 `#else` 还生效**。原来只判「这一层当前是不是 on」，
+  没有「这一层已经有一支命中过」的记忆，于是 `#if/#elif/#elif/#else` 里
+  同一宏被两条分支各定义一次，报出来是 `FIRMWARE_PIN_DUPLICATE` 加一条
+  `PIN_NUMBER_MISMATCH`——看着像板上真接错了线。现在每层多记一个 `taken`。
+- **`#if 0x0200 > 0x0100` 求不出**。`0x0200` 被标识符正则当成 `x0200`，
+  `1U` / `0x0200UL` 的后缀让 `eval` 直接抛。现在先把整数常量（十六进制 /
+  二进制 / 八进制 / 十进制 + `uUlL` 后缀）归成十进制再替换标识符。
+  顺带把 `/` 换成 `//`：C 的 `7/2` 是 3，Python 的是 3.5。
+
+### 回归测试
+
+`tests/test_round31_conds.py` 21 条：LiteralTest（十六进制、后缀、八进制、
+整除、未知标识符仍三态）、ElifChainTest（只留命中支、`#else` 不重复生效、
+全不命中走 else、第一支求不出时两支都留且标条件定义、外层 off 内层整块跳过）、
+NestedAndUndefTest（两层嵌套、撤下后重定义留最后一条、死分支里的 `#undef` 是 no-op）、
+CondChainFixtureTest（fixture 四种 `--define` 组合 + 三条端到端退出码）。

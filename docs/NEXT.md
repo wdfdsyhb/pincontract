@@ -1,5 +1,96 @@
-# 当前状态（2026-12-13 更新，含 P0/P1 全部功能 + 展示与 CI 三件套 + selfcheck 一键验收 + 立项自证 + 页面数据驱动 + 展示层修复 + 审计修复必修 1-5 与建议修 6-13 + PCB 对账机械焊盘降级与 PCB 文档自动发现 + 固件侧设备树回流 + 真机现场再造 + 第二轮评审的误判与假绿修复 + 第十九轮证据链与数据完整性修复 + MCP 接入口 + 六组共十四类真实固件方言 + 第二十七轮安全修复 + 第二十八轮条件编译精度与 MCP 能力对齐，v0.24.0）
+# 当前状态（2026-12-13 更新，含 P0/P1 全部功能 + 展示与 CI 三件套 + selfcheck 一键验收 + 立项自证 + 页面数据驱动 + 展示层修复 + 审计修复必修 1-5 与建议修 6-13 + PCB 对账机械焊盘降级与 PCB 文档自动发现 + 固件侧设备树回流 + 真机现场再造 + 第二轮评审的误判与假绿修复 + 第十九轮证据链与数据完整性修复 + MCP 接入口 + 六组共十四类真实固件方言 + 第二十七轮安全修复 + 第二十八轮条件编译精度与 MCP 能力对齐 + 第二十九轮索引缓存/扫描收窄/MCP 七工具/打包与 init/条件编译常量求值，v0.25.0）
 
+## 第二十九轮：把「能用」变成「能装、能快、能接」（v0.25.0）
+
+这一轮没有加新的方言，也没有加新的诊断码。做的是三件让工具真正能被别人用起来的事：
+把重复计算摊平、把扫描范围收窄、把入口从「仓库根跑脚本」变成「pip 装完就能跑」。
+
+### 一、索引与缓存：把 O(n) 摊平成 O(1)
+
+`component()` / `net()` 原来是线性扫，`build_contract` 与 `_build_signals` 会反复调用；
+`_macro_target_ex` 每调一次都要重建网络列表、位号列表，并对每个位号做一次 `re.sub`。
+改成：
+
+- `Component._pin_index()` / `Snapshot._index()`：按「列表长度」判失效，缓存放 `__dict__`，
+  不进 `__eq__` / `asdict` / 序列化。
+- `_NetIndex`：一次归一化建「全名 → 原名」与「首段 → 候选」两张表，简写匹配走桶。
+- `_MacroResolver`：按宏名缓存 `(网络, 位号, 是否推测)`，同一宏在重复检测、
+  covered_nets、逐宏比对里只算一次。
+- `RuleSet.__post_init__`：把 `pinName` / `pattern` / `netPattern` 预编译成 `re.Pattern`，
+  保留脚再按「器件 blob」缓存适用规则集。
+
+10k 信号基准（2501 器件）：gen 2.593s / check 2.380s，改造前后同量级；
+中小规模（500 / 2000 信号）check 稳定在 0.21s / 0.30s。
+
+### 二、扫描默认剪掉构建产物
+
+第三方库里的 `#define` 是误报大户，事后过滤不可靠——`build/` 里的旧头文件会真的被扫进来。
+`scan_firmware` 现在默认剪掉 `.git .hg .svn .pio .venv venv __pycache__ build dist
+node_modules managed_components out third_party thirdparty`，`check` / `fix` / `impact`
+都支持 `--exclude DIR` 追加。只收目录名：传 `a/b` 直接退 2（用法错误要和「跑完有差异」区分，
+否则 CI 会把敲错参数当成检查发现问题）。
+
+### 三、MCP 补到七个工具，全部带结构化输出
+
+`pincontract_impact`（改版影响）与 `pincontract_fix`（默认 dry-run，`apply=true` 才写回）
+补齐之后，Agent 不用再 shell 出去。七个工具的 `tools/list` 都声明 `outputSchema`，
+返回里同时带 `structuredContent`；`gen` 不给 `out` 时也回 `summary` / `unresolved` / `issues`。
+
+### 四、pip 装完就能跑：capture 进包 + `pincontract init`
+
+`capture.py` 从仓库根移进 `pincontract/capture.py`，`pincontract capture` 与 CLI 同一份参数表
+（转发式，不重写一遍 argparse——两份迟早会漂）。`pincontract init` 一条命令铺好
+`.pincontract.json` 与规则表副本，并打印三步下一步。
+
+`config.py` 零依赖 JSON（TOML 只在 3.11+ 可用）：
+
+- 相对路径按**配置文件所在目录**解析，不是 cwd——在子目录里跑 `check ../x.json` 也能找到规则表。
+- 命令行给了的字段压过配置；`exclude` / `define` 这类列表是整体替换，不叠加。
+- `selfcheck` / `evidence` 依赖仓库内 `fixtures/`，仓库外运行时明确说「只能在仓库根运行」并给出替代命令。
+
+### 五、条件编译：两处静默选错分支
+
+补真实写法语料时撞出来的，都属于「不报错，只是安静地选了错的那支」：
+
+```
+#if HW_REV >= 3
+#define LED 4
+#elif HW_REV == 2
+#define LED 5
+#else
+#define LED 9
+#endif
+```
+
+- **命中第一支后 `#else` 还生效**。原来只判「这一层当前是不是 on」，没有「已经有一支命中过」
+  的记忆，于是同一宏被两条分支各定义一次，报出来是 `FIRMWARE_PIN_DUPLICATE` 加
+  `PIN_NUMBER_MISMATCH`——看着像板上真接错了线。现在每层多记一个 `taken`。
+- **`#if 0x0200 > 0x0100` 求不出**。`0x0200` 被标识符正则当成 `x0200`，`1U` / `0x0200UL`
+  的后缀让 `eval` 直接抛。现在先把整数常量（十六/二/八/十进制 + `uUlL` 后缀）归成十进制。
+  顺带把 `/` 换成 `//`：C 的 `7/2` 是 3，Python 的是 3.5。
+
+新 fixture `fixtures/firmware/esp32s3-condchain` 把五种写法混在一份文件里：
+`#if defined(HW_REV) && HW_REV >= 3` 起头的三支 `#elif` 加 `#else`、两层嵌套、
+`#ifndef` 给的构建系统默认值、条件块里先 `#undef` 再重定义。默认值下对 case1 零差异，
+`--define HW_REV=1` / `=2` 各退 2。见 `docs/CASES.md` C23。
+
+### 六、测试与覆盖率
+
+`tests/test_round28_perf.py`（35 条）钉住索引与线性扫结果一致、缓存命中返回同一对象、
+坏正则仍在 `load` 时抛、排除目录生效、CLI 拒收路径式 exclude、七个工具都有 outputSchema；
+`tests/test_round29_packaging.py`（15 条）钉住 capture 子命令、配置合并语义、init 幂等、仓库外提示；
+`tests/test_round30_capture_cli.py`（37 条）钉住 capture 的失败路径——缺页拒绝写出不完整快照、
+PCB 抓失败不毁原理图部分、网表静音无产物退 1；
+`tests/test_round31_conds.py`（21 条）钉住 `#elif` 链与常量求值。
+
+覆盖率 5545 语句漏 711 = **87%**（门禁 85%，capture.py 66% → 90%）。
+816 passed / 4 skipped / 257 subtests；ruff E9,F 通过；selfcheck 13/13；evidence 14/14。
+
+### 这一轮的判断
+
+性能优化优先做索引与缓存，不先扩方言——方言已经六组十四类，再加一种的边际收益远低于
+「同一份输入跑得更快、误报更少」。打包与 init 也是同一个理由：评委最可能做的是
+`pip install` 之后跑 `gen` / `check`，这条链路不顺，前面所有功能都白做。
 ## 第二十八轮：太保守也是假绿（v0.24.0）
 
 上一轮修 `#undef` 时，把"求不出来"和"确定不编译"当成了一件事。
