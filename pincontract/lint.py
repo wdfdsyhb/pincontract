@@ -115,6 +115,14 @@ _GPIO_NUM_MACRO = re.compile(r"^GPIO_NUM_(\d{1,3})$")
 _GPIO_SHORT = re.compile(r"^GPIO(\d{1,3})$")
 _PORT_NAME = re.compile(r"^P([A-K])(\d{1,2})$")
 _NRF_NAME = re.compile(r"^P(\d)\.(\d{1,2})$")
+# Zephyr 的 nRF 写法：NRF_GPIO_PIN_MAP(0, 4) / NRF_PIN(0, 5)。端口与脚号写在参数里，
+# 归一成与 _NRF_NAME 同一种 P0.04 形态（脚号补两位），否则同一只脚两种写法对不上。
+# 8051（STC / AT89 / 沁恒 8051 系列）的位寻址写法：P1^0 是 P1 口第 0 位。
+# 国内高校单片机课几乎全是这套，固件里满屏 sbit LED = P1^0; 和 #define BUZ P2^3。
+_SBIT_8051 = re.compile(r"^P([0-3])\^([0-7])$", re.IGNORECASE)
+_SBIT_DECL = re.compile(r"^\s*sbit\s+([A-Za-z_]\w*)\s*=\s*(.+?)\s*;\s*(?://.*|/\*.*\*/\s*)?$")
+_NRF_MAP = re.compile(r"^NRF_(?:GPIO_)?PIN_MAP\(\s*(\d)\s*,\s*(\d{1,2})\s*\)$", re.IGNORECASE)
+_NRF_PIN_FN = re.compile(r"^NRF_PIN\(\s*(\d)\s*,\s*(\d{1,2})\s*\)$", re.IGNORECASE)
 _MSP_P = re.compile(r"^P(\d)_(\d{1,2})$")
 _GP_NAME = re.compile(r"^GP(\d{1,2})$")
 _IO_NAME = re.compile(r"^IO(\d{1,3})$")
@@ -348,7 +356,17 @@ def normalize_pin_value(value: str) -> tuple[str, str] | None:
         return ("P" + m.group(1) + m.group(2)).upper(), "avr_reg"
     m = _NRF_NAME.match(v)
     if m:
+        # 原样保留作者写的那一位/两位：8051 写 P1.0、nRF 写 P0.04，
+        # 报告里照抄才不会让人以为工具改了他的脚名。比较时由 _norm 统一补位。
         return v.upper(), "nrf_port"
+    m = _NRF_MAP.match(v) or _NRF_PIN_FN.match(v)
+    if m:
+        # 参数里的 0 与 4 直接拼成 P0.4，不做补位（理由同上，比较交给 _norm）
+        return f"P{m.group(1)}.{int(m.group(2))}", "nrf_map"
+    m = _SBIT_8051.match(v)
+    if m:
+        # 8051 的 P1^0 就是 P1 口第 0 位，与原理图符号的 P1.0 同一只脚
+        return f"P{m.group(1)}.{m.group(2)}", "sbit_8051"
     m = _MSP_P.match(v)
     if m:
         # MSP430 固件惯写 P1_0；原理图符号是 P1.0，归一成同一种
@@ -459,37 +477,72 @@ def scan_firmware(paths: Iterable[str | Path], *, from_directory: set[str] | Non
 _HAL_PORT_VALUE = re.compile(r"^GPIO([A-K])$")
 # 下划线式 GPIO_PIN_5 与驼峰式 GPIO_Pin_5 都要认：STM32 老 SPL 与沁恒
 # CH32 的官方例程都写 GPIO_Pin_5，只认下划线会让整类工程一个脚都配不上。
-_HAL_PIN_VALUE = re.compile(r"^GPIO_Pin_(\d{1,3})$", re.IGNORECASE)
+# 三种前缀都要认：HAL 的 GPIO_PIN_5、SPL/沁恒的 GPIO_Pin_5、LL 库的 LL_GPIO_PIN_5。
+# 最后一种是 STM32 LL 库的写法，低功耗项目常用，只认前两种会让这类工程全落空。
+_HAL_PIN_VALUE = re.compile(r"^(?:LL_)?GPIO_Pin_(\d{1,3})$", re.IGNORECASE)
+
+
+# 宏名后缀 → 这一半是端口还是脚号。两套写法都得认：
+#   HAL 手写版      LED_PORT GPIOA      + LED_PIN GPIO_PIN_5
+#   CubeMX 生成版   LED_GPIO_Port GPIOA + LED_Pin GPIO_PIN_5
+# CubeMX 的 main.h 是工具生成的，改不了，只认下划线全大写会让整类工程一个脚都配不上。
+# 顺序有讲究：长的先试，否则 _GPIO_Port 会被 _Port 抢先切成 base="LED_GPIO"。
+_HAL_HALF_SUFFIXES: tuple[tuple[str, str], ...] = (
+    ("_GPIO_Port", "port"),
+    ("_PORT", "port"),
+    ("_Port", "port"),
+    ("_PIN", "pin"),
+    ("_Pin", "pin"),
+)
+
+
+def _hal_half(macro: str) -> tuple[str, str] | None:
+    """宏名以哪一半后缀结尾，返回 (后缀, "port"|"pin")；都不是返回 None。"""
+    for suffix, side in _HAL_HALF_SUFFIXES:
+        if macro.endswith(suffix):
+            return suffix, side
+    return None
 
 
 def _pair_stm32_hal(scan: FirmwareScan) -> None:
-    """STM32 HAL 写法配对：<BASE>_PORT GPIOB + <BASE>_PIN GPIO_PIN_5 → PB5。
+    """STM32 HAL / CubeMX 写法配对：<BASE>_PORT GPIOB + <BASE>_PIN GPIO_PIN_5 → PB5。
 
     两半单独都推不出完整脚号（GPIOA 只是端口，GPIO_PIN_5 不知道是哪个端口），
     只有同一文件里同一 BASE 的两半都齐且形状对才配；配上的从 unparsed 撤下、
     升级成真引脚。不硬配单边：宁可不认，也不把端口猜成脚号。
     """
-    halves: dict[tuple[str, str], dict[str, tuple[str, int]]] = {}
+    halves: dict[tuple[str, str], dict[str, tuple[str, int, str]]] = {}
     for idx, (filename, lineno, macro, value) in enumerate(scan.unparsed):
-        if macro.endswith("_PORT"):
+        half = _hal_half(macro)
+        if half is None:
+            continue
+        suffix, side = half
+        base = macro[: -len(suffix)]
+        if not base:
+            continue
+        if side == "port":
             m = _HAL_PORT_VALUE.match(value)
             if m:
-                halves.setdefault((filename, macro[: -len("_PORT")]), {})["port"] = (m.group(1), idx)
-        elif macro.endswith("_PIN"):
+                halves.setdefault((filename, base), {})["port"] = (m.group(1), idx, suffix)
+        else:
             m = _HAL_PIN_VALUE.match(value)
             if m:
-                halves.setdefault((filename, macro[: -len("_PIN")]), {})["pin"] = (m.group(1), idx)
+                halves.setdefault((filename, base), {})["pin"] = (m.group(1), idx, suffix)
     drop: set[int] = set()
     for (filename, base), side in halves.items():
         if "port" not in side or "pin" not in side:
             continue
-        port, pidx = side["port"]
-        num, nidx = side["pin"]
+        port, pidx, _ = side["port"]
+        num, nidx, _pin_suffix = side["pin"]
         drop.update((pidx, nidx))
+        # raw_value 直接抄固件里那两行的原值：CubeMX 写 GPIO_PIN_5、SPL 写
+        # GPIO_Pin_5、LL 写 LL_GPIO_PIN_5，报告里统一成一种会让人认不出自己的代码。
+        port_raw = scan.unparsed[pidx][3]
+        pin_raw = scan.unparsed[nidx][3]
         scan.pins.append(
             FirmwarePin(
                 macro=base,
-                raw_value="GPIO" + port + " + GPIO_PIN_" + num,
+                raw_value=f"{port_raw} + {pin_raw}",
                 pin=("P" + port + num).upper(),
                 line=min(scan.unparsed[pidx][1], scan.unparsed[nidx][1]),
                 file=filename,
@@ -737,6 +790,15 @@ def _scan_text(text: str, filename: str, scan: FirmwareScan,
             _accept(macro, value, lineno, not _active())
             continue
 
+        # 8051 的位声明：sbit LED = P1^0;  是 Keil C51 的关键字扩展，
+        # 既不是 #define 也没有类型关键字（_C_CONST_DECL 匹配不到），
+        # 单独一条路收。国内高校单片机课与 STC/AT89 工程几乎都这么写。
+        sbit = _SBIT_DECL.match(line)
+        if sbit:
+            if _maybe() and not line[:1].isspace():
+                _accept(sbit.group(1), sbit.group(2), lineno, not _active())
+            continue
+
         decl = _C_CONST_DECL.match(line)
         if decl:
             if not _maybe():
@@ -869,8 +931,17 @@ def parse_firmware(paths: Iterable[str | Path]) -> list[FirmwarePin]:
 # ---------------------------------------------------------------- 校验
 
 
+# nRF 脚名的补位形态。原理图符号常写 P0.4，固件常写 P0.04 或
+# NRF_GPIO_PIN_MAP(0, 4)，比较前统一补齐，否则同一只脚被判成漂移。
+_NRF_SHAPE = re.compile(r"^P(\d)\.(\d{1,3})$")
+
+
 def _norm(v: str) -> str:
-    return v.strip().upper()
+    s = v.strip().upper()
+    m = _NRF_SHAPE.match(s)
+    if m:
+        return f"P{m.group(1)}.{int(m.group(2)):02d}"
+    return s
 
 
 def _desig_of(macro: str, desigs: list[str], prefix: str) -> str | None:

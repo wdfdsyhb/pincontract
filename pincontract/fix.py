@@ -124,6 +124,13 @@ def _style_value(old_value: str, new_pin: str) -> str:
     与 gen 生成头文件时的写法一致。
     """
     v = old_value.strip()
+    # 8051 的位声明只能写 P1^0 这种形态（^ 是位寻址，不是异或）。
+    # 按字符串字面量写成 "P1.0" 编译器直接报错，所以这条必须排在通用分支前面。
+    m8051 = re.match(r"^P([0-3])\^([0-7])$", v)
+    if m8051:
+        n = re.fullmatch(r"P([0-3])\.([0-7])", new_pin)
+        if n:
+            return f"P{n.group(1)}^{n.group(2)}"
     if not re.fullmatch(r"\d+", new_pin):
         # AVR 的寄存器写法要留在同一个寄存器家族里：PORTD2 -> PORTB3 而不是 "PB3"。
         # 换掉前缀会改掉代码语义（PORT 是输出、PIN 是输入、DDR 是方向），
@@ -131,6 +138,17 @@ def _style_value(old_value: str, new_pin: str) -> str:
         m = re.match(r"^(PORT|PIN|DDR)([A-K])(\d{1,2})$", v)
         if m and re.fullmatch(r"P([A-K])(\d{1,2})", new_pin):
             return m.group(1) + new_pin[1:]
+        # HAL / CubeMX 的两半：脚号那一半只换数字（GPIO_PIN_6 → GPIO_PIN_5），
+        # 端口那一半只换字母（GPIOB → GPIOA）。整行改成 "PA5" 会让 CubeMX
+        # 下次生成时覆盖掉，也丢掉 _Pin（引脚掩码）与 _GPIO_Port（端口基址）
+        # 的语义区别——那不是修编号。
+        m = re.match(r"^(?:LL_)?GPIO_Pin_(\d{1,3})$", v, re.IGNORECASE)
+        if m and re.fullmatch(r"P[A-K](\d{1,3})", new_pin):
+            # 只换脚号数字，前缀（GPIO_PIN_ / LL_GPIO_PIN_）原样留着
+            return v[: -len(m.group(1))] + new_pin[2:]
+        m = re.match(r"^GPIO([A-K])$", v)
+        if m and re.fullmatch(r"P([A-K])\d{1,3}", new_pin):
+            return "GPIO" + new_pin[1]
         return '"' + new_pin.replace("\\", "\\\\").replace('"', '\\"') + '"'
     m = re.match(r"^GPIO_NUM_(\d{1,3})$", v)
     if m:
@@ -147,6 +165,21 @@ def _style_value(old_value: str, new_pin: str) -> str:
     if m:
         return f"{new_pin}{m.group(2)}"
     return new_pin
+
+
+# CubeMX / HAL 把一只脚拆成两行：<BASE>_Pin = GPIO_PIN_5 与
+# <BASE>_GPIO_Port = GPIOA。配对后 lint 报的宏名是 <BASE>（拼出来的那只脚），
+# 文件里根本没有这个宏——按原名去找一行都改不到。这里按两半后缀各找一次。
+_HAL_HALF_SUFFIXES = ("_GPIO_Port", "_Pin", "_PORT", "_Port", "_PIN")
+
+
+def _hal_halves(macro: str) -> list[tuple[str, str]]:
+    """<BASE> → [("<BASE>_Pin", "pin"), ("<BASE>_GPIO_Port", "port"), ...]。"""
+    out: list[tuple[str, str]] = []
+    for suffix in _HAL_HALF_SUFFIXES:
+        side = "port" if "ort" in suffix else "pin"
+        out.append((macro + suffix, side))
+    return out
 
 
 def _decl_match(body: str, macro: str) -> re.Match | None:
@@ -192,6 +225,29 @@ def plan(conflicts: list[Conflict]) -> list[Patch]:
         line_text = lines[c.line - 1]
         m = _decl_match(line_text, c.macro)
         if not m:
+            # 配对出来的脚（HAL / CubeMX / SPL 两行式）在文件里没有同名宏，
+            # 只有 _Pin 与 _GPIO_Port 两半。按两半各找一次，能改的都改。
+            for half, _side in _hal_halves(c.macro):
+                for idx, cand in enumerate(lines, start=1):
+                    hm = _decl_match(cand, half)
+                    if not hm:
+                        continue
+                    h_head, _h_macro, h_value, h_tail = hm.groups()
+                    h_new = _style_value(h_value, new_pin)
+                    if h_new == h_value.strip():
+                        continue
+                    if h_tail and not h_tail[0].isspace() and h_tail[0] not in ";,)]}":
+                        h_tail = " " + h_tail
+                    patches.append(
+                        Patch(
+                            file=key,
+                            line=idx,
+                            macro=half,
+                            old_text=cand,
+                            new_text=f"{h_head}{h_new}{h_tail}",
+                            reason=f"{c.code}：{h_value.strip()} -> {h_new}（原理图 {c.schematic_pin or '-'}）",
+                        )
+                    )
             continue
         head, _macro, value, tail = m.groups()
         new_value = _style_value(value, new_pin)

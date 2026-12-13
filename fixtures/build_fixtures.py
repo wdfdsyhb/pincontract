@@ -267,6 +267,44 @@ def stm32f103_suffix(designator="U1"):
 
 CASE6 = finalize([stm32f103_suffix()] + LED_CIRCUIT + BUTTON_CIRCUIT + [SENSOR])
 
+
+# case7：nRF52840。Zephyr 工程里引脚不写 P0.04，写 NRF_GPIO_PIN_MAP(0, 4)
+# 或 NRF_PIN(0, 5)；同一只脚还有 P0.4 / P0.04 两种写法混着用。
+# 本用例锁住三件事：映射函数能解开、两种补位写法能对上、_norm 比较一致。
+def nrf52840(designator="U1"):
+    pins = [
+        pin(1, "VDD", V3),
+        pin(2, "P0.04", "LED_CTRL"),
+        pin(3, "P0.05", "BUTTON"),
+        pin(4, "P0.26", "I2C_SDA"),
+        pin(5, "P0.27", "I2C_SCL"),
+        pin(6, "SWDIO", "SWDIO"),
+        pin(7, "SWDCLK", "SWCLK"),
+        pin(8, "VSS", GND),
+    ]
+    return comp(designator, "part", "nRF52840-QIAA", "Package_DFN_QFN:QFN-73", pins, supplier="C190794")
+
+
+CASE7 = finalize([nrf52840()] + LED_CIRCUIT + BUTTON_CIRCUIT + [SENSOR])
+
+
+# case8：8051（STC89C52）。脚名就是 P1.0 / P3.2 这种口.位写法，
+# 固件侧对应 sbit LED = P1^0;（Keil C51 的位声明）。
+# 本用例同时验证主控识别：STC 系列要能被认成 MCU，否则整张图没有主控。
+def stc89c52(designator="U1"):
+    pins = [
+        pin(1, "P1.0", "LED_CTRL"),
+        pin(2, "P3.2", "BUTTON"),
+        pin(3, "P2.3", "BUZZER"),
+        pin(4, "P0.7", "RELAY"),
+        pin(5, "VCC", V3),
+        pin(6, "GND", GND),
+    ]
+    return comp(designator, "part", "STC89C52RC", "Package_DIP:DIP-40_W15.24mm", pins, supplier="C14018")
+
+
+CASE8 = finalize([stc89c52()] + LED_CIRCUIT + BUTTON_CIRCUIT)
+
 if __name__ == "__main__":
     write("case1-esp32s3-clean.json", CASE1)
     write("case2-esp32s3-repin.json", CASE2)
@@ -275,3 +313,5 @@ if __name__ == "__main__":
     write("case4-pcb-drift.json", CASE4_PCB)
     write("case5-stm32f103.json", CASE5)
     write("case6-suffix-pins.json", CASE6)
+    write("case7-nrf52840.json", CASE7)
+    write("case8-stc89.json", CASE8)

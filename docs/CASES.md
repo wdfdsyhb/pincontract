@@ -1,8 +1,8 @@
 # 测试案例包（对应立项反馈：独立案例 + 复现命令 + 运行结果 + 异常处理证据）
 
 以下所有输出为 2026-12-07 在仓库根目录实测采集，非构造文本；退出码为命令本身返回值。
-测试版本：`python -m pincontract --version` = pincontract 0.17.0（commit 随本轮改动更新）。
-单元测试 591 条全绿（其中 4 条 bash 行为用例在本机 WSL 环境自动跳过，CI 的 ubuntu 真跑）：`python -m unittest discover -s tests`。
+测试版本：`python -m pincontract --version` = pincontract 0.18.0（commit 随本轮改动更新）。
+单元测试 614 条全绿（其中 4 条 bash 行为用例在本机 WSL 环境自动跳过，CI 的 ubuntu 真跑）：`python -m unittest discover -s tests`。
 
 ## 案例矩阵
 
@@ -22,6 +22,7 @@
 | C10 | 真实器件库的带后缀脚名 | `PA5_SPI1_SCK` 类脚名照样能解析，保留脚不漏判 | `python -m pincontract gen fixtures/case6-suffix-pins.json -o out/case6.h` | 0 |
 | C15 | **板卡版本条件编译** | `#if BOARD_REV == 1` 双分支：求不出活动分支时降级成 warn，指定后按分支判 | `python -m pincontract check fixtures/case2-esp32s3-repin.json --firmware fixtures/firmware/esp32s3-boardrev`；加 `--define BOARD_REV=1` / `=2` | 0 / 2 / 0 |
 | C16 | **三种真实固件方言** | AVR 寄存器名 / SPL 驼峰配对 / Arduino 常量声明都能认，且 `fix` 改号不毁语义 | 见 C16 节三条命令 | 0 / 0 / 0 |
+| C17 | **第二组真实固件方言** | CubeMX 两半 / Zephyr 的 nRF 映射 / LL 库 / 8051 `sbit` 都能认，`fix` 只换编号不换形态 | 见 C17 节三条命令 | 0 / 0 / 0 |
 
 ## C1 干净工程正向生成
 
@@ -116,7 +117,7 @@ capture.py 在打开的嘉立创EDA工程上现场跑过 `sch read` → `gen`：
 
 ```
 $ python -m unittest discover -s tests
-Ran 591 tests (skipped=4)
+Ran 614 tests (skipped=4)
 OK
 ```
 
@@ -720,3 +721,105 @@ Arduino 常量那条验的是不能把分号吃掉：
 漏收，用户会发现"这个宏没扫到"，然后去查；假红，用户会开始不信整份报告——一旦有一份报告
 把 `bufferSize` 报成引脚 64，后面十七条真冲突也会被当成噪声划过去。所以三条收窄宁可漏，
 不可错。
+
+
+## C17 第二组真实固件方言（CubeMX 两半 / Zephyr 的 nRF 映射 / LL 库 / 8051 位声明）
+
+第一组（C16）补完，换一批真实工程再试，又漏了四类。共同点还是那句：认不出不可怕，
+认不出还报「0 差异」最坏。
+
+### 现象
+
+四份工程直接喂进去，一条脚都认不出：
+
+```c
+/* CubeMX 生成的 main.h —— 后缀是 _Pin 与 _GPIO_Port，不是 _PIN / _PORT */
+#define LED_CTRL_Pin       GPIO_PIN_5
+#define LED_CTRL_GPIO_Port GPIOA
+
+/* Zephyr 的 nRF 工程 —— 端口与脚号在函数参数里 */
+#define LED_CTRL NRF_GPIO_PIN_MAP(0, 4)
+
+/* STM32 LL 库 —— 多一个 LL_ 前缀 */
+#define LED_CTRL_Pin LL_GPIO_PIN_5
+
+/* 8051（STC/AT89）—— Keil C51 的关键字扩展，既不是 #define 也没有类型关键字 */
+sbit LED = P1^0;
+```
+
+### 修法
+
+| 缺口 | 成因 | 改法 |
+|---|---|---|
+| CubeMX 两半 | 配对逻辑只认 `_PORT` / `_PIN` 后缀 | 后缀表补 `_GPIO_Port` / `_Pin`，长后缀先试（否则 `_GPIO_Port` 会被 `_Port` 抢先切成 `LED_GPIO`） |
+| LL 库 | `_HAL_PIN_VALUE` 是 `^GPIO_Pin_(\d+)$` | 改成 `^(?:LL_)?GPIO_Pin_(\d+)$`，前缀原样留着 |
+| nRF 映射 | 只认 `P1.02` 这种字面形态 | 加 `NRF_GPIO_PIN_MAP(p, n)` / `NRF_PIN(p, n)` 两条，解出端口与脚号 |
+| 8051 `sbit` | 不是 `#define`、不是 `const`，两条路都匹配不到 | 单开一条 `sbit NAME = P1^0;` 的声明路，值归一成 `P1.0` |
+
+顺带补的一条：8051 主控识别。`STC89C52RC` / `AT89C52` / `STC15W408AS` 原来都判不出 MCU，
+整张图没有 controllers，`sbit` 收上来也对不上任何脚。强词表补 `stc8` / `stc12` / `stc15` /
+`stc89` / `at89` / `at90`——只认带数字的型号，裸 `stc` 会误伤别的器件。
+
+### 真实输出
+
+```
+$ python -m pincontract check fixtures/case7-nrf52840.json --firmware fixtures/firmware/nrf-zephyr
+固件引脚 4｜宏指向 4｜已核对 4｜错误 0｜警告 0
+```
+
+四只脚两种写法混着用（映射函数 + `P0.26`），全部对上：
+
+```
+BOARD_U1_LED_CTRL  P0.4   nrf_map    NRF_GPIO_PIN_MAP(0, 4)
+BOARD_U1_BUTTON    P0.5   nrf_map    NRF_PIN(0, 5)
+BOARD_U1_I2C_SDA   P0.26  nrf_port   P0.26
+BOARD_U1_I2C_SCL   P0.27  nrf_port   P0.27
+```
+
+```
+$ python -m pincontract check fixtures/case8-stc89.json --firmware fixtures/firmware/stc89-sbit
+固件引脚 4｜宏指向 4｜已核对 4｜错误 0｜警告 0
+```
+
+```
+$ python -m pincontract check fixtures/case5-stm32f103.json --firmware fixtures/firmware/cubemx-main
+固件引脚 4｜宏指向 4｜已核对 4｜错误 0｜警告 0
+```
+
+### fix 也得跟上，否则报了冲突一条都改不了
+
+三条改写规则，都是「只换编号，不换形态」：
+
+```
+- sbit BOARD_U1_LED_CTRL = P1^1;   /* 该改成 P1^0 */
++ sbit BOARD_U1_LED_CTRL = P1^0;   /* 该改成 P1^0 */
+
+- #define BOARD_U1_LED_CTRL_Pin       GPIO_PIN_6
+- #define BOARD_U1_LED_CTRL_GPIO_Port GPIOB
++ #define BOARD_U1_LED_CTRL_Pin       GPIO_PIN_5
++ #define BOARD_U1_LED_CTRL_GPIO_Port GPIOA
+```
+
+`P1^0` 的 `^` 是位寻址，不是装饰——改写成 `"P1.0"` 编译器直接报错。CubeMX 两半必须分开改：
+配对后的宏名 `BOARD_U1_LED_CTRL` 在文件里根本不存在，只有 `_Pin` 与 `_GPIO_Port` 两行；
+整行替换成 `"PA5"` 会让 CubeMX 下次生成时覆盖掉，也丢掉「引脚掩码」与「端口基址」的语义区别。
+
+### 对应的回归测试
+
+`tests/test_round21_dialects2.py`（23 条，四组）：
+
+- `CubeMxPairTest`：两半配对、长后缀优先、`raw_value` 与固件原样逐字一致、单边不猜、
+  fixture 对 case5 无 error。
+- `LlPrefixTest`：`LL_GPIO_PIN_n` 照样配对。
+- `NrfMapTest`：映射函数解出端口与脚号、容忍空格、字面写法保留作者写的位数（`P1.2` 不补成
+  `P1.02`）、比较层统一补两位、混合写法对同一张图 0 差异。
+- `Sbit8051Test`：`P1^0` 归一、`sbit` 声明入库、尾注释不进值、函数体内的跳过、
+  四款 8051 芯片认得出、`W25Q64` 这类存储芯片仍判不是 MCU、fixture 对 case8 无 error。
+- `Dialect2FixTest`：`sbit` 保住 `^` 形态、drift 四条全改且改完 0 error、CubeMX 两半分开改、
+  `LL_GPIO_PIN_6` 前缀存活。
+
+### 一处刻意的取舍
+
+`raw_value` 一律抄固件里的原值（`GPIOA + GPIO_PIN_5` / `GPIOA + GPIO_Pin_5` / `GPIOA + LL_GPIO_PIN_5`），
+不统一成一种写法。报告是给人读的，CubeMX 工程的人看到 `GPIO_Pin_5` 才认得出自己那两行；
+统一成下划线式虽然「好看」，却让人对不上代码。

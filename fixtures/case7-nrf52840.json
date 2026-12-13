@@ -1,0 +1,279 @@
+{
+  "result": {
+    "components": [
+      {
+        "designator": "U1",
+        "primitiveId": "prim-U1",
+        "componentType": "part",
+        "name": "nRF52840-QIAA",
+        "uniqueId": "uid-U1",
+        "footprint": "Package_DFN_QFN:QFN-73",
+        "supplierId": "C190794",
+        "x": 0.0,
+        "y": 0.0,
+        "pins": [
+          {
+            "number": "1",
+            "name": "VDD",
+            "net": "+3V3"
+          },
+          {
+            "number": "2",
+            "name": "P0.04",
+            "net": "LED_CTRL"
+          },
+          {
+            "number": "3",
+            "name": "P0.05",
+            "net": "BUTTON"
+          },
+          {
+            "number": "4",
+            "name": "P0.26",
+            "net": "I2C_SDA"
+          },
+          {
+            "number": "5",
+            "name": "P0.27",
+            "net": "I2C_SCL"
+          },
+          {
+            "number": "6",
+            "name": "SWDIO",
+            "net": "SWDIO"
+          },
+          {
+            "number": "7",
+            "name": "SWDCLK",
+            "net": "SWCLK"
+          },
+          {
+            "number": "8",
+            "name": "VSS",
+            "net": "GND"
+          }
+        ]
+      },
+      {
+        "designator": "R1",
+        "primitiveId": "prim-R1",
+        "componentType": "part",
+        "name": "1k",
+        "uniqueId": "uid-R1",
+        "footprint": "Resistor_SMD:R_0603",
+        "supplierId": "",
+        "x": 0.0,
+        "y": 0.0,
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "net": "LED_CTRL"
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "net": "LED_A"
+          }
+        ]
+      },
+      {
+        "designator": "D1",
+        "primitiveId": "prim-D1",
+        "componentType": "part",
+        "name": "LED_Red",
+        "uniqueId": "uid-D1",
+        "footprint": "LED_SMD:LED_0603",
+        "supplierId": "",
+        "x": 0.0,
+        "y": 0.0,
+        "pins": [
+          {
+            "number": "1",
+            "name": "A",
+            "net": "LED_A"
+          },
+          {
+            "number": "2",
+            "name": "K",
+            "net": "GND"
+          }
+        ]
+      },
+      {
+        "designator": "SW1",
+        "primitiveId": "prim-SW1",
+        "componentType": "part",
+        "name": "SW_Push",
+        "uniqueId": "uid-SW1",
+        "footprint": "Button_Switch_SMD:SW_SPST",
+        "supplierId": "",
+        "x": 0.0,
+        "y": 0.0,
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "net": "BUTTON"
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "net": "GND"
+          }
+        ]
+      },
+      {
+        "designator": "R2",
+        "primitiveId": "prim-R2",
+        "componentType": "part",
+        "name": "10k",
+        "uniqueId": "uid-R2",
+        "footprint": "Resistor_SMD:R_0603",
+        "supplierId": "",
+        "x": 0.0,
+        "y": 0.0,
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "net": "+3V3"
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "net": "BUTTON"
+          }
+        ]
+      },
+      {
+        "designator": "U2",
+        "primitiveId": "prim-U2",
+        "componentType": "part",
+        "name": "SHT40",
+        "uniqueId": "uid-U2",
+        "footprint": "Sensor:SHT40",
+        "supplierId": "C2989901",
+        "x": 0.0,
+        "y": 0.0,
+        "pins": [
+          {
+            "number": "1",
+            "name": "VDD",
+            "net": "+3V3"
+          },
+          {
+            "number": "2",
+            "name": "GND",
+            "net": "GND"
+          },
+          {
+            "number": "3",
+            "name": "SDA",
+            "net": "I2C_SDA"
+          },
+          {
+            "number": "4",
+            "name": "SCL",
+            "net": "I2C_SCL"
+          }
+        ]
+      }
+    ],
+    "componentCount": 6,
+    "nets": [
+      {
+        "net": "+3V3",
+        "pins": [
+          "R2.1",
+          "U1.1",
+          "U2.1"
+        ],
+        "degree": 3,
+        "isGlobal": true
+      },
+      {
+        "net": "BUTTON",
+        "pins": [
+          "R2.2",
+          "SW1.1",
+          "U1.3"
+        ],
+        "degree": 3,
+        "isGlobal": false
+      },
+      {
+        "net": "GND",
+        "pins": [
+          "D1.2",
+          "SW1.2",
+          "U1.8",
+          "U2.2"
+        ],
+        "degree": 4,
+        "isGlobal": true
+      },
+      {
+        "net": "I2C_SCL",
+        "pins": [
+          "U1.5",
+          "U2.4"
+        ],
+        "degree": 2,
+        "isGlobal": false
+      },
+      {
+        "net": "I2C_SDA",
+        "pins": [
+          "U1.4",
+          "U2.3"
+        ],
+        "degree": 2,
+        "isGlobal": false
+      },
+      {
+        "net": "LED_A",
+        "pins": [
+          "D1.1",
+          "R1.2"
+        ],
+        "degree": 2,
+        "isGlobal": false
+      },
+      {
+        "net": "LED_CTRL",
+        "pins": [
+          "R1.1",
+          "U1.2"
+        ],
+        "degree": 2,
+        "isGlobal": false
+      },
+      {
+        "net": "SWCLK",
+        "pins": [
+          "U1.7"
+        ],
+        "degree": 1,
+        "isGlobal": false
+      },
+      {
+        "net": "SWDIO",
+        "pins": [
+          "U1.6"
+        ],
+        "degree": 1,
+        "isGlobal": false
+      }
+    ],
+    "netCount": 9,
+    "floatingPins": [],
+    "floatingPinCount": 0,
+    "netlistAvailable": true,
+    "check": {
+      "errors": 0,
+      "warnings": 0,
+      "items": []
+    }
+  }
+}

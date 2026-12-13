@@ -89,7 +89,11 @@ _PASSIVE_PREFIXES = {"R", "C", "L", "FB", "D", "LED", "TVS", "F", "Y", "X", "Q",
 _MCU_STRONG_HINTS = (
     "esp32", "esp8266", "stm32", "at32", "ch32", "gd32", "apm32", "n32",
     "rp2040", "rp2350", "nrf52", "nrf53",
-    "attiny", "atmega", "msp430g", "msp430f", "msp430e",
+    "attiny", "atmega", "at90",
+    # 8051 家族：STC（国内高校最常见）、AT89、以及沁恒的 8051 线。
+    # 只认带数字的型号，裸 "stc" 会误伤名字里带这三个字母的其它器件。
+    "stc8", "stc12", "stc15", "stc89", "at89",
+    "msp430g", "msp430f", "msp430e",
     "pic10", "pic12", "pic16", "pic18", "pic24", "pic32",
 )
 # 弱词：只做辅助线索，不单独定主控，也不能压过名称里的连接器辅助词。
