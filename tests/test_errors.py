@@ -79,6 +79,36 @@ class ErrorsTests(unittest.TestCase):
         for x in errors.all_codes():
             self.assertIn('<a id="' + x["code"].lower() + '"></a>', md)
 
+    def test_every_raised_code_is_registered(self):
+        # 回归（第三十一轮）：schdiff/impact 的输出码和 ingest 的 NET_PIN_DESYNC
+        # 一直在抛，码表里却没有，用户拿报错原文去 errors --code 查不到该码。
+        # 这里直接把源码里所有静态写死的码扫出来对表，再加新码忘了登记就会红。
+        import re
+        raised: dict[str, str] = {}
+        # code="XXX" / code='XXX'
+        pat_kw = re.compile(r'code\s*=\s*["\']([A-Z][A-Z0-9_]{3,})["\']')
+        # Change("XXX", ... / Issue("XXX", ... / Conflict("XXX", ... 等
+        pat_pos = re.compile(
+            r'(?:Change|Issue|Conflict|IngestError|ToolError)\(\s*["\']([A-Z][A-Z0-9_]{3,})["\']')
+        for path in sorted((ROOT / "pincontract").glob("*.py")):
+            text = path.read_text(encoding="utf-8")
+            for pat in (pat_kw, pat_pos):
+                for m in pat.finditer(text):
+                    raised.setdefault(m.group(1), path.name)
+        # CONTRACT_ 是运行时拼的前缀（见 render_markdown 的「一条特殊规则」），
+        # 它本身不是完整码，跳过。
+        raised.pop("CONTRACT_", None)
+        missing = sorted(k for k in raised if errors.find(k) is None)
+        self.assertEqual(missing, [], "这些码在源码里抛出但码表没登记：" + repr(missing))
+
+    def test_diff_codes_registered(self):
+        # 改版对比（diff/impact）的输出码，第三十一轮补进码表，单列一条钉住。
+        for code in ("COMP_ADDED", "COMP_REMOVED", "COMP_REPLACED",
+                     "PIN_ADDED", "PIN_REMOVED", "PIN_NET_CHANGED", "UNATTRIBUTED"):
+            item = errors.find(code)
+            self.assertIsNotNone(item, code)
+            self.assertEqual(item["phase"], "改版对比", code)
+
     def test_ingest_codes_present(self):
         # 回归：ingest 真会抛的 8 个码漏在码表外，errors --code 查不到。
         for code in ("SNAPSHOT_UNREADABLE", "SNAPSHOT_NOT_JSON", "SNAPSHOT_SHAPE",

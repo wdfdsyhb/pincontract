@@ -1,6 +1,6 @@
 # pincontract 错误码百科
 
-check/gen/摄取阶段输出的每个方括号代码都在这里。级别 error 是诊断严重度：
+check/gen/摄取阶段输出的每个方括号代码都在这里，改版对比（diff/impact）的输出码也收在后面。级别 error 是诊断严重度：
 契约与固件阶段的 error 让退出码变成 2；快照摄取的 error 属输入/环境问题，退出码为 1。
 warn 和 info 不阻断。
 
@@ -21,6 +21,7 @@ warn 和 info 不阻断。
 | <a id="duplicate_designator_no_id"></a>[DUPLICATE_DESIGNATOR_NO_ID](#duplicate_designator_no_id) | error | 同一位号重复出现且两条记录都没有 primitiveId，无法证明是分段导出 | 确认原理图没有重号，或用新版 easyeda 重抓快照 |
 | <a id="net_member_ghost"></a>[NET_MEMBER_GHOST](#net_member_ghost) | warn | 网络里的成员脚不在任何器件上，已从契约剔除 | 检查网表是否过期，重新 sch read 取快照 |
 | <a id="no_components"></a>[NO_COMPONENTS](#no_components) | error | 快照里没有任何器件，通常是空页或页没加载 | 确认原理图页已加载且非空 |
+| <a id="net_pin_desync"></a>[NET_PIN_DESYNC](#net_pin_desync) | error | 快照自相矛盾：器件脚上的网络与 nets[] 成员表对不上（同一份数据里两种说法） | 两份数据谁对不知道，不能挑一份继续算；用 easyeda sch read 重抓快照，仍矛盾就说明导出侧有 bug |
 
 ## 固件扫描
 
@@ -52,6 +53,7 @@ warn 和 info 不阻断。
 | <a id="same_controller_loopback"></a>[SAME_CONTROLLER_LOOPBACK](#same_controller_loopback) | warn | 同一主控的两个脚短接在同一网络 | 确认是有意回环还是接错 |
 | <a id="duplicate_firmware_pin"></a>[DUPLICATE_FIRMWARE_PIN](#duplicate_firmware_pin) | error | 同一个固件引脚号被两个网络占用 | 检查原理图上该脚的连线 |
 | <a id="dangling_signal"></a>[DANGLING_SIGNAL](#dangling_signal) | warn | 网络只接主控脚，没接任何外围器件 | 补外围或确认是预留 |
+| <a id="header_port_not_recognized"></a>[HEADER_PORT_NOT_RECOGNIZED](#header_port_not_recognized) | warn | --port 显式指定的位号，封装/位号不像排针（自定义连接器、非标封装），按你指定的当排针处理 | 确认这个连接器确实是对外接口；不想它进契约就不用 --port 指定 |
 
 ## 固件校验
 
@@ -70,6 +72,7 @@ warn 和 info 不阻断。
 | <a id="net_not_in_schematic"></a>[NET_NOT_IN_SCHEMATIC](#net_not_in_schematic) | error | 宏名指向的网络在原理图里不存在 | 核对网络名或补线 |
 | <a id="macro_missing_for_net"></a>[MACRO_MISSING_FOR_NET](#macro_missing_for_net) | error | 原理图的网络在固件里没有对应宏 | 补宏或 gen 后复制定义 |
 | <a id="signal_missing_in_firmware"></a>[SIGNAL_MISSING_IN_FIRMWARE](#signal_missing_in_firmware) | info | 原理图信号已接主控，固件里没对应宏 | 确认是否要补宏 |
+| <a id="duplicate_macro_across_files"></a>[DUPLICATE_MACRO_ACROSS_FILES](#duplicate_macro_across_files) | warn | 同一个引脚宏在多个文件里各定义了一次，哪个生效取决于 include 顺序 | 确认只有一个真值：把其余的删掉或改名；多板工程请把各自的引脚宏放到不同前缀下 |
 
 ## 图板对账
 
@@ -83,6 +86,18 @@ warn 和 info 不阻断。
 | <a id="pcb_extra_mechanical_pad"></a>[PCB_EXTRA_MECHANICAL_PAD](#pcb_extra_mechanical_pad) | info | 板上网络多出的机械焊盘（安装孔/无网络脚），不算连接差异 | 无需处理；确认真连接则回原理图补画后重导网表 |
 | <a id="pcb_extra_test_pad"></a>[PCB_EXTRA_TEST_PAD](#pcb_extra_test_pad) | info | 板上网络多出的测试点/基准点焊盘（TP/FT/FID），不算连接差异 | 无需处理；确认真连接则回原理图补画后重导网表 |
 | <a id="pcb_net_missing_in_schematic"></a>[PCB_NET_MISSING_IN_SCHEMATIC](#pcb_net_missing_in_schematic) | warn | PCB 上的网络在原理图里没有 | 检查板层孤立线或改板痕迹 |
+
+## 改版对比
+
+| 代码 | 级别 | 含义 | 怎么处理 |
+|---|---|---|---|
+| <a id="comp_added"></a>[COMP_ADDED](#comp_added) | info | 改版后新增了这个位号的器件 | 确认新器件是否需要固件改动（驱动、初始化、供电时序） |
+| <a id="comp_removed"></a>[COMP_REMOVED](#comp_removed) | info | 改版后这个位号的器件没了 | 把固件里对它的引用删掉，避免编过但运行时空指针 |
+| <a id="comp_replaced"></a>[COMP_REPLACED](#comp_replaced) | warn | 位号没变但器件换了身份（封装、器件类型或真名换真名），固件按旧器件写的驱动参数作废 | 核对新器件的引脚定义与驱动参数；光比网络名会得出「完全一致」，不报这条就会漏 |
+| <a id="pin_added"></a>[PIN_ADDED](#pin_added) | info | 改版后这只脚是新出现的 | 确认固件里是否有对应初始化 |
+| <a id="pin_removed"></a>[PIN_REMOVED](#pin_removed) | warn | 改版后这只脚没了（原来接某个网络，或原来悬空） | 把固件里对它的引用删掉 |
+| <a id="pin_net_changed"></a>[PIN_NET_CHANGED](#pin_net_changed) | warn | 这只脚接的网络变了（换网络、新接、或变成悬空） | 按新网络改固件引脚宏；impact 会把受影响的宏列出来 |
+| <a id="unattributed"></a>[UNATTRIBUTED](#unattributed) | info | 这条冲突找不到对应的改版条目（可能是固件侧自己改的，或改版只动了 PCB） | 对照冲突原文人工确认；不是工具漏算，是这次改版确实没解释它 |
 
 ## 一条特殊规则
 

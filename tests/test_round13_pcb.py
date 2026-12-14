@@ -176,7 +176,11 @@ class ErrorTableTest(unittest.TestCase):
         #          PCB_EXTRA_TEST_PAD / COMP_METADATA_CHANGED）
         # 50 → 51（第二十六轮：FIRMWARE_PIN_UNRESOLVED——规则缺口不再猜脚号）
         # 51 → 53（第二十六轮：HEADER_NOT_FOUND / HEADER_NO_SIGNAL——排针侧契约）
-        self.assertEqual(len(_TABLE), 53)
+        # 53 → 63（第三十一轮：审计 18 条落地。快照摄取 +1 NET_PIN_DESYNC、
+        #          契约生成 +1 HEADER_PORT_NOT_RECOGNIZED、固件校验 +1 DUPLICATE_MACRO_ACROSS_FILES、
+        #          新阶段「改版对比」+7 COMP_ADDED/COMP_REMOVED/COMP_REPLACED/PIN_ADDED/
+        #          PIN_REMOVED/PIN_NET_CHANGED/UNATTRIBUTED）
+        self.assertEqual(len(_TABLE), 63)
 
 
 if __name__ == "__main__":
