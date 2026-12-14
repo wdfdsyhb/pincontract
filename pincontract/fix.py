@@ -387,6 +387,19 @@ def _atomic_write(f: Path, data: bytes) -> None:
         raise
 
 
+def _writable(f: Path) -> bool:
+    """目标文件自己可写吗。
+
+    原子写是「同目录建临时文件再 os.replace」，在 POSIX 上只需要目录可写，
+    目标文件是 444 照样能换掉。用户把文件设成只读通常就是在说「别动它」，
+    所以这里显式问一次文件自己的权限，别让原子替换绕过只读位。
+    Windows 上 os.access 对只读文件同样返回 False。
+    """
+    import os
+
+    return os.access(f, os.W_OK)
+
+
 def _backup(f: Path, backup_dir: Path) -> str | None:
     """写之前先把原文件复制一份，返回备份路径；失败返回 None。
 
@@ -459,6 +472,9 @@ def apply(patches: list[Patch], *, backup_dir: str | Path | None = None) -> Appl
         if not touched:
             continue
         new_text = "".join(lines)
+        if not _writable(f):
+            result.skipped.append(f"{path}：文件是只读的，没改（原子替换只需目录可写，会绕过只读位，这里显式拦住）")
+            continue
         try:
             _atomic_write(f, src.bom + new_text.encode(src.encoding))
         except (OSError, UnicodeEncodeError) as exc:
