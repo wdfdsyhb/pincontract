@@ -561,7 +561,7 @@ Skill 包装见 [skills/pincontract/SKILL.md](skills/pincontract/SKILL.md)。
 
 ### 模型兼容性实测
 
-四家模型厂商实测全部 PASS（v0.27.0 / commit 7b623a1 / 2026-12-13，同一份输入报告）：
+四家模型厂商实测全部 PASS（v0.27.0 / commit 337a9ca / 2026-12-14，同一份输入报告）：
 DeepSeek `deepseek-flash`、通义 `qwen-plus`、豆包 `doubao-seed-2-1-pro-260915`、智谱 `glm-4.5-flash`。
 其中 `deepseek-flash` 与 `glm-4.5-flash` 都是低成本的 flash 档模型，照样通过判定——
 说明这个任务对模型能力要求不高，用便宜模型就够。每次发版都重跑（历史：0.1.0 / 0.13.0 / 0.14.0 /

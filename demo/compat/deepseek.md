@@ -3,25 +3,25 @@
 - 输入报告：demo/compat/report.json
 - 冲突条数：3
 - API 返回模型版本：deepseek-flash
-- 运行版本：pincontract 0.26.0（commit 7b623a1）
-- 时间：2026-12-13T22:55:58
+- 运行版本：pincontract 0.27.0（commit 337a9ca）
+- 时间：2026-12-14T17:00:31
 
 ## 模型输出
 
-第 1 条
+**第 1 条**
 1) 冲突类型：PIN_NUMBER_MISMATCH
 2) 原理图期望值：schematicPin = U1.7，net = LED_CTRL
 3) 固件现状：macro = BOARD_U1_LED_CTRL，firmwarePin = 4
-4) 建议动作：改宏，把 BOARD_U1_LED_CTRL 改成 7（引用 fix 字段）
+4) 建议动作：改宏，把 BOARD_U1_LED_CTRL 改成 7（引用 fix 字段）。
 
-第 2 条
+**第 2 条**
 1) 冲突类型：FIRMWARE_PIN_ON_RESERVED
-2) 原理图期望值：schematicPin = U1.23，net 字段本条未给出（message 说明该脚未接网络）
+2) 原理图期望值：schematicPin = U1.23，net 字段未给出（该脚未接网络，角色为 spare）
 3) 固件现状：macro = APP_EN_AS_GPIO，firmwarePin = 3
-4) 建议动作：若这是想复用固定功能脚，明写注释说明；否则换到可分配脚（引用 fix 字段）
+4) 建议动作：若这是想复用固定功能脚，明写注释说明；否则换到可分配脚（引用 fix 字段）。
 
-第 3 条
+**第 3 条**
 1) 冲突类型：FIRMWARE_PIN_ON_SPARE
-2) 原理图期望值：schematicPin = U1.4，net 字段本条未给出（message 说明该脚为空闲脚）
+2) 原理图期望值：schematicPin = U1.4，net 字段未给出（该脚为空闲脚）
 3) 固件现状：macro = APP_LED_ALT，firmwarePin = 4
-4) 建议动作：确认是有意借用空闲脚就保留（建议注释说明）；否则换到可分配脚或对上网络的宏名（引用 fix 字段）
+4) 建议动作：确认是有意借用空闲脚就保留（建议注释说明）；否则换到可分配脚或对上网络的宏名（引用 fix 字段）。
