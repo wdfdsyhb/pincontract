@@ -186,7 +186,8 @@ class TestCLIIntegration(unittest.TestCase):
                            encoding="utf-8", errors="replace",
                            env={**os.environ, "PYTHONIOENCODING": "utf-8"})
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        self.assertIn("13/13 项通过", p.stdout)
+        # 案例条数会随覆盖一起长，断言写死数字每次都改；只钉「全过」这个事实。
+        self.assertRegex(p.stdout, r"验收自检：(\d+)/\1 项通过")
         self.assertIn("# pincontract 验收自检报告", p.stdout)
 
     def test_out_to_directory_rejected(self):

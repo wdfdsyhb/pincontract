@@ -135,6 +135,29 @@ jobs:
           path: out/ci/
           if-no-files-found: ignore
 
+  compile:
+    # 生成物真能编译吗？—— 这是「测试全绿但产物是错的」唯一的挡板。
+    # 只用 gcc 做两层：头文件（-Wall -Wextra -Werror 编进 TU）、
+    # 设备树 overlay（-fsyntax-only，缺 dt-binding 头就报 undeclared）。
+    # PlatformIO 那一层要联网装平台包，留给本地 --pio，不进 CI。
+    # 反向验证做过：把 Zephyr 的 include 删掉、把 PlatformIO 的引号去掉，
+    # 这一层都必须红；恢复后必须绿。挡得住才是门禁。
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 生成物过真编译器
+        run: python tools/verify_compile.py --json out/compile.json
+      - name: 上传编译门禁报告
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: compile-gate
+          path: out/compile.json
+          if-no-files-found: ignore
+
   comment:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest

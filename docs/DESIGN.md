@@ -129,5 +129,14 @@ Contract
 ## 已知限制
 
 - `sch read` 返回的 `componentType` 不足以区分"主控"和"普通 IC"。`is_mcu()` 靠关键词表加"脚数 ≥20 且 GPIO 命名脚 ≥6"兜底，理论上可能把大号 IO 扩展芯片误判成主控。真遇到时正确做法是给规则表加黑名单，不是放宽 `is_mcu`。
-- `parse_firmware` 只读 `#define`。用 `constexpr`、`enum`、结构体数组定义引脚的项目读不到。加新格式在 `_PIN_VALUE_PATTERNS` 里加一行正则，但要同步加测试。
+- 固件侧的读取不只有 `#define`。现在认这几类写法，各有 fixture 与用例：
+  - `#define X 4` / `#define X "PA5"` / `#define X GPIO_NUM_4` / `#define X (gpio_num_t)4`
+  - C/C++ 常量声明：`const uint8_t X = 4;`、`constexpr int X = 5;`、`static const int X = 8;`
+  - Keil C51 位声明：`sbit X = P1^0;`
+  - 设备树：`gpios = <&gpio0 7 GPIO_ACTIVE_HIGH>;`（Zephyr overlay / dts，配 `--firmware` 一起扫）
+
+  仍然读不到的：`enum` 枚举、结构体/数组批量定义、宏里再套宏的间接层、运行时算出来的引脚。
+  这些不会被猜成某个编号——它们进 `unresolved` 或直接不入表，报告里留痕而不是静默变绿。
+  加新方言的做法：在 `pincontract/lint.py` 加一条 `_XXX_DECL` 正则与对应的形态归一，
+  然后在 `tests/` 里配一份 `fixtures/firmware/<方言名>/app_pins.h` 与一条断言。
 - 多主控板上"哪只脚属于哪个主控"靠 `is_mcu`；某只主控没被识别时它的脚会进 `unresolved` 而不是被静默忽略——这是有意的，宁可让人看一眼。

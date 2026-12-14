@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -54,6 +55,86 @@ class Case:
     artifacts: tuple[tuple[str, str], ...] = ()
     kind: str = "cmd"
 
+
+# 验收表 34 条与「谁证明了它」的对照。
+#
+# 为什么必须有这张表：selfcheck 只跑 13 条命令，README 的验收表有 34 行。
+# 以前报告写"13/13 通过"，读者会以为 34 条都验过了——这是口径失真。
+# 现在每条目标都写明归属：要么被某条 V 覆盖，要么指向单元测试/CI/文档
+# 里的具体证据，要么如实标"人工验收"。不带归属的目标不许留空。
+GOAL_TEXT: dict[int, str] = {
+    1: "从真实 EDA 工程生成固件引脚头文件",
+    2: "生成物带完整溯源（哪张图、哪份规则、哪次快照）",
+    3: "每只脚都能追到网表，不是猜",
+    4: "推导不出编号时不猜、留空",
+    5: "抓出「改版后固件没跟上「",
+    6: "同一份固件对旧图不误报",
+    7: "抓出多主控抢线",
+    8: "能就地修复且不改风格",
+    9: "网表静音时拒绝出结论",
+    10: "至少 3 个可运行测试案例",
+    11: "自动化测试",
+    12: "零依赖、评委机器直接跑",
+    13: "能进 CI",
+    14: "老工程能渐进接入，不被历史问题一夜卡死",
+    15: "改版时能说清「要改哪几行」",
+    16: "结果能直接给人看，不依赖网络",
+    17: "改固件时能边改边看，不必反复敲命令",
+    18: "不敢让工具直接改文件时也有办法",
+    19: "规则表本身能被检查，缺口能补",
+    20: "同一份契约能导到别的生态",
+    21: "别的仓库能把「引脚对不上」接进 CI",
+    22: "结果页要能看、能搜、能打印",
+    23: "action 壳有自动化测试，不是只在 README 里好看",
+    24: "一张验收表能一键跑完、逐条断言、出报告，评委和 CI 用同一份",
+    25: "每次采集自动留痕，能看快照演进历史",
+    26: "报告里能一眼看到引脚预算 KPI",
+    27: "每个错误码有可查的百科页",
+    28: "交互式引导演示，不用记命令",
+    29: "大网表性能可复测",
+    30: "编辑器里直接 pinpoint 问题行",
+    31: "报名立项目标逐条可核验，不是自说自话",
+    32: "在线演示页的数据不手写，永远与真产物一致",
+    33: "Zephyr 工程引脚写在设备树里也能校验",
+    34: "真机现场从零画一块板，整条链路能跑通",
+}
+
+GOALS: dict[int, tuple[str, str, str]] = {
+    1: ("V01", "gen 从快照出 board_pins.h", "V01"),
+    2: ("V01", "头文件头部写 source/rules_sha/snapshot_sha", "V01"),
+    3: ("V01", "contract.json 每脚带 net/role/firmwarePin", "V01"),
+    4: ("V01/V12", "unresolved 字段 + test_unknown_pin_has_no_guess", "V01+V12"),
+    5: ("V03", "PIN_NUMBER_MISMATCH + 应写 7 + 退出码 2", "V03"),
+    6: ("V02,V04", "干净固件 rc=0、旧图配新固件 rc=0", "V02,V04"),
+    7: ("V05,V06", "NET_SHARED_BY_CONTROLLERS / CONTRACT_MULTI_CONTROLLER_PIN_ON_NET", "V05,V06"),
+    8: ("V09", "fix_roundtrip：改完复验回到干净", "V09"),
+    9: ("V07", "NETLIST_MUTED 退出码 1", "V07"),
+    10: ("fixtures", "case1/case2/case3 三份快照 + fixtures/firmware 两套固件", "fixtures/"),
+    11: ("T01", "单元测试套件（--with-tests 时计数）", "T01"),
+    12: ("pyproject", "dependencies = [] 且只用标准库", "pyproject.toml"),
+    13: (".github/workflows", "lint/test/e2e 三 job + 编译门禁", "CI"),
+    14: ("V14", "基线签收与过期：压掉的条数照打、到期复活", "V14"),
+    15: ("V15", "impact 列出新增冲突与老账", "V15"),
+    16: ("V11", "board.html 单文件、无 http 外链", "V11"),
+    17: ("单测", "watch 只重跑变化的文件（不等待，靠 ProcessPool 假时钟）", "tests/test_watch.py"),
+    18: ("V16", "fix --patch 出 unified diff 且不改文件", "V16"),
+    19: ("V10", "rules 查正则/重复 id/覆盖率", "V10"),
+    20: ("V13", "pio/zephyr/arduino 三样产物同时产出", "V13"),
+    21: ("tests/test_action_hook.py", "composite action 结构与 install-ref 白名单", "单测"),
+    22: ("V11", "看板深色跟随、print 样式、页内筛选", "V11"),
+    23: ("tests/test_action_hook.py", "action 壳的静态结构断言", "单测"),
+    24: ("selfcheck", "本报告本身", "selfcheck"),
+    25: ("V17", "capture --out 后 history 能读到这条记录", "V17"),
+    26: ("V11", "看板 KPI 统计卡", "V11"),
+    27: ("V18", "errors 列出全部诊断码，逐个可查", "V18"),
+    28: ("V19", "--interactive 的非交互路径能跑通三案例", "V19"),
+    29: ("tools/benchmark.py", "真跑 gen/check 取中位数（耗时数分钟，不进 selfcheck）", "人工"),
+    30: (".vscode/tasks.json", "两个 Task + problemMatcher", "仓库文件"),
+    31: ("docs/AI-EVIDENCE.md", "evidence 命令逐条引用 goal-v2.txt", "文档"),
+    32: ("tools/render_site.py --check", "页面数据与真产物一致", "CI"),
+    33: ("V20", "Zephyr overlay/dts 里的引脚能被 check 读到", "V20"),
+    34: ("人工", "真机从零画板跑通整链（EDA 窗口 + 人工操作）", "人工验收"),
+}
 
 CASES: tuple[Case, ...] = (
     Case(
@@ -124,6 +205,39 @@ CASES: tuple[Case, ...] = (
         artifacts=(("{TMP}/p.ini", "nonempty"), ("{TMP}/z.overlay", "exists"),
                    ("{TMP}/pins.h", "nonempty")),
     ),
+    Case(
+        "V14", "基线签收后压掉、到期复活", "验收表 #14",
+        (), rc=0, kind="baseline",
+    ),
+    Case(
+        "V15", "改版影响只说这次要改哪几行", "验收表 #15",
+        ("impact", "{C1}", "{C2}", "--firmware", "{DRIFT}"),
+        rc=2, contains=("改版影响报告", "可自动修 1 处", "BOARD_U1_LED_CTRL"),
+    ),
+    Case(
+        "V16", "补丁模式：出 diff 但不碰源码", "验收表 #18",
+        ("fix", "{C2}", "--firmware", "{DRIFT}", "--patch", "{TMP}/p.diff"),
+        rc=0, contains=("已写出", "git apply"),
+        artifacts=(("{TMP}/p.diff", "unified_diff"),),
+    ),
+    Case(
+        "V17", "采集留痕与历史回看", "验收表 #25",
+        (), rc=0, kind="history",
+    ),
+    Case(
+        "V18", "错误码百科可查", "验收表 #27",
+        ("errors",),
+        rc=0, contains=("错误码百科", "PIN_NUMBER_MISMATCH", "怎么处理"),
+    ),
+    Case(
+        "V19", "一键演示跑完全流程", "验收表 #28",
+        (), rc=0, kind="demo",
+    ),
+    Case(
+        "V20", "设备树里的引脚也能对账", "验收表 #33",
+        ("check", "{C1}", "--firmware", "{ZEP}"),
+        rc=0, contains=("DTS_LED_CTRL", "设备树"),
+    ),
 )
 
 _SUBS = {
@@ -134,6 +248,7 @@ _SUBS = {
     "{C4}": str(FIX / "case4-pcb-drift.json"),
     "{GOOD}": str(FIX / "firmware" / "esp32s3-good"),
     "{DRIFT}": str(FIX / "firmware" / "esp32s3-drift"),
+    "{ZEP}": str(FIX / "firmware" / "zephyr-overlay"),
 }
 
 
@@ -169,6 +284,9 @@ def _artifact_ok(path: Path, how: str) -> bool:
         return ("#define BOARD_U1_LED_CTRL 4" in text
                 and "python -m pincontract capture" in text
                 and "pin-rules.json" in text)
+    if how == "unified_diff":
+        # 能直接 git apply 的形态：至少有一对 ---/+++ 头和一条 @@ 块
+        return ("--- " in text) and ("+++ " in text) and ("@@" in text)
     if how == "json_signals":
         try:
             doc = json.loads(text)
@@ -188,9 +306,65 @@ def _fix_roundtrip(tmp: str) -> Result:
     return Result(a.rc if a.rc else b.rc, a.out + "\n--- 复验 ---\n" + b.out)
 
 
+def _baseline_roundtrip(tmp: str) -> Result:
+    """签收 -> 复跑被压 -> 改成昨天到期 -> 复活。
+
+    三步都真跑 CLI，只有"把到期时间改成昨天"是手改 JSON——因为
+    --baseline-days 只能往未来算，造不出过期。改的是我们刚写出来的那份文件。
+    """
+    base = Path(tmp) / "base.json"
+    snap = str(FIX / "case2-esp32s3-repin.json")
+    fw = str(FIX / "firmware" / "esp32s3-drift")
+    a = _run(("check", snap, "--firmware", fw, "--write-baseline", str(base),
+              "--baseline-reason", "selfcheck 签收", "--baseline-days", "30"))
+    b = _run(("check", snap, "--firmware", fw, "--baseline", str(base)))
+    doc = json.loads(base.read_text(encoding="utf-8"))
+    items = doc.get("entries", [])
+    if isinstance(items, dict):
+        items = list(items.values())
+    for e in items:
+        e["expiresAt"] = "2000-01-01T00:00:00+00:00"
+    base.write_text(json.dumps(doc, ensure_ascii=False, indent=2), encoding="utf-8")
+    c = _run(("check", snap, "--firmware", fw, "--baseline", str(base)))
+    out = "--- 签收 ---\n" + a.out + "\n--- 按基线复跑 ---\n" + b.out + "\n--- 改过期后 ---\n" + c.out
+    rc = 0 if (a.rc == 2 and b.rc == 0 and c.rc == 2) else 1
+    return Result(rc, out)
+
+
+def _history_roundtrip(tmp: str) -> Result:
+    """两次采集（第二次内容不同）+ 一次重复 -> history 里应有 2 条。"""
+    from . import history
+    d = Path(tmp) / "hist"
+    one = Path(tmp) / "snap1.json"
+    two = Path(tmp) / "snap2.json"
+    doc = json.loads((FIX / "case1-esp32s3-clean.json").read_text(encoding="utf-8"))
+    one.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+    history.archive(one, doc, d)
+    doc2 = json.loads((FIX / "case2-esp32s3-repin.json").read_text(encoding="utf-8"))
+    two.write_text(json.dumps(doc2, ensure_ascii=False), encoding="utf-8")
+    history.archive(two, doc2, d)
+    dup = history.archive(two, doc2, d)   # 同一份再采一次：不该新增
+    res = _run(("history", "--dir", str(d)))
+    lines = (d / "history.jsonl").read_text(encoding="utf-8").strip().splitlines()
+    ok = res.rc == 0 and len(lines) == 2 and dup is False and "history" in res.out.lower()
+    return Result(0 if ok else 1, res.out + "\n（记录数 {}，重复写入被判重：{}）".format(len(lines), not dup))
+
+
+def _demo_roundtrip() -> Result:
+    proc = subprocess.run([PY, "demo.py"], cwd=ROOT, capture_output=True, text=True,
+                          encoding="utf-8", errors="replace")
+    return Result(proc.returncode, (proc.stdout or "") + (proc.stderr or ""))
+
+
 def run_case(case: Case, tmp: str) -> Result:
     if case.kind == "fix_roundtrip":
         return _fix_roundtrip(tmp)
+    if case.kind == "baseline":
+        return _baseline_roundtrip(tmp)
+    if case.kind == "history":
+        return _history_roundtrip(tmp)
+    if case.kind == "demo":
+        return _demo_roundtrip()
     res = _run(_subst(case.argv, tmp))
     arts: dict[str, bool] = {}
     for tmpl, how in case.artifacts:
@@ -262,6 +436,39 @@ def render_markdown(rows: list[dict], *, version: str, with_tests: bool, elapsed
         out.append("| {} | {} | {} | {} | {} | {} |".format(
             r["id"], r["title"], r["goal"], r["expect"].replace("|", "\\|"),
             r["actual"].replace("|", "\\|"), "✅" if r["ok"] else "❌"))
+    # 三档如实分开：selfcheck 自己跑过的、别的证据负责的、纯人工的。
+    # 以前这里把所有非人工都打 ✅，等于宣称 34 条全验过——那正是这份工具
+    # 最该避免的口径失真。
+    ran = {r["id"] for r in rows + ([test_row] if test_row else []) if r["ok"]}
+    human = {"人工验收", "人工", "人工/CI 可选"}
+
+    def _tier(kind: str) -> str:
+        if kind in human:
+            return "human"
+        for piece in re.split(r"[^A-Za-z0-9]+", kind):
+            if piece in ran:
+                return "ran"
+        return "evidence"
+
+    out += ["", "## 验收表 34 条的覆盖情况", ""]
+    out.append("这一节回答「20 条命令能不能代表 34 条目标」。三档分开算，"
+               "别把「有别的证据」和「selfcheck 跑过」混成一件事：")
+    out += ["",
+            "- ✅ **本次跑过**：这条目标由 selfcheck 里某条案例当场验证",
+            "- ○ **另有证据**：靠单元测试 / CI / 仓库文件证明，本报告不重复跑",
+            "- — **人工验收**：没有自动化证据，如实标出来",
+            ""]
+    out += ["| # | 目标 | 归属 | 怎么证明 | 档 |", "|---|---|---|---|---|"]
+    tally = {"ran": 0, "evidence": 0, "human": 0}
+    for n in sorted(GOALS):
+        owner, why, kind = GOALS[n]
+        tier = _tier(kind)
+        tally[tier] += 1
+        out.append("| {} | {} | {} | {} | {} |".format(
+            n, GOAL_TEXT.get(n, ""), owner, why, {"ran": "✅", "evidence": "○", "human": "—"}[tier]))
+    out += ["", "selfcheck 当场验证 **{} / 34** 条；另有 **{}** 条由单元测试、CI 或仓库文件负责；"
+            "**{}** 条靠人工验收（真机连板、耗时基准），没有自动化证据。".format(
+                tally["ran"], tally["evidence"], tally["human"])]
     out += ["", "## 失败详情", ""]
     bad = [r for r in rows + ([test_row] if test_row else []) if not r["ok"]]
     if not bad:

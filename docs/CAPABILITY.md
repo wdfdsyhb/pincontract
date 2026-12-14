@@ -26,7 +26,7 @@
 | 规则体检与草案 | `rules` / `rules --snapshot X --init -o draft.json` | 规则表 + 可选快照 | 不触 EDA | 正则能否编译、id 是否重复、必填字段、按需编号脚的覆盖率；草案按脚名前缀聚类生成，写新文件不动原表 |
 | 生态导出 | `gen --zephyr FILE` / `gen --arduino FILE`（或 `render --format zephyr/arduino`） | 契约 JSON | 不触 EDA | Zephyr devicetree overlay（节点 + 别名）、Arduino `pins_arduino.h` 常量；解析不出脚名只写注释并说明，不猜 |
 | Agent 接入 | `mcp`（stdio MCP server） | 快照 + 固件（+ 基线） | 不触 EDA | 七个工具：`pincontract_gen` / `check` / `contract` / `diff` / `impact` / `fix` / `errors`，全部带 `outputSchema` 与 `structuredContent`，客户端不用解析文本。`impact` 把改版影响搬进 Agent（不再 shell 出去），`fix` 默认 dry-run 只回补丁与剩余错误数。check 支持 `defines`（等价 CLI 的 `--define`，用来指定板卡版本分支）与 `baseline`；gen 指定 `out` 时成功响应同时回 `summary` / `unresolved` / `issues`，Agent 不必再自己解析头文件；不给 `out` 时直接返回头文件文本 |
-| 一行 CI 门禁 | GitHub composite action `action.yml` | 任意仓库的快照 + 固件目录 | 不触 EDA | `uses: wdfdsyhb/pincontract@v0.26.0` 两行接入；有 error 即红；`rules`/`prefix`/`baseline`/`install-ref` 可选 |
+| 一行 CI 门禁 | GitHub composite action `action.yml` | 任意仓库的快照 + 固件目录 | 不触 EDA | `uses: wdfdsyhb/pincontract@v0.27.0` 两行接入；有 error 即红；`rules`/`prefix`/`baseline`/`install-ref` 可选 |
 | 提交钩子 | `.pre-commit-hooks.yaml`（`pincontract-check`） | 同 `check` | 不触 EDA | pre-commit `repo: https://github.com/wdfdsyhb/pincontract` 一段接入；提交前当场对账 |
 | 看板 v2 | `--html`（增强） | 同看板 | 不触 EDA | 深色跟随系统（`prefers-color-scheme`）、打印样式、页内筛选框（脚名/网络/宏）、窄屏横滚桌面表头吸顶 |
 
