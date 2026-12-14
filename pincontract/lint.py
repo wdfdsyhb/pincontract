@@ -1085,12 +1085,17 @@ def _scan_text(text: str, filename: str, scan: FirmwareScan,
             return
         pin, style = got
         if not conditional:
-            # 确定生效的重定义：C 里后一条覆盖前一条，旧值不是现状
-            scan.pins = [p for p in scan.pins if p.macro != macro]
+            # 确定生效的重定义：C 里后一条覆盖前一条，旧值不是现状。
+            # 但**只在同一文件内**覆盖——跨文件的同名宏谁生效取决于 include
+            # 顺序，工具看不见。以前按宏名全局去重，z.h 的 4 会把 a.h 的 999
+            # 删掉，check 只报一份、结论还是对的，等于假绿。
+            scan.pins = [
+                p for p in scan.pins if not (p.macro == macro and p.file == filename)
+            ]
         else:
             # 同一宏在别的分支也定义过 → 两条都标条件定义，check 按 warn 报
             for p in scan.pins:
-                if p.macro == macro:
+                if p.macro == macro and p.file == filename:
                     p.conditional = True
         scan.pins.append(
             FirmwarePin(
@@ -1120,8 +1125,11 @@ def _scan_text(text: str, filename: str, scan: FirmwareScan,
                 name = expr.split()[0] if expr.split() else ""
                 if _active():
                     known.pop(name, None)
-                    # #undef 之后的旧定义不再代表现状，别留在宏表里当"现在写着"
-                    scan.pins = [p for p in scan.pins if p.macro != name]
+                    # #undef 之后的旧定义不再代表现状，别留在宏表里当"现在写着"。
+                    # 同样只撤本文件的：别的文件里的定义不受这条 #undef 影响。
+                    scan.pins = [
+                        p for p in scan.pins if not (p.macro == name and p.file == filename)
+                    ]
                 elif name and _maybe():
                     # 求不出的分支里的 #undef 不能真删：那条分支可能根本没编进去，
                     # 删了就变成"固件里没有这个宏"的假绿（评审实测 #if 0 里的
@@ -1447,6 +1455,36 @@ def check(
             locked_nets.add(_norm(sig["net"]))
         signal_nets.append(
             (sig["net"], sig["direction"], [(c["designator"], c["pin"]) for c in sig["controllers"]])
+        )
+
+    # ---- 0) 同名宏散在多个文件里：告诉用户到底有几份定义 ----
+    # 每一份都会照常逐宏核对（不再按宏名全局去重），但"同一个名字在五个文件里
+    # 各写一个值"这件事本身要露出来：include 顺序决定谁生效，工具看不见顺序，
+    # 用户得自己确认。这里只提示，不拦——多板/多配置工程里同名宏是常见写法。
+    _by_macro_files: dict[str, list[FirmwarePin]] = {}
+    for fp in firmware_pins:
+        _by_macro_files.setdefault(fp.macro, []).append(fp)
+    for macro, defs in sorted(_by_macro_files.items()):
+        files = sorted({d.file for d in defs})
+        if len(files) < 2:
+            continue
+        detail = "；".join(
+            "{}:{}={}".format(d.file, d.line, d.pin) for d in sorted(defs, key=lambda x: (x.file, x.line))
+        )
+        conflicts.append(
+            Conflict(
+                code="DUPLICATE_MACRO_ACROSS_FILES",
+                severity="warn",
+                macro=macro,
+                firmware_pin=defs[0].pin,
+                schematic_pin=None,
+                net=None,
+                message="宏 {} 在 {} 个文件里各定义了一次（{}）；哪个生效取决于 include 顺序".format(
+                    macro, len(files), detail),
+                fix="确认只有一个真值：把其余的删掉或改名；多板工程请把各自的引脚宏放到不同前缀下",
+                file=defs[0].file,
+                line=defs[0].line,
+            )
         )
 
     # ---- 1) 同一只脚被多个宏占用：只有网络意图不同才算错 ----

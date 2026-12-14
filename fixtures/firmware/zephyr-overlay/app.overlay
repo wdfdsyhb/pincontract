@@ -1,0 +1,19 @@
+/*
+ * Zephyr overlay：引脚写在设备树里，不是 #define。
+ * check 的 dts 扫描器要能从 gpios = <&gpio0 7 GPIO_ACTIVE_HIGH> 里读出
+ * 「GPIO0 pin 7」，并且和 C 里的 #define 一样参与对账。
+ */
+/ {
+    aliases {
+        led-ctrl = &led_ctrl;
+    };
+
+    leds {
+        compatible = "gpio-leds";
+
+        led_ctrl: led_0 {
+            gpios = <&gpio0 7 GPIO_ACTIVE_HIGH>;
+            label = "LED_CTRL";
+        };
+    };
+};

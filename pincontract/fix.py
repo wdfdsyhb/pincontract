@@ -48,6 +48,11 @@ class Patch:
     new_text: str
     reason: str
 
+    def key(self) -> tuple[str, int, str, str, str]:
+        """同一处改动的身份。去重、计数都用它，别用行号：
+        同一行可能先后被两条规则改，行号相同不代表是同一件事。"""
+        return (self.file, self.line, self.macro, self.old_text, self.new_text)
+
     def to_dict(self) -> dict:
         return {
             "file": self.file,
@@ -358,6 +363,30 @@ def plan(conflicts: list[Conflict]) -> list[Patch]:
     return patches
 
 
+def _atomic_write(f: Path, data: bytes) -> None:
+    """同目录临时文件写完再 os.replace，避免写一半留个残文件。
+
+    以前直接 write_bytes 截断原文件：磁盘满或进程被杀时，用户的源码就变成
+    半截——比改错值更糟，因为改错还能 diff 出来，截断直接丢内容。
+    """
+    import os
+    import tempfile
+
+    fd, tmp = tempfile.mkstemp(prefix="." + f.name + ".", suffix=".pctmp", dir=str(f.parent))
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, f)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
 def _backup(f: Path, backup_dir: Path) -> str | None:
     """写之前先把原文件复制一份，返回备份路径；失败返回 None。
 
@@ -415,6 +444,15 @@ def apply(patches: list[Patch], *, backup_dir: str | Path | None = None) -> Appl
             if not _decl_match(body, p.macro):
                 result.skipped.append(f"{path}:{p.line} 已经不是 {p.macro} 的定义行")
                 continue
+            # 生成补丁到真正落盘之间，用户可能已经手改过这一行。只比"是不是
+            # 还是这个宏的定义行"不够：值被改成 6 了也照样匹配，补丁会把人工
+            # 复核结果覆盖成 7。这里要求整行逐字等于补丁记录的 old_text。
+            if p.old_text and body != p.old_text:
+                result.skipped.append(
+                    f"{path}:{p.line} {p.macro} 的行内容在生成补丁后变过，未改动"
+                    f"（现在 {body.strip()!r}，补丁基于 {p.old_text.strip()!r}）"
+                )
+                continue
             lines[p.line - 1] = p.new_text + ending
             touched.append(p)
 
@@ -422,7 +460,7 @@ def apply(patches: list[Patch], *, backup_dir: str | Path | None = None) -> Appl
             continue
         new_text = "".join(lines)
         try:
-            f.write_bytes(src.bom + new_text.encode(src.encoding))
+            _atomic_write(f, src.bom + new_text.encode(src.encoding))
         except (OSError, UnicodeEncodeError) as exc:
             result.skipped.append(f"{path}：写不进去（{exc}）")
             continue

@@ -102,7 +102,10 @@
     },
     {
       "pattern": "^IO(19|20)$",
-      "family": ["esp32s3", "esp32s2"],
+      "family": [
+        "esp32s3",
+        "esp32s2"
+      ],
       "reason": "ESP32-S3/S2 默认 USB D-/D+"
     },
     {
@@ -151,6 +154,18 @@
       "direction": "input",
       "confidence": "hint",
       "reason": "网络名指向模拟采样"
+    }
+  ],
+  "polarityHints": [
+    {
+      "netPattern": "(?i)(^|_)(NRST|RESET|RESET_N|RST)(_|$)",
+      "active": "low",
+      "reason": "复位类信号普遍低有效（NRST/RESET 拉低复位），按低有效生成"
+    },
+    {
+      "netPattern": "(?i)(^|_)LED[A-Z0-9]*(_|$)",
+      "active": "high",
+      "reason": "指示灯网络默认按高有效；板上若是共阳/低电平点亮，把这条改成 low"
     }
   ]
 }

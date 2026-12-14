@@ -16,7 +16,32 @@ from .c_header import _san
 _STM32_NAME_RE = re.compile(r"^P([A-K])(\d{1,2})$")
 # 从主控型号名推 HAL 头文件：STM32F103C8T6 → stm32f1xx_hal.h。
 # 命中不了的型号回退 f1 并留注释，让用户用 --hal-include 显式指。
-_STM32_SERIES_RE = re.compile(r"STM32([FHGLW])(\d)", re.IGNORECASE)
+#
+# 系列不只是单字母：U5 / WB / WL / C0 / H5 这些是三字符系列，
+# 只认 [FHGLW]+数字 会把 STM32U575RIT6 猜成 f1——生成物直接 include 错头文件，
+# 编译期才在用户工程里炸。这里按"两位系列优先、单字母兜底"的顺序匹配。
+_SERIES_MAP = {
+    "F0": "f0", "F1": "f1", "F2": "f2", "F3": "f3", "F4": "f4", "F7": "f7",
+    "G0": "g0", "G4": "g4", "H5": "h5", "H7": "h7", "L0": "l0", "L1": "l1",
+    "L4": "l4", "L5": "l5", "U5": "u5", "WB": "wb", "WL": "wl", "C0": "c0",
+    "MP": "mp1",
+}
+_STM32_SERIES_RE = re.compile(
+    r"STM32(?P<two>WB|WL|C0|U5|H5|MP|F0|F1|F2|F3|F4|F7|G0|G4|H7|L0|L1|L4|L5)"
+    r"|STM32(?P<one>[FHGLW])(?P<num>\d)",
+    re.IGNORECASE,
+)
+
+
+def _series_of(part: str) -> str | None:
+    """型号名 → HAL 系列串（f1 / u5 / wb …）；认不出返回 None。"""
+    m = _STM32_SERIES_RE.search(part or "")
+    if not m:
+        return None
+    if m.group("two"):
+        return _SERIES_MAP[m.group("two").upper()]
+    key = (m.group("one") + m.group("num")).upper()
+    return _SERIES_MAP.get(key) or m.group("one").lower()
 
 
 def render_stm32_hal(contract: Contract, prefix: str = "BOARD_",
@@ -25,14 +50,16 @@ def render_stm32_hal(contract: Contract, prefix: str = "BOARD_",
     src = "--hal-include"
     if not include:
         for ctrl in contract.controllers:
-            m = _STM32_SERIES_RE.search(ctrl.name or "")
-            if m:
-                include = "stm32{}{}xx_hal.h".format(m.group(1).lower(), m.group(2))
+            series = _series_of(ctrl.name or "")
+            if series:
+                include = "stm32{}xx_hal.h".format(series)
                 src = ctrl.name
                 break
     if not include:
-        include = "stm32f1xx_hal.h"
-        src = "默认值（型号名里没认出系列）"
+        # 认不出就明说没认出来，别猜成 f1——猜错的后果是用户工程编译直接失败，
+        # 或者更糟：F1 头文件里恰好有同名宏，编过了但脚号全错。
+        include = "stm32xx_hal.h"
+        src = "未识别（型号名里没有 STM32 系列特征，请用 --hal-include 指定）"
     lines: list[str] = [
         "/* STM32 HAL 引脚宏 —— 由 pincontract 从原理图快照生成，勿手改。 */",
         "#ifndef PINCONTRACT_STM32_HAL_H",

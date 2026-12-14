@@ -113,6 +113,8 @@ class RuleSet:
     reserved: list[dict[str, Any]]
     directions: list[dict[str, Any]]
     note: str = ""
+    # 极性提示：网络名 → 有效电平。空着也能跑，但这时工具只能猜。
+    polarities: list[dict[str, Any]] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         # 规则表在 build_contract 里是热路径：每个主控脚、每个脚名变体都要把
@@ -161,6 +163,33 @@ class RuleSet:
             ))
         self.__dict__["_dir"] = dirs
 
+        pol: list[tuple[re.Pattern[str], str, str]] = []
+        for rule in self.polarities:
+            pat = str(rule.get("netPattern") or "")
+            if not pat:
+                continue
+            level = str(rule.get("active") or "").strip().lower()
+            flag = "GPIO_ACTIVE_LOW" if level in ("low", "active_low", "0") else "GPIO_ACTIVE_HIGH"
+            pol.append((_compile_or_raise(pat, "polarityHints 的 netPattern"), flag,
+                        str(rule.get("reason") or "规则表指定"))),
+        self.__dict__["_pol"] = pol
+
+    def polarity_of(self, net: str) -> tuple[str | None, str]:
+        """网络名 → (GPIO flag, 依据)。规则表没写就返回 (None, "")。
+
+        为什么要给规则表留这个口子：引脚有效电平是硬件事实，靠网络名尾部的 _N
+        去猜只能猜对一半，猜错的表现是"编译通过、灯常亮"，比报错难查。
+        能把极性写进规则表的人（看到 LED 接的是阴极还是阳极、按键是上拉还是下拉），
+        就让他写进来，工具照抄；写不了的人才落到猜，并且必须标出来是猜的。
+        """
+        text = (net or "").strip()
+        if not text:
+            return None, ""
+        for pat, flag, reason in self.__dict__.get("_pol") or []:
+            if pat.search(text):
+                return flag, reason
+        return None, ""
+
     def _reserved_for(self, blob: str) -> list[tuple[re.Pattern[str], str]]:
         """按器件挑出适用的保留脚规则（同一颗芯片反复问时只算一次）。"""
         cache: dict[str, list[tuple[re.Pattern[str], str]]] = self.__dict__["_res_cache"]
@@ -191,10 +220,12 @@ class RuleSet:
         families = list(doc.get("familyRules") or [])
         reserved = list(doc.get("reservedPins") or [])
         directions = list(doc.get("directionHints") or [])
+        polarities = list(doc.get("polarityHints") or [])
         for group, label in (
             (families, "familyRules"),
             (reserved, "reservedPins"),
             (directions, "directionHints"),
+            (polarities, "polarityHints"),
         ):
             for idx, rule in enumerate(group):
                 if not isinstance(rule, dict):
@@ -227,6 +258,7 @@ class RuleSet:
             reserved=reserved,
             directions=directions,
             note=str(doc.get("note") or ""),
+            polarities=polarities,
         )
 
     def firmware_pin(self, pin_name: str, component: Component) -> tuple[str | None, str]:
@@ -292,6 +324,11 @@ class ControllerPin:
     reserved_reason: str | None = None
     assignable: bool = False
     spare: bool = False
+    # 有效电平。polarity_basis 说明这个值是怎么来的：
+    # "rule" = 规则表 polarityHints 明确写了；"guess" = 按网络名尾部 _N 猜的；
+    # "" = 还没判（没网络、或导出器不关心）。
+    polarity: str | None = None
+    polarity_basis: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -305,6 +342,8 @@ class ControllerPin:
             "reservedReason": self.reserved_reason,
             "assignable": self.assignable,
             "spare": self.spare,
+            "polarity": self.polarity,
+            "polarityBasis": self.polarity_basis,
         }
 
     @classmethod
@@ -326,6 +365,8 @@ class ControllerPin:
             reserved_reason=d.get("reservedReason"),
             assignable=bool(d.get("assignable")),
             spare=bool(d.get("spare")),
+            polarity=d.get("polarity"),
+            polarity_basis=str(d.get("polarityBasis") or ""),
         )
 
 
@@ -641,6 +682,9 @@ def build_contract(
                     )
                 )
 
+            # 极性：规则表写了就照抄（basis=rule），没写留空，
+            # 由导出器按网络名猜并标成 guess——猜出来的东西不能长着事实的脸。
+            polarity, polarity_why = rules.polarity_of(pin.net or "")
             ctrl.pins.append(
                 ControllerPin(
                     number=pin.number,
@@ -653,6 +697,8 @@ def build_contract(
                     reserved_reason=reserved,
                     assignable=assignable,
                     spare=spare,
+                    polarity=polarity,
+                    polarity_basis="rule" if polarity else "",
                 )
             )
         controllers.append(ctrl)

@@ -131,12 +131,24 @@ def diff_snapshots(old: Snapshot, new: Snapshot) -> list[Change]:
     for key in sorted(a.keys() | b.keys()):
         if key[0] not in common:
             continue  # 器件级增删已经报过，不再逐脚刷屏
+        # a.get() 返回 None 有两种含义：这脚原来不存在，或者存在但悬空。
+        # 混在一起会漏事：删掉一只悬空脚时 o == n == None 直接 continue，
+        # 报告"无变更"；删掉一只有网的脚则被报成"现在悬空"——两句话都不对。
+        has_o, has_n = key in a, key in b
         o, n = a.get(key), b.get(key)
-        if o == n:
+        if has_o and has_n and o == n:
             continue
         d, p = key
-        shown_o = o or "-"
-        shown_n = n or "-"
+        shown_o = "-" if (not has_o or o is None) else o
+        shown_n = "-" if (not has_n or n is None) else n
+        if not has_o:
+            changes.append(Change("PIN_ADDED", d, p, "-", shown_n,
+                                  f"{d}.{p} 是新增的脚（接 {n}）" if n else f"{d}.{p} 是新增的脚（悬空）"))
+            continue
+        if not has_n:
+            changes.append(Change("PIN_REMOVED", d, p, shown_o, "-",
+                                  f"{d}.{p} 这只脚没了（原来接 {o}）" if o else f"{d}.{p} 这只脚没了（原来悬空）"))
+            continue
         if o is None:
             msg = f"{d}.{p} 新接网络 {n}（原来悬空）"
         elif n is None:

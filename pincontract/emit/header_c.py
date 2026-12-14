@@ -45,6 +45,31 @@ _DIR_MACRO = {
 }
 
 
+class _NameSpace:
+    """一批宏名共用一张占用表，撞名就加序号。
+
+    LED-A 和 LED_A 是两根不同的网络，_san 之后都是 LED_A ——不加序号就会在
+    同一个头文件里出现两个同名 #define，后一个覆盖前一个，编译器只给个
+    "redefined" 告警，实际生效的是哪根网络全看顺序。跨族也会撞：网络叫
+    PIN01、排针位号叫 NET 时，BOARD_NET_PIN01 两边都想要。
+    所以网络基名、_DIR、_ON、排针脚位宏全走同一个分配器。
+    """
+
+    def __init__(self) -> None:
+        self.used: set[str] = set()
+
+    def take(self, candidate: str) -> str:
+        if candidate not in self.used:
+            self.used.add(candidate)
+            return candidate
+        i = 2
+        while "{}_{}".format(candidate, i) in self.used:
+            i += 1
+        name = "{}_{}".format(candidate, i)
+        self.used.add(name)
+        return name
+
+
 def _port_macro(designator: str) -> str:
     return "BOARD_" + _san(designator)
 
@@ -53,7 +78,7 @@ def _net_base(net: str) -> str:
     return "BOARD_NET_" + _san(net)
 
 
-def _render_pin_block(port) -> list[str]:
+def _render_pin_block(port, port_macro: str | None = None) -> list[str]:
     """一个排针的脚位宏。脚号补零到同宽，方便 grep 与目视对齐。"""
     lines: list[str] = []
     width = max(len(p.number) for p in port.pins) if port.pins else 1
@@ -76,7 +101,9 @@ def _render_pin_block(port) -> list[str]:
         tail = pin.role if pin.role != "signal" else ""
         comment = ("  /* {} */".format(tail) if tail else "")
         lines.append(
-            "#define {}_{}  {}{}".format(_port_macro(port.designator), "PIN" + num, value, comment)
+            "#define {}_{}  {}{}".format(
+                port_macro or _port_macro(port.designator), "PIN" + num, value, comment
+            )
         )
     return lines
 
@@ -98,12 +125,23 @@ def render_header_c(contract: HeaderContract, *, filename: str = "board_header.h
         "",
     ]
 
+    # 先把所有宏名一次性分配完（网络在前、排针脚位在后），
+    # 后面渲染只查表。逐条渲染时现分配的话，撞名会按遍历顺序前后不一致。
+    ns = _NameSpace()
+    base_of: dict[str, str] = {}
+    port_of: dict[str, str] = {}
+    for net in contract.nets:
+        if net.role == "signal":
+            base_of[net.net] = ns.take(_net_base(net.net))
+    for port in contract.ports:
+        port_of[port.designator] = ns.take(_port_macro(port.designator))
+
     signal_nets = [n for n in contract.nets if n.role == "signal"]
     out.append("/* ---------- 对外网络（外部主控需要驱动/采样的） ---------- */")
     if not signal_nets:
         out.append("/* 排针上没有信号网络 */")
     for net in signal_nets:
-        base = _net_base(net.net)
+        base = base_of[net.net]
         out.append('#define {}  "{}"'.format(base, _c_comment(net.net)))
         out.append("#define {}_DIR  {}".format(base, _DIR_MACRO.get(net.direction, "UNKNOWN")))
         landings = ",".join("{}.{}".format(d, p) for d, p in net.header_pins)
@@ -121,7 +159,7 @@ def render_header_c(contract: HeaderContract, *, filename: str = "board_header.h
 
     out.append("/* ---------- 排针脚位（脚上挂的是哪根网络） ---------- */")
     for port in contract.ports:
-        out.extend(_render_pin_block(port))
+        out.extend(_render_pin_block(port, port_of.get(port.designator)))
         out.append("")
 
     if contract.internal:

@@ -24,6 +24,7 @@ from typing import Any
 
 from . import __version__
 from .contract import RuleSet, build_contract
+from .header import build_header_contract, is_header_port
 from .ingest import load_snapshot
 from .lint import check as lint_check
 from .lint import scan_firmware
@@ -144,7 +145,10 @@ def _apply_baseline(conflicts: list, path: str | None) -> tuple[list, dict | Non
         raise ToolError("基线文件不存在：{}。要初始化基线，先用 CLI 的 --write-baseline。".format(path)) from exc
     except (OSError, ValueError) as exc:
         raise ToolError("基线文件读不了：{}：{}".format(path, exc)) from exc
-    filtered = baseline_mod.filter_conflicts(list(conflicts), base)
+    from datetime import datetime, timezone
+
+    now = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    filtered = baseline_mod.filter_conflicts(list(conflicts), base, now=now)
     info = {
         "file": path,
         "entries": len(base),
@@ -152,6 +156,7 @@ def _apply_baseline(conflicts: list, path: str | None) -> tuple[list, dict | Non
         "suppressedErrors": sum(1 for c in filtered.suppressed if c.severity == "error"),
         "suppressedWarnings": sum(1 for c in filtered.suppressed if c.severity == "warn"),
         "stale": [e.to_dict() for e in filtered.stale],
+        "expired": [e.to_dict() for e in filtered.expired],
     }
     return list(filtered.kept), info
 
@@ -314,18 +319,82 @@ def tool_check(args: dict[str, Any]) -> dict[str, Any]:
     return _ok(payload, payload)
 
 
+def _header_payload(snap, rules, ports: list[str] | None) -> dict[str, Any]:
+    contract = build_header_contract(snap, rules, ports=ports)
+    doc = contract.to_dict()
+    return {
+        "mode": "header",
+        "source": doc["source"],
+        "ports": doc["ports"],
+        "nets": doc["nets"],
+        "internal": doc["internal"],
+        "issues": doc["issues"],
+        "summary": doc["summary"],
+    }
+
+
+def _header_result(payload: dict[str, Any]) -> dict[str, Any]:
+    """排针契约有 error 就不当成功回。
+
+    和 pincontract_gen 一个口径：契约有 error 时写出来的头文件是错的，
+    让 Agent 拿到一份"看起来正常"的空契约比直接报错更坏。
+    """
+    errors = payload["summary"]["errors"]
+    if errors:
+        raise ToolError(
+            "排针契约有 {} 条 error，没生成：{}".format(
+                errors,
+                "；".join(
+                    "{} {}".format(i["code"], i["message"])
+                    for i in payload["issues"]
+                    if i["severity"] == "error"
+                ),
+            )
+        )
+    return _ok(payload, payload)
+
+
 def tool_contract(args: dict[str, Any]) -> dict[str, Any]:
     snap = _snapshot(_req_str(args, "snapshot"), _opt_str(args, "project"))
     rules = _rules(_opt_str(args, "rules"))
+    mode = (_opt_str(args, "mode") or "auto").strip().lower()
+    if mode not in ("auto", "mcu", "header"):
+        raise ToolError("mode 只能是 auto / mcu / header（收到 {!r}）".format(mode))
+    ports = _opt_list(args, "ports")
+    if mode == "header":
+        return _header_result(_header_payload(snap, rules, ports))
+
     controllers = [d.strip() for d in (_opt_str(args, "controller") or "").split(",") if d.strip()] or None
     contract = build_contract(snap, rules, controller_designators=controllers)
+    if mode == "mcu" or contract.controllers:
+        doc = contract.to_dict()
+        payload = {
+            "mode": "mcu",
+            "source": doc["source"],
+            "controllers": doc["controllers"],
+            "signals": doc["signals"],
+            # 不猜编号的前提是"哪几只脚没猜出来"要能被看见：summary.unresolved
+            # 只有计数，明细原来在 MCP 侧被整个丢掉。
+            **_contract_brief(contract),
+        }
+        return _ok(payload, payload)
+
+    # auto 且一个主控都没找到：这块板可能是载板/扩展板，真实交付物是排针契约。
+    # 硬回一份空 controllers 的 MCU 契约等于让 Agent 以为这板没接东西。
+    if any(is_header_port(c) for c in snap.components):
+        payload = _header_payload(snap, rules, ports)
+        payload["fallback"] = (
+            "快照里没有识别到主控，按排针契约返回（载板/扩展板）。"
+            "要强制走 MCU 侧请显式传 mode=mcu"
+        )
+        return _header_result(payload)
+
     doc = contract.to_dict()
     payload = {
+        "mode": "mcu",
         "source": doc["source"],
         "controllers": doc["controllers"],
         "signals": doc["signals"],
-        # 不猜编号的前提是"哪几只脚没猜出来"要能被看见：summary.unresolved
-        # 只有计数，明细原来在 MCP 侧被整个丢掉。
         **_contract_brief(contract),
     }
     return _ok(payload, payload)
@@ -560,12 +629,18 @@ TOOLS: dict[str, dict[str, Any]] = {
     },
     "pincontract_contract": {
         "fn": tool_contract,
-        "description": "把快照解析成引脚契约：每个主控脚的角色、接的网络、可分配性，以及信号方向。"
-                       "想知道'IO4 到底接了什么'就用它，答案里的 net 来自官方制造网表，不是猜的。",
+        "description": "把快照解析成引脚契约。mode=mcu（默认行为）给每个主控脚的角色、接的网络、"
+                       "可分配性与信号方向；mode=header 给排针侧契约（对外接口 ↔ 网络 ↔ 板内负载），"
+                       "载板/扩展板没有主控时用；mode=auto 先找主控，找不到且有排针就自动回排针契约。"
+                       "想知道'IO4 到底接了什么'用它，答案里的 net 来自官方制造网表，不是猜的。",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "snapshot": {"type": "string", "description": "原理图快照 JSON 路径"},
+                "mode": {"type": "string", "enum": ["auto", "mcu", "header"],
+                         "description": "契约方向，默认 auto"},
+                "ports": {"type": ["string", "array"], "items": {"type": "string"},
+                          "description": "mode=header 时只出这些位号的排针（如 [\"J1\", \"J2\"]）；省略则自动识别"},
                 "controller": {"type": "string", "description": "指定位号当主控（逗号分隔）"},
                 "rules": {"type": "string", "description": "自定义规则表 JSON 路径"},
                 "project": {"type": "string", "description": "覆盖快照里的工程名"},

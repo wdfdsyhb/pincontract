@@ -21,7 +21,7 @@ from pathlib import Path
 
 from . import __version__
 from .contract import RuleSet, build_contract
-from .header import build_header_contract
+from .header import build_header_contract, is_header_port
 from .emit.header_c import render_header_c, render_header_markdown
 from .emit import render_header, render_markdown, render_platformio, rule_sha256
 from .emit.stm32 import render_stm32_hal
@@ -135,6 +135,20 @@ def _now_iso() -> str:
     from datetime import datetime, timezone
 
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def _plus_days(stamp: str, days: int) -> str:
+    """把 ISO 时间串往后推若干天，返回同样格式的串。days<=0 返回空串（不过期）。"""
+    if days <= 0:
+        return ""
+    from datetime import datetime, timedelta, timezone
+
+    try:
+        base = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+    except ValueError:
+        base = datetime.now(timezone.utc)
+    out = (base + timedelta(days=days)).replace(microsecond=0).isoformat()
+    return out.replace("+00:00", "Z")
 
 
 def _default_project(path: str) -> str:
@@ -322,9 +336,35 @@ def cmd_header(args: argparse.Namespace) -> int:
         print(f"[{exc.code}] {exc}", file=sys.stderr)
         return 1
 
+    if getattr(args, "list_ports", False):
+        found = [c for c in snap.components if is_header_port(c)]
+        if not found:
+            print("没有自动识别到排针/连接器。用 --port 显式指定位号。", file=sys.stderr)
+            return 0
+        print(f"识别到 {len(found)} 个排针/连接器：")
+        for c in sorted(found, key=lambda c: c.designator):
+            print(f"  {c.designator:<8}{len(c.pins):>3} 脚  {c.footprint or c.name or '-'}")
+        return 0
+
     ports = [d.strip() for d in (args.port or "").split(",") if d.strip()] or None
     contract = build_header_contract(snap, rules, ports=ports)
     doc = contract.to_dict()
+    s = doc["summary"]
+
+    # 有 error 就不出文件。--port 打错时以前照样吐一份"排针 0｜对外信号 0"的头文件，
+    # 退出码 2 但文件已经落盘，CI 里只看文件的人会以为这块板真的没有对外信号。
+    if s["errors"]:
+        print(
+            f"排针 {s['ports']}｜脚位 {s['portPins']}｜对外信号 {s['signalNets']}"
+            f"｜可达 {s['reachableNets']}｜板内自足 {s['internalNets']}"
+            f"｜错误 {s['errors']}｜警告 {s['warnings']}",
+            file=sys.stderr,
+        )
+        for issue in doc["issues"]:
+            level = "ERROR" if issue["severity"] == "error" else "WARN "
+            print(f"  {level} {issue['code']} {issue['subject']}: {issue['message']}", file=sys.stderr)
+        print("  有错误，未生成头文件。", file=sys.stderr)
+        return 2
 
     header = render_header_c(contract, filename=Path(args.out).name if args.out else "board_header.h")
     if args.out:
@@ -339,7 +379,6 @@ def cmd_header(args: argparse.Namespace) -> int:
     if args.markdown and not _write_text(args.markdown, render_header_markdown(contract)):
         return 1
 
-    s = doc["summary"]
     print(
         f"排针 {s['ports']}｜脚位 {s['portPins']}｜对外信号 {s['signalNets']}"
         f"｜可达 {s['reachableNets']}｜板内自足 {s['internalNets']}"
@@ -1031,6 +1070,10 @@ def _baseline_args(sp: argparse.ArgumentParser) -> None:
     sp.add_argument("--baseline", help="基线文件（JSON）：其中记录的历史冲突不再报，只报新增")
     sp.add_argument("--write-baseline", dest="write_baseline", metavar="PATH",
                     help="把当前这批冲突写成基线文件（老工程接入时用一次）")
+    sp.add_argument("--baseline-reason", dest="baseline_reason", default="",
+                    help="写基线时记一句为什么签收（例如「二期改版前存量，已排期」）")
+    sp.add_argument("--baseline-days", dest="baseline_days", type=int, default=90,
+                    help="写基线时这条豁免的有效天数，默认 90；到点后自动重新报出来。传 0 表示不过期")
 
 
 def _same_path(a: str, b: str) -> bool:
@@ -1052,10 +1095,24 @@ def _apply_baseline(
     """
     path = getattr(args, "write_baseline", None)
     if path:
-        fresh = baseline_mod.build(conflicts, source=source, generated_at=_now_iso())
+        now = _now_iso()
+        days = getattr(args, "baseline_days", 90)
+        expires = _plus_days(now, days)
+        reason = (getattr(args, "baseline_reason", "") or "").strip()
+        fresh = baseline_mod.build(
+            conflicts, source=source, generated_at=now,
+            reason=reason, created_at=now, expires_at=expires,
+        )
         if not _dump_json(fresh.to_dict(), path):
             return None, None
-        print(f"已把当前 {len(fresh)} 条冲突记成基线：{path}")
+        span = f"{expires} 到期" if expires else "不过期"
+        print(f"已把当前 {len(fresh)} 条冲突记成基线：{path}（{span}）")
+        if not reason:
+            print(
+                "提示：没写 --baseline-reason。基线是「这些我先认了」，"
+                "不写理由，三个月后没人记得为什么放过它。",
+                file=sys.stderr,
+            )
 
     # 只写不读：这次照常报全量（人得看见记进去了哪些），不去压它。
     # 两个开关同时给时，读的是磁盘上那份**旧**基线、写的是当前全量——
@@ -1089,7 +1146,7 @@ def _apply_baseline(
     if base is None:
         return list(conflicts), None
 
-    filtered = baseline_mod.filter_conflicts(list(conflicts), base)
+    filtered = baseline_mod.filter_conflicts(list(conflicts), base, now=_now_iso())
     info = {
         "file": base_path or path,
         "entries": len(base),
@@ -1097,6 +1154,7 @@ def _apply_baseline(
         "suppressedErrors": sum(1 for c in filtered.suppressed if c.severity == "error"),
         "suppressedWarnings": sum(1 for c in filtered.suppressed if c.severity == "warn"),
         "stale": [e.to_dict() for e in filtered.stale],
+        "expired": [e.to_dict() for e in filtered.expired],
     }
     # 压掉不等于没发生：数字照报，人知道柜子里还锁着多少欠条。
     if filtered.suppressed:
@@ -1106,6 +1164,23 @@ def _apply_baseline(
             ),
             file=sys.stderr,
         )
+    if filtered.expired:
+        # 过期条目重新报出来，得说清楚"这不是新问题，是你自己签的期限到了"。
+        print(
+            "基线里有 {} 条豁免已过期，这次按未豁免处理（重新计入上面的结果）：".format(
+                len(filtered.expired)
+            ),
+            file=sys.stderr,
+        )
+        for e in filtered.expired[:10]:
+            print(
+                f"  {e.code} {e.macro or '-'}：{e.expires_at} 到期"
+                + (f"（当初的理由：{e.reason}）" if e.reason else "（当初没写理由）"),
+                file=sys.stderr,
+            )
+        if len(filtered.expired) > 10:
+            print(f"  ……还有 {len(filtered.expired) - 10} 条", file=sys.stderr)
+        print("  过期是有意的：请复核后要么修掉，要么 --write-baseline 重新签收。", file=sys.stderr)
     if filtered.stale:
         print(f"基线里有 {len(filtered.stale)} 条这次没再出现，可以删掉了：", file=sys.stderr)
         for e in filtered.stale[:10]:
@@ -1267,7 +1342,7 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--family", choices=["esp32", "stm32"], default="esp32", help="芯片家族；stm32 时配合 --hal 输出 HAL 宏")
     g.add_argument("--hal", help="STM32 HAL 片段输出路径（需 --family stm32）")
     g.add_argument("--hal-include", dest="hal_include", default=None,
-                   help="HAL 片段 include 的头文件名；默认按主控型号推断，认不出时回退 stm32f1xx_hal.h")
+                   help="HAL 片段 include 的头文件名；默认按主控型号推断，认不出时写 stm32xx_hal.h（不猜系列）")
     g.set_defaults(func=cmd_gen)
 
     c = sub.add_parser("check", help="用固件里的宏反查原理图，报漂移")
@@ -1293,7 +1368,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     h = sub.add_parser("header", help="载板/扩展板：从排针生成对外接线契约（没有主控时的交付物）")
     common(h)
-    h.add_argument("--port", help="只处理这些排针位号，逗号分隔，如 U1,U2；默认自动识别")
+    h.add_argument("--port", help="只处理这些排针位号，逗号分隔，如 U1,U2；默认自动识别。"
+                                   "显式指定时不再做排针形态判断（只报 WARN），自定义连接器也能用")
+    h.add_argument("--list-ports", dest="list_ports", action="store_true",
+                   help="只列出快照里自动识别到的排针位号，供 --port 选")
     h.add_argument("-o", "--out", help="C 头文件输出路径；省略则打到 stdout")
     h.add_argument("--json", help="排针契约 JSON 输出路径")
     h.add_argument("--markdown", help="Markdown 接线表输出路径")

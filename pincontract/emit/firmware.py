@@ -58,12 +58,20 @@ def _node_name(net: str) -> str:
     return name
 
 
-def _active_flag(pin) -> str:
-    """按网络名猜电平活性；猜不出来就当高有效，并在注释里承认这是默认值。"""
+def _active_flag(pin) -> tuple[str, str]:
+    """返回 (GPIO flag, 依据)。依据只有两种：rule（规则表写的）/ guess（按网络名猜的）。
+
+    极性是硬件事实，猜错不会编译报错，只会让灯常亮、按键反相——比报错难查得多。
+    所以规则表 polarityHints 写了就照抄；没写才按 _N/NRST 这类命名习惯猜，
+    并且把"这是猜的"一路带到产物注释里，不让人误当已验证。
+    """
+    flag = (pin.get("polarity") or "").strip().upper()
+    if flag in ("GPIO_ACTIVE_LOW", "GPIO_ACTIVE_HIGH"):
+        return flag, "rule"
     net = (pin.get("net") or "").upper()
     if net.endswith("_N") or net.startswith("N_") or net in {"NRST", "RESET", "RESET_N"}:
-        return "GPIO_ACTIVE_LOW"
-    return "GPIO_ACTIVE_HIGH"
+        return "GPIO_ACTIVE_LOW", "guess"
+    return "GPIO_ACTIVE_HIGH", "guess"
 
 
 def render_zephyr_overlay(contract: Contract, *, prefix: str = "BOARD_") -> str:
@@ -83,9 +91,13 @@ def render_zephyr_overlay(contract: Contract, *, prefix: str = "BOARD_") -> str:
         " * 在代码里 gpio_pin_configure_dt()。节点给的是裸 gpios 属性，没有绑 led/keys",
         " * 等具体 binding —— 换 binding 只改 compatible，不用重跑本工具。",
         " *",
-        " * 活性 flags 按网络名猜：以 _N 结尾或叫 NRST/RESET 的判低有效，其余高有效；",
-        " * 猜错不影响编译，只会让逻辑反过来，接反了的自己改这一处。",
+        " * 有效电平的来源分两档：规则表 polarityHints 命中就照抄（可靠），",
+        " * 没命中才按网络名习惯猜（_N/NRST 判低有效，其余高有效）。猜出来的脚",
+        " * 在文件末尾单独列出——编译都能过，猜错只会让逻辑反过来。",
         " */",
+        "",
+        "/* GPIO_ACTIVE_HIGH / GPIO_ACTIVE_LOW 来自这个头，overlay 自己不引入就不保证可见 */",
+        "#include <zephyr/dt-bindings/gpio/gpio.h>",
         "",
         "/ {",
     ]
@@ -93,6 +105,8 @@ def render_zephyr_overlay(contract: Contract, *, prefix: str = "BOARD_") -> str:
     nodes: list[str] = []
     skipped: list[str] = []
     seen: dict[str, str] = {}
+    guessed: list[str] = []
+    flagged = [0]
     for ctrl in doc["controllers"]:
         for pin in ctrl["pins"]:
             if not (pin.get("assignable") or pin.get("spare")):
@@ -117,9 +131,14 @@ def render_zephyr_overlay(contract: Contract, *, prefix: str = "BOARD_") -> str:
                 continue
             seen[node] = pin["number"]
             kind, port, number = parsed
+            flag, basis = _active_flag(pin)
+            if basis == "guess":
+                guessed.append("    /* {} 的极性是按网络名猜的（{}），接反了改这一处 */".format(
+                    pin["net"], flag))
+                flagged[0] += 1
             nodes.append("    {}: {} {{".format(node, node))
             nodes.append(
-                "        gpios = <&gpio{} {} {}>;".format(port, number, _active_flag(pin))
+                "        gpios = <&gpio{} {} {}>;".format(port, number, flag)
             )
             nodes.append("    };")
             aliases.append(("{}_pin".format(node), node))
@@ -131,6 +150,10 @@ def render_zephyr_overlay(contract: Contract, *, prefix: str = "BOARD_") -> str:
     lines.append("")
     lines.extend(nodes)
     lines.extend(skipped)
+    if guessed:
+        lines.append("")
+        lines.append("    /* 下面 {} 个脚的极性没有规则依据，是按网络名猜的 */".format(flagged[0]))
+        lines.extend(guessed)
     lines.append("};")
     lines.append("")
     return "\n".join(lines)

@@ -14,7 +14,7 @@ import os
 import time
 from pathlib import Path
 
-from .lint import SCAN_SUFFIXES
+from .lint import DEFAULT_EXCLUDE_DIRS, SCAN_SUFFIXES
 
 
 def _norm(p: Path) -> str:
@@ -31,13 +31,21 @@ def _norm(p: Path) -> str:
 
 
 def _iter_files(targets: list[str]) -> list[Path]:
+    """扫哪些文件。目录剪枝与 lint 用同一份清单。
+
+    以前这里不剪枝：check 跳过 .pio/build，watch 却把它们算进指纹，
+    于是每跑一次构建就"检测到变更"→ 重查一轮 → 又扫到构建产物自己。
+    真机上表现为 watch 在空闲时也每秒重跑，日志刷屏。
+    用户显式指定的单个文件不走剪枝——他要盯的就是这个文件。
+    """
     out: list[Path] = []
     for t in targets:
         p = Path(t)
         if p.is_file():
             out.append(p)
         elif p.is_dir():
-            for root, _dirs, files in os.walk(p):
+            for root, dirs, files in os.walk(p):
+                dirs[:] = [d for d in dirs if d not in DEFAULT_EXCLUDE_DIRS]
                 for name in files:
                     if Path(name).suffix.lower() in SCAN_SUFFIXES:
                         out.append(Path(root) / name)

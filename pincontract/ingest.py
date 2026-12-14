@@ -287,6 +287,55 @@ def parse_snapshot(
         )
     nets.sort(key=lambda n: n.net)
 
+    # 双向一致性：器件脚上的 net 与 nets[] 的成员表必须是同一件事。
+    # 官方网表偶尔会出现 U1.4.net="LED" 而 nets["LED"].pins=[] 这种自相矛盾，
+    # 继续往下走的话，契约按"脚上有网"生成、PCB 对账按"网里没有成员"判断，
+    # 最后只冒一条 DANGLING_SIGNAL 警告，两边各说各话。这种事没有"更可信的一份"，
+    # 只能当输入错误退回去重抓。
+    member_of: dict[str, str] = {}
+    for n in nets:
+        for k in n.pins:
+            member_of.setdefault(k, n.net)
+    net_names = {n.net for n in nets}
+    desync: list[str] = []
+    for c in components:
+        for pin in c.pins:
+            key = c.designator + "." + pin.number
+            listed = member_of.get(key)
+            if pin.net and pin.net not in net_names:
+                # 整条网不在 nets[] 里：多半是快照被裁剪过（只导出了部分网络），
+                # 没有可比对的对象，不是矛盾。记下来但不拦。
+                dropped.append({
+                    "kind": "net_missing_from_table",
+                    "reason": "{} 脚上的网络 {} 不在 nets[] 里（快照可能只导了部分网络）".format(key, pin.net),
+                    "net": pin.net,
+                    "pins": [key],
+                })
+            elif pin.net and listed is None:
+                desync.append("{} 脚上是 {}，但 nets[] 里这条网的成员项没有它".format(key, pin.net))
+            elif pin.net and listed != pin.net:
+                desync.append("{} 脚上是 {}，nets[] 却把它记在 {} 名下".format(key, pin.net, listed))
+            elif not pin.net and listed is not None:
+                # 反向（脚悬空但网里列了它）不拦：契约按脚算，这脚就是没有信号，
+                # 结论不会被带偏，最多是 PCB 对账时多一条无人认领的成员。
+                # 记下来让人能看见，但不该因为一条冗余成员整份快照作废。
+                dropped.append({
+                    "kind": "net_member_unbacked",
+                    "reason": "网络 {} 在 nets[] 里列了 {}，但那脚上没有网络".format(listed, key),
+                    "net": listed,
+                    "pins": [key],
+                })
+    if desync:
+        shown = desync[:8]
+        more = "" if len(desync) <= 8 else "（另有 {} 处）".format(len(desync) - 8)
+        raise IngestError(
+            "NET_PIN_DESYNC",
+            "快照自相矛盾：器件脚上的网络与 nets[] 成员表对不上——{} {}{}；"
+            "两份数据谁对不知道，不能挑一份继续算，请用 easyeda sch read 重抓".format(
+                "；".join(shown), more, ""
+            ),
+        )
+
     floating = [str(x) for x in (body.get("floatingPins") or [])]
 
     # 可选的 PCB 实测网络块（capture --with-pcb 写入）：三层校验的数据源。

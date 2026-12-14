@@ -53,6 +53,22 @@ def _esc(text) -> str:
     return str(text).replace("\\", "\\\\").replace('"', '\\"')
 
 
+def _pio_value(firmware_pin: str) -> str:
+    """platformio.ini 里的 -D 值写法。
+
+    ini 解析器会先吃掉一层引号：写 -DX="PA5"，传到编译器就是裸标识符 PA5，
+    报 'PA5' undeclared。实测三种写法（esp32-s3 真编译，platform espressif32 7.1.3）：
+        -DX="PA5"      编译失败
+        -DX=\"PA5\"    通过
+        -DX='"PA5"'     通过
+    这里统一用反斜杠转义形态，与 PIO 官方文档一致。
+    纯数字不加引号，否则 C 里拿到的是字符串没法当脚号用。
+    """
+    if re.fullmatch(r"\d+", firmware_pin):
+        return str(int(firmware_pin, 10))
+    return '\\"' + _esc(firmware_pin) + '\\"'
+
+
 def _pin_literal(firmware_pin: str) -> str:
     """纯数字给数字字面量（十进制、无前导零），PA5 这种给字符串。
 
@@ -215,7 +231,7 @@ def render_platformio(
             macro = names.get((ctrl["designator"], pin["number"]))
             if not macro:
                 continue
-            flags.append("-D{}={}".format(macro, _pin_literal(pin["firmwarePin"])))
+            flags.append("-D{}={}".format(macro, _pio_value(pin["firmwarePin"])))
     lines = [
         "; 由 pincontract 生成 —— PlatformIO 片段，粘到 platformio.ini 的 env 段",
         "; 宏名与 board_pins.h 逐字一致，两边可以同时用",

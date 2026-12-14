@@ -241,12 +241,48 @@ def build_header_contract(
     wanted = {d.strip() for d in ports if d and d.strip()} if ports else None
     issues: list[Issue] = []
 
-    port_comps = [c for c in snapshot.components if is_header_port(c)]
-    if wanted is not None:
-        port_comps = [c for c in port_comps if c.designator in wanted]
+    if wanted is None:
+        port_comps = [c for c in snapshot.components if is_header_port(c)]
+    else:
+        # 显式 --port 就是"我知道这是什么，别替我判断"。先自动筛再按 wanted 过滤，
+        # 会让 X1 这种自定义封装、或者封装名不带 HDR-/PZ254 的连接器永远进不来，
+        # 用户写了位号却收到 HEADER_NOT_FOUND，还以为是位号打错了。
+        # 所以这一步只校验位号存在，形态判断降级成提示。
+        by_desig = {c.designator: c for c in snapshot.components}
+        port_comps = []
+        for d in sorted(wanted):
+            comp = by_desig.get(d)
+            if comp is None:
+                continue
+            port_comps.append(comp)
+            if not is_header_port(comp):
+                issues.append(
+                    Issue(
+                        code="HEADER_PORT_NOT_RECOGNIZED",
+                        severity="warn",
+                        subject=d,
+                        message=(
+                            "{} 的封装/位号不像排针（{}），按你 --port 指定的当排针处理".format(
+                                d, comp.footprint or comp.name or "无封装信息"
+                            )
+                        ),
+                        fix="确认这确实是引出的对外接口；如果不是，去掉 --port 让它自动识别",
+                    )
+                )
+        missing = sorted(wanted - {c.designator for c in port_comps})
+        for d in missing:
+            issues.append(
+                Issue(
+                    code="HEADER_NOT_FOUND",
+                    severity="error",
+                    subject=d,
+                    message="快照里没有位号 {} 这颗器件，排针契约无从生成".format(d),
+                    fix="核对位号；用 pincontract header <快照> --list-ports 看快照里都有哪些器件",
+                )
+            )
     port_comps.sort(key=lambda c: (c.designator[0], len(c.designator), c.designator))
 
-    if not port_comps:
+    if not port_comps and not issues:
         subject = ",".join(sorted(wanted)) if wanted else "-"
         issues.append(
             Issue(
@@ -264,7 +300,10 @@ def build_header_contract(
 
     # 排除板内负载时要用「全板的排针」，不是这次选中的那几排：--port U1 时
     # J2/J3 仍然是排针，把它们算成板内负载会让接线表凭空多出一列。
+    # 显式 --port 指定的位号也算：它们本来就不是自动识别出来的，
+    # 不并进来会被当成板内负载，接线表里凭空多出一堆"负载"。
     all_port_desigs = {c.designator for c in snapshot.components if is_header_port(c)}
+    all_port_desigs |= {c.designator for c in port_comps}
 
     # 网络 → 排针落点
     landing: dict[str, list[tuple[str, str]]] = {}

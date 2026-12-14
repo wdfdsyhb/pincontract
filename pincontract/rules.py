@@ -48,6 +48,13 @@ class RuleReport:
     uncovered: list[str] = field(default_factory=list)
     covered_pins: int = 0
     total_pins: int = 0
+    polarities: int = 0
+    # 缺口按物理脚数记，uncovered 那个列表按唯一脚名记——两者分母不同，
+    # 混在一起算百分比会把"同名脚出现多次"的缺口放大或缩小。
+    uncovered_pins: int = 0
+    needed_pins: int = 0
+    covered_names: int = 0
+    needed_names: int = 0
 
     @property
     def errors(self) -> list[RuleIssue]:
@@ -63,6 +70,11 @@ class RuleReport:
             "uncovered": self.uncovered,
             "coveredPins": self.covered_pins,
             "totalPins": self.total_pins,
+            "polarities": self.polarities,
+            "uncoveredPins": self.uncovered_pins,
+            "neededPins": self.needed_pins,
+            "coveredNames": self.covered_names,
+            "neededNames": self.needed_names,
         }
 
 
@@ -97,13 +109,20 @@ def check(path: str | Path, *, contract: dict[str, Any] | None = None) -> RuleRe
     families = list(doc.get("familyRules") or [])
     reserved = list(doc.get("reservedPins") or [])
     directions = list(doc.get("directionHints") or [])
+    polarities = list(doc.get("polarityHints") or [])
     report.families = len(families)
     report.reserved = len(reserved)
     report.directions = len(directions)
+    report.polarities = len(polarities)
 
     # 1) 多条规则用同一个 id，报错时人就不知道是哪条炸的
     seen_ids: Counter[str] = Counter()
-    for group, label in ((families, "familyRules"), (reserved, "reservedPins"), (directions, "directionHints")):
+    for group, label in (
+        (families, "familyRules"),
+        (reserved, "reservedPins"),
+        (directions, "directionHints"),
+        (polarities, "polarityHints"),
+    ):
         for idx, rule in enumerate(group):
             if not isinstance(rule, dict):
                 report.issues.append(RuleIssue("error", f"{label}[{idx}]", f"不是对象：{rule!r}"))
@@ -178,11 +197,31 @@ def _needs_number(contract: dict[str, Any]) -> list[str]:
 
 
 def _coverage(report: RuleReport, contract: dict[str, Any]) -> None:
+    """算两层覆盖率：物理脚（这个板子还剩几只脚没编号）与脚名（规则表还缺哪些写法）。
+
+    以前只有一个百分比，分子按脚累计、分母按唯一脚名累计：一个 IO12 在三个
+    主控脚上都没规则时，缺口算 1、覆盖算 3，百分比虚高。两种口径分开给，
+    看的人才知道该补规则（脚名层）还是该改板（脚层）。
+    """
     pins: list[dict[str, Any]] = []
     for ctrl in contract.get("controllers") or []:
         pins.extend(ctrl.get("pins") or [])
     report.total_pins = len(pins)
     report.covered_pins = sum(1 for p in pins if p.get("firmwarePin"))
+    # 需要编号的脚：有编号的 + 被当信号脚却没编号的（assignable/spare）。
+    # 电源、地、保留脚不在内——它们本来就不该有编号。
+    needed = [
+        p for p in pins
+        if p.get("firmwarePin") or p.get("assignable") or p.get("spare")
+    ]
+    report.needed_pins = len(needed)
+    report.uncovered_pins = sum(1 for p in needed if not p.get("firmwarePin"))
+    names_needed = {str(p.get("name") or "") for p in needed if p.get("name")}
+    names_covered = {
+        str(p.get("name") or "") for p in needed if p.get("name") and p.get("firmwarePin")
+    }
+    report.needed_names = len(names_needed)
+    report.covered_names = len(names_covered)
     # 缺口口径见 _needs_number：接在信号网络上、正因为没规则才推不出编号的脚，
     # assignable 恰好是 False，只按那个筛会把最该补的脚全漏掉
     # （实测踩过：PA5 接 LED_CTRL 却不在缺口里）。
@@ -202,14 +241,19 @@ def _coverage(report: RuleReport, contract: dict[str, Any]) -> None:
 def render_report(report: RuleReport) -> str:
     lines = [f"规则表：{report.path}"]
     lines.append(
-        f"  家族规则 {report.families} 条｜保留脚 {report.reserved} 条｜方向线索 {report.directions} 条"
+        f"  家族规则 {report.families} 条｜保留脚 {report.reserved} 条｜方向线索 {report.directions} 条｜"
+        f"极性线索 {report.polarities} 条"
     )
-    need = report.covered_pins + len(report.uncovered)
-    if need:
-        pct = 100.0 * report.covered_pins / need
+    if report.needed_pins:
+        pct = 100.0 * (report.needed_pins - report.uncovered_pins) / report.needed_pins
         lines.append(
-            f"  覆盖率：{report.covered_pins}/{need} 个需要编号的脚有规则（{pct:.1f}%）；"
-            f"全表 {report.total_pins} 脚"
+            f"  脚覆盖率：{report.needed_pins - report.uncovered_pins}/{report.needed_pins} "
+            f"个需要编号的物理脚有规则（{pct:.1f}%）；全表 {report.total_pins} 脚"
+        )
+    if report.needed_names:
+        pct_n = 100.0 * report.covered_names / report.needed_names
+        lines.append(
+            f"  脚名覆盖率：{report.covered_names}/{report.needed_names} 个脚名写法有规则（{pct_n:.1f}%）"
         )
     if not report.issues:
         lines.append("  没有发现问题。")

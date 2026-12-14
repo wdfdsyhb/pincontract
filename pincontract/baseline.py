@@ -12,6 +12,9 @@
 - 基线会腐烂：修掉的条目留在文件里，下次接入照样豁免。所以 load 之后要把
   "基线里有、这次没出现"的条目报出来（stale），提示人删掉。
 - 被压掉的条目仍然计数并打印，不静默消失。锁在柜子里的欠条也是欠条。
+- 每条豁免要写清"为什么签收、谁签的、到什么时候"。没有理由的豁免等于关掉检查，
+  而永久豁免等于永久关掉：entry 带 reason/created_at/expires_at，过期后自动
+  重新报出来，逼人复核而不是无限期压着。
 """
 
 from __future__ import annotations
@@ -56,6 +59,22 @@ class Entry:
     schematic_pin: str | None = None
     message: str = ""
     count: int = 1
+    # 治理字段：这条为什么被签收、什么时候签的、到什么时候失效。
+    # 空 expires_at 表示不过期（老基线的兼容形态，读的时候当"永久"处理，
+    # 但打印时会单独提醒一句）。
+    reason: str = ""
+    created_at: str = ""
+    expires_at: str = ""
+
+    def expired_at(self, now: str) -> bool:
+        """这条豁免在 now（ISO 时间串）这一刻是否已经失效。
+
+        expires_at 为空的按不过期算：老基线文件里没有这个字段，
+        强行判过期会让所有存量基线一次性全部复活。
+        """
+        if not self.expires_at:
+            return False
+        return self.expires_at.strip() <= now.strip()
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -68,6 +87,9 @@ class Entry:
             "schematicPin": self.schematic_pin,
             "message": self.message,
             "count": self.count,
+            "reason": self.reason,
+            "createdAt": self.created_at,
+            "expiresAt": self.expires_at,
         }
 
     @classmethod
@@ -82,6 +104,9 @@ class Entry:
             schematic_pin=d.get("schematicPin"),
             message=str(d.get("message") or ""),
             count=int(d.get("count") or 1),
+            reason=str(d.get("reason") or ""),
+            created_at=str(d.get("createdAt") or ""),
+            expires_at=str(d.get("expiresAt") or ""),
         )
 
 
@@ -130,8 +155,13 @@ def load(path: str | Path) -> Baseline:
 
 
 def build(conflicts: Iterable[Conflict], *, source: dict[str, Any] | None = None,
-          generated_at: str = "-") -> Baseline:
-    """把当前这批冲突收成基线。同一条指纹出现多次只记一次、累加 count。"""
+          generated_at: str = "-", reason: str = "",
+          created_at: str = "", expires_at: str = "") -> Baseline:
+    """把当前这批冲突收成基线。同一条指纹出现多次只记一次、累加 count。
+
+    reason / expires_at 是治理信息：谁为了什么把这条账签收了、到哪天为止。
+    空着也能写（老用法照旧），但 CLI 会给一句提醒——没有期限的豁免会一直压着。
+    """
     entries: dict[str, Entry] = {}
     for c in conflicts:
         fp = fingerprint(c)
@@ -148,6 +178,9 @@ def build(conflicts: Iterable[Conflict], *, source: dict[str, Any] | None = None
             schematic_pin=c.schematic_pin,
             message=c.message,
             count=1,
+            reason=reason,
+            created_at=created_at or generated_at,
+            expires_at=expires_at,
         )
     return Baseline(generated_at=generated_at, source=dict(source or {}), entries=entries)
 
@@ -159,6 +192,7 @@ class Filtered:
     kept: list[Conflict] = field(default_factory=list)
     suppressed: list[Conflict] = field(default_factory=list)
     stale: list[Entry] = field(default_factory=list)
+    expired: list[Entry] = field(default_factory=list)
 
     def counts(self) -> dict[str, int]:
         def by_sev(items: Iterable[Conflict], sev: str) -> int:
@@ -170,21 +204,39 @@ class Filtered:
             "suppressedErrors": by_sev(self.suppressed, "error"),
             "suppressedWarnings": by_sev(self.suppressed, "warn"),
             "stale": len(self.stale),
+            "expired": len(self.expired),
         }
 
 
-def filter_conflicts(conflicts: list[Conflict], baseline: Baseline | None) -> Filtered:
+def filter_conflicts(conflicts: list[Conflict], baseline: Baseline | None, *,
+                     now: str = "") -> Filtered:
+    """按基线压掉历史冲突。过期的条目不再压，且单独列出来催人复核。
+
+    now 传空就不判过期（测试和老调用方不必关心时钟）；CLI 每次都会传。
+    """
     if baseline is None:
         return Filtered(kept=list(conflicts))
+    current = now.strip() or "9999-12-31T23:59:59+00:00"
     seen: set[str] = set()
     out = Filtered()
     for c in conflicts:
         fp = fingerprint(c)
         seen.add(fp)
-        if fp in baseline.entries:
-            out.suppressed.append(c)
-        else:
+        entry = baseline.entries.get(fp)
+        if entry is None:
             out.kept.append(c)
-    out.stale = [e for fp, e in baseline.entries.items() if fp not in seen]
+        elif entry.expired_at(current):
+            # 过期就不算数：这条重新报出来。条目同时记进 expired，
+            # 让人看见"是你自己签的期限到了"，而不是以为是新冒出来的问题。
+            out.kept.append(c)
+            if entry not in out.expired:
+                out.expired.append(entry)
+        else:
+            out.suppressed.append(c)
+    out.stale = [
+        e for fp, e in baseline.entries.items()
+        if fp not in seen and not e.expired_at(current)
+    ]
     out.stale.sort(key=lambda e: (e.code, e.macro))
+    out.expired.sort(key=lambda e: (e.expires_at, e.code, e.macro))
     return out

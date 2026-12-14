@@ -200,6 +200,28 @@ def enrich_names(cli: str, project: str | None, body: dict, page: str | None = N
     return filled
 
 
+def pick_pcb_doc(cli: str, project: str | None, explicit: str | None) -> str | None:
+    """决定 --with-pcb 对账哪一块板。
+
+    多板工程里"文档列表第一块"跟用户想核对的那块常常不是同一块：拿 A 板的 PCB
+    去核对 B 板的原理图，既可能误报也可能假绿，而两种结果看上去都很正常。
+    所以只有唯一一块时才自动选，多块直接要求显式指定。
+    """
+    if explicit:
+        return explicit
+    found = list_pcb_docs(cli, project)
+    if len(found) > 1:
+        raise SystemExit(
+            "工程里有 {} 个 PCB 文档，无法确定同步哪一块：\n  {}\n"
+            "用 --pcb-doc 指定其中一个（或去掉 --with-pcb 只抓原理图）。".format(
+                len(found), "\n  ".join(found))
+        )
+    if found:
+        print("自动发现 PCB 文档 {}".format(found[0]))
+        return found[0]
+    return None
+
+
 def fetch_pcb_nets(cli: str, project: str | None, pcb_doc: str | None = None) -> dict:
     """抓 PCB 实测网络，返回可写进快照的 pcb 块。
 
@@ -603,17 +625,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"器件名回填 {filled} 个（来自 sch list 的库型号）")
 
     if args.with_pcb and isinstance(body, dict):
-        # 自动发现：不给 --pcb-doc 时从 doc ls 找 PCB 文档，不再依赖"前景页恰好是板"。
-        pcb_doc = args.pcb_doc
-        if pcb_doc is None:
-            found = list_pcb_docs(cli, args.project)
-            if found:
-                pcb_doc = found[0]
-                if len(found) > 1:
-                    print("发现 {} 个 PCB 文档，用 {}；多板工程用 --pcb-doc 指定".format(
-                        len(found), pcb_doc), file=sys.stderr)
-                else:
-                    print("自动发现 PCB 文档 {}".format(pcb_doc))
+        pcb_doc = pick_pcb_doc(cli, args.project, args.pcb_doc)
         pcb_block = fetch_pcb_nets(cli, args.project, pcb_doc)
         body["pcb"] = pcb_block
         if pcb_block.get("available"):

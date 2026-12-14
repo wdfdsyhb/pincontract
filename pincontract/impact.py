@@ -64,7 +64,7 @@ class ImpactReport:
         return {
             "changes": len(self.changes),
             "affectedMacros": len({c.macro for i in self.impacts for c in i.conflicts if c.macro}),
-            "autoFixable": len({(p.file, p.line) for i in self.impacts for p in i.patches}),
+            "autoFixable": len({p.key() for i in self.impacts for p in i.patches}),
             "newConflicts": len(self.new_conflicts),
             "preExisting": len(self.old_conflicts),
         }
@@ -80,6 +80,24 @@ class ImpactReport:
             "firmwareNote": self.firmware_note,
             "summary": self.summary(),
         }
+
+
+def _dedupe_patches(patches) -> list[Patch]:
+    """同一处改动只留一份；同一行给出不同改法的，判成补丁冲突。
+
+    去重键带上 old_text/new_text：同文件同行同宏但改法不同，说明两条规则都想改
+    这一行，随便挑一条应用等于赌——直接报出来让人看。
+    """
+    seen: dict[tuple[str, int, str, str, str], Patch] = {}
+    by_line: dict[tuple[str, int], set[str]] = {}
+    for p in patches:
+        key = p.key()
+        seen.setdefault(key, p)
+        by_line.setdefault((p.file, p.line), set()).add(p.new_text)
+    clashes = {k for k, v in by_line.items() if len(v) > 1}
+    if not clashes:
+        return list(seen.values())
+    return [p for p in seen.values() if (p.file, p.line) not in clashes]
 
 
 _PATCH_LINE = re.compile(r"^\s*#\s*define\s+[A-Za-z_]\w*[ \t]+(\S+)")
@@ -188,9 +206,12 @@ def analyse(
         if ch.code in ("COMP_REPLACED", "COMP_ADDED", "COMP_REMOVED") and ch.designator != "-":
             hit.extend(by_desig.get(ch.designator, []))
         uniq = [c for c in hit if _take(c)]
-        patches: list[Patch] = []
-        for c in uniq:
-            patches.extend(patches_by_macro.get(c.macro or "", []))
+        # 同一个宏可能同时出现在两条冲突里（比如一只脚既被别的宏占着又接错网络），
+        # 直接 extend 会把同一份补丁列两遍。报告里"可自动修 1 处"配着两条补丁，
+        # AI 客户端照着做就会应用两次。
+        patches = _dedupe_patches(
+            p for c in uniq for p in patches_by_macro.get(c.macro or "", [])
+        )
         report.impacts.append(Impact(change=ch, conflicts=uniq, patches=patches))
     # 变更表按原始顺序展示，别让上面的排序改掉人看到的顺序
     report.impacts.sort(key=lambda i: changes.index(i.change))
