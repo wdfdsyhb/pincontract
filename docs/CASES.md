@@ -2,7 +2,7 @@
 
 以下输出为 2026-12-07 起在仓库根目录陆续实测采集（C23 为 2026-12-13，C24 为 2026-12-13），非构造文本；退出码为命令本身返回值。
 测试版本：`python -m pincontract --version` = pincontract 0.28.0（commit 随本轮改动更新）。
-单元测试 929 条全绿（其中 4 条 bash 行为用例在本机 WSL 环境自动跳过，CI 的 ubuntu 真跑）：`python -m unittest discover -s tests`。
+单元测试 941 条全绿（其中 4 条 bash 行为用例在本机 WSL 环境自动跳过，CI 的 ubuntu 真跑）：`python -m unittest discover -s tests`。
 
 ## 案例矩阵
 
@@ -124,7 +124,7 @@ pincontract capture 在打开的嘉立创EDA工程上现场跑过 `sch read` →
 
 ```
 $ python -m unittest discover -s tests
-Ran 929 tests (skipped=4)
+Ran 941 tests (skipped=4)
 OK
 ```
 
@@ -1469,3 +1469,34 @@ U1 逐脚网络与角色、方向来自规则表、落点跨排针、负载记�
 HeaderPortFilter（`--port` 过滤、未知位号报 `HEADER_NOT_FOUND`、未选中的排针不算负载、
 板内自足按全板判）、HeaderRendering（宏形态、不得编造固件引脚号、Markdown 表头、
 JSON roundtrip）。
+
+
+## C25 公开工程语料：别人画的两块 ESP32-S3 真板
+
+2026-12-15 从 GitHub 公开仓库抓的两份真实工程（Apache-2.0 / 无显式许可证，仅作本地验证与回归夹具）：
+
+| 快照 | 来源 | 页数 | 器件 | 网络 | 主控 | gen 摘要 |
+|---|---|---|---|---|---|---|
+| `demo/corpus/snapshot-cybertrack-a1.json` | miclle/cybertrack（CyberTrack-A1，Apache-2.0，commit 14d9c64） | 6 | 119 | 79 | U1 ESP32-S3-WROOM-1-N16R8 | 主控 1｜可分配 23｜信号 30｜错误 0｜警告 5｜未解析 1 |
+| `demo/corpus/snapshot-robot-esp32s3.json` | UnCrash-ORG/esp32_s3_central_control（Robot，commit ebcaadc） | 2 | 80 | 63 | U2 ESP32-S3-WROOM-1U-N4 | 主控 1｜可分配 27｜信号 36｜错误 0｜警告 6｜未解析 2 |
+
+两份都用 `easyeda capture --all-pages --with-pcb` 从嘉立创EDA 4.1.123 + CLI 1.25.2 现场抓取，网络成员来自真实网表。
+
+```
+$ python -m pincontract gen demo/corpus/snapshot-cybertrack-a1.json -o out/ct.h
+主控 1｜可分配脚 23｜信号 30｜错误 0｜警告 5｜未解析 1
+已写出 out/ct.h
+  头文件 129 行
+
+$ python -m pincontract check demo/corpus/snapshot-cybertrack-a1.json --firmware out/ct.h
+扫了 34 个引脚宏，发现 0 条差异
+```
+
+CyberTrack 还跑了一遍 `compare_pcb`：0 条冲突（板上网络与原理图一致）；Robot 的 PCB 比原理图旧，
+工具如实报 15 条 error（10 条网络板上缺、5 条成员不一致），测试 `tests/test_real_corpus.py` 把这个数字锁死。
+
+### 边界：第三份 gps_tracker 被拒收
+
+`Enter-tainer/gps_tracker`（Apache-2.0，NRF52840 GPS tracker，5 页）抓取时停在
+「位号 C2 在不同图页对应两个 primitiveId」——工具没有静默二选一，拒绝合并并给出改位号的提示。
+这是预期行为，不把它塞进语料库。
