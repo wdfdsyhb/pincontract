@@ -105,7 +105,7 @@ cd pincontract
 # 一键演示六幕：生成 → 校验 → 改版报错 → 修复回归 → 改版影响 → 看板
 python demo.py
 
-# 单元测试（941 条），纯标准库，不需要装 pytest）
+# 单元测试（945 条），纯标准库，不需要装 pytest）
 python -m unittest discover -s tests -v
 
 # 一键验收自检：真跑所有案例 + 单元测试 + 立项自证，出两份报告
@@ -588,7 +588,7 @@ DeepSeek `deepseek-flash`、通义 `qwen-plus`、豆包 `doubao-seed-2-1-pro-260
 | 8 | 能就地修复且不改风格 | `pincontract fix --apply` 保留 `GPIO_NUM_n` / `"PA5"` 原写法 | ✅ `pincontract/fix.py` |
 | 9 | 网表静音时拒绝出结论 | `case3-netlist-muted.json` 抛 `NETLIST_MUTED` | ✅ `test_muted_netlist_is_an_error` |
 | 10 | 至少 3 个可运行测试案例 | 见第七节，全部实跑 | ✅ |
-| 11 | 自动化测试 | `python -m unittest discover -s tests` | ✅ 941 tests OK（行为用例 CI ubuntu 真跑）（含 explain/PCB 对账/diff/STM32 HAL/多页合并/脚名归一化/生成物自洽/坏输入与写回安全/真实 3 页与 5 页工程用例） |
+| 11 | 自动化测试 | `python -m unittest discover -s tests` | ✅ 945 tests OK（行为用例 CI ubuntu 真跑）（含 explain/PCB 对账/diff/STM32 HAL/多页合并/脚名归一化/生成物自洽/坏输入与写回安全/真实 3 页与 5 页工程用例） |
 | 12 | 零依赖、评委机器直接跑 | 只用标准库 | ✅ |
 | 13 | 能进 CI | 退出码 0/1/2 语义 + 自带 workflow | ✅ |
 | 14 | 老工程能渐进接入，不被历史问题一夜卡死 | `check --write-baseline` 签收一次，之后 `--baseline` 只报新增，压掉的条数照打 | ✅ 压 2 条报 0 条，退出码 0 |
@@ -631,13 +631,13 @@ DeepSeek `deepseek-flash`、通义 `qwen-plus`、豆包 `doubao-seed-2-1-pro-260
 | `demo/引脚表.md` | 人读版引脚表 |
 | `demo/platformio.ini` | 生成的 PlatformIO 片段 |
 
-**公开工程语料**：`demo/corpus/` 里还放了两份从 GitHub 公开仓库抓的真实工程快照（CyberTrack-A1 六页 119 器件 79 网络、Robot 两页 80 器件 63 网络），同样由 `capture --all-pages --with-pcb` 原样抓取，回归测试在 `tests/test_real_corpus.py`。
+**公开工程语料**：`demo/corpus/` 里还放了两份从 GitHub 公开仓库抓的真实工程快照（CyberTrack-A1 六页 119 器件 79 网络、Robot 两页 80 器件 63 网络、maze-car 一页 12 器件 27 网络且 PCB 未导入网表时如实记录），同样由 `capture --all-pages --with-pcb` 原样抓取，回归测试在 `tests/test_real_corpus.py`。
 
 被采集的工程是一块为本次演示现画的 ESP32-S3 板：ESP32-S3-WROOM-1 主控、3V3 去耦（10uF + 100nF）、EN 上拉、BOOT 上拉、GPIO4 经 1k 限流点 LED、UART0 引到 4 针排针。原理图 `sch check` 全绿（0 悬空脚 / 0 悬空线 / 0 交叉 / 0 标记重叠），快照里的网表不是靠人补出来的。
 
 `tests/test_pincontract.py::TestRealEdaSnapshot` 里 5 条用例直接读这份真实快照，快照不存在时整组 skip —— CI 无 EDA 环境照样绿，有快照就自动升级成真数据校验。
 
-**已验证**：真实 EDA 采集、解析、契约生成、头文件/表格/PlatformIO 输出、反向校验、自动修复、941 个单元测试（含 5 条单页 + 5 条真实 3 页 + 6 条真实 5 页工程用例，一组专门盯「工具假装成功」的坏输入用例，以及一组盯六组共十四类固件方言（AVR 寄存器名 / SPL·CubeMX·LL 两行式 / C 常量声明 / 8051 位声明 / nRF 映射函数 / Mbed / 瑞萨 FSP / TI 两半式 / EFM32 逗号式 / XMC 逗号式 / Silabs 宏调用 / NXP `_GPIO` 后缀 / PIC XC8 四位脚号 / 端口别名两半式）的用例）、一键演示、CI workflow（Windows + Linux × Python 3.10–3.13，覆盖率门禁 85%）。全部实跑，跑法与输出见上。`out/` 是自行生成的目录，不入库。
+**已验证**：真实 EDA 采集、解析、契约生成、头文件/表格/PlatformIO 输出、反向校验、自动修复、945 个单元测试（含 5 条单页 + 5 条真实 3 页 + 6 条真实 5 页工程用例，一组专门盯「工具假装成功」的坏输入用例，以及一组盯六组共十四类固件方言（AVR 寄存器名 / SPL·CubeMX·LL 两行式 / C 常量声明 / 8051 位声明 / nRF 映射函数 / Mbed / 瑞萨 FSP / TI 两半式 / EFM32 逗号式 / XMC 逗号式 / Silabs 宏调用 / NXP `_GPIO` 后缀 / PIC XC8 四位脚号 / 端口别名两半式）的用例）、一键演示、CI workflow（Windows + Linux × Python 3.10–3.13，覆盖率门禁 85%）。全部实跑，跑法与输出见上。`out/` 是自行生成的目录，不入库。
 
 **真机现场再造**（2026-12-12）：不是只读现成工程，而是在嘉立创EDA 专业版 4.1.123 里用
 `easyeda sch place` / `sch connect` / `sch save` 从空页画出 ESP32-S3-WROOM-1 + 10k 限流 + 红色 LED，

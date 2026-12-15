@@ -120,5 +120,46 @@ class CyberTrackCorpusTest(_CorpusCase, unittest.TestCase):
     MCU_NAME = "ESP32-S3-WROOM-1-N16R8"
 
 
+class MazeCarCorpusTest(unittest.TestCase):
+    """NewbieXvwu/maze-car（MIT，2026-12-15 抓）：1 页 12 器件 27 网络，U1 EA_AGENT__ESP32_S3_MOD。
+
+    这块板由仓库里 layout.py 生成 EDA 工程，PCB 未导入网表（pcb.available=False），
+    工具如实记录 note，不假装有 PCB 对账。
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.raw = json.loads((CORPUS / "snapshot-maze-car.json").read_text(encoding="utf-8"))
+        cls.snap = parse_snapshot(cls.raw)
+        cls.rules = RuleSet.load(RULES_PATH)
+        cls.contract = build_contract(cls.snap, cls.rules)
+        cls.doc = cls.contract.to_dict()
+
+    def test_counts(self):
+        body = self.raw["result"]
+        self.assertEqual(body["mergedPages"], 1)
+        self.assertEqual(body["componentCount"], 12)
+        self.assertEqual(body["netCount"], 27)
+
+    def test_controller_and_assignable(self):
+        ctrls = self.doc["controllers"]
+        self.assertEqual(len(ctrls), 1)
+        self.assertEqual(ctrls[0]["designator"], "U1")
+        self.assertIn("ESP32_S3_MOD", ctrls[0]["name"])
+        assignable = [p for p in ctrls[0]["pins"] if p.get("assignable")]
+        self.assertEqual(len(assignable), 19)
+
+    def test_pcb_unavailable_recorded(self):
+        pcb = self.raw["result"].get("pcb") or {}
+        self.assertFalse(pcb.get("available"))
+        self.assertIn("未导入网表", pcb.get("note", ""))
+
+    def test_header_reproducible_and_clean(self):
+        text = render_header(self.contract)
+        self.assertEqual(text, render_header(self.contract))
+        self.assertIn("BOARD_U1_", text)
+        self.assertEqual(self.doc["summary"]["errors"], 0)
+
+
 if __name__ == "__main__":
     unittest.main()

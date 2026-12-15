@@ -2,7 +2,7 @@
 
 以下输出为 2026-12-07 起在仓库根目录陆续实测采集（C23 为 2026-12-13，C24 为 2026-12-13），非构造文本；退出码为命令本身返回值。
 测试版本：`python -m pincontract --version` = pincontract 0.28.1（commit 随本轮改动更新）。
-单元测试 941 条全绿（其中 4 条 bash 行为用例在本机 WSL 环境自动跳过，CI 的 ubuntu 真跑）：`python -m unittest discover -s tests`。
+单元测试 945 条全绿（其中 4 条 bash 行为用例在本机 WSL 环境自动跳过，CI 的 ubuntu 真跑）：`python -m unittest discover -s tests`。
 
 ## 案例矩阵
 
@@ -124,7 +124,7 @@ pincontract capture 在打开的嘉立创EDA工程上现场跑过 `sch read` →
 
 ```
 $ python -m unittest discover -s tests
-Ran 941 tests (skipped=4)
+Ran 945 tests (skipped=4)
 OK
 ```
 
@@ -1479,6 +1479,7 @@ JSON roundtrip）。
 |---|---|---|---|---|---|---|
 | `demo/corpus/snapshot-cybertrack-a1.json` | miclle/cybertrack（CyberTrack-A1，Apache-2.0，commit 14d9c64） | 6 | 119 | 79 | U1 ESP32-S3-WROOM-1-N16R8 | 主控 1｜可分配 23｜信号 30｜错误 0｜警告 5｜未解析 1 |
 | `demo/corpus/snapshot-robot-esp32s3.json` | UnCrash-ORG/esp32_s3_central_control（Robot，commit ebcaadc） | 2 | 80 | 63 | U2 ESP32-S3-WROOM-1U-N4 | 主控 1｜可分配 27｜信号 36｜错误 0｜警告 6｜未解析 2 |
+| `demo/corpus/snapshot-maze-car.json` | NewbieXvwu/maze-car（MIT，commit 见仓库） | 1 | 12 | 27 | U1 EA_AGENT__ESP32_S3_MOD | 主控 1｜可分配 19｜信号 19｜错误 0｜警告 0｜未解析 0 |
 
 两份都用 `easyeda capture --all-pages --with-pcb` 从嘉立创EDA 4.1.123 + CLI 1.25.2 现场抓取，网络成员来自真实网表。
 
@@ -1500,3 +1501,7 @@ CyberTrack 还跑了一遍 `compare_pcb`：0 条冲突（板上网络与原理�
 `Enter-tainer/gps_tracker`（Apache-2.0，NRF52840 GPS tracker，5 页）抓取时停在
 「位号 C2 在不同图页对应两个 primitiveId」——工具没有静默二选一，拒绝合并并给出改位号的提示。
 这是预期行为，不把它塞进语料库。
+
+### maze-car：PCB 未导入网表时如实记录
+
+`NewbieXvwu/maze-car`（MIT，第九届长安大学迷宫智能小车大赛参赛车，ESP32-S3 + TB6612 + 3×VL53L0X + MPU6050）只有 1 页 12 器件 27 网络，全是模块级器件（`EA_AGENT__*`，由仓库 layout.py 生成 EDA 工程）。它的 PCB 焊盘上没有任何网络——板未导入网表，工具把 `pcb.available=false` 与原因写进快照笔记，不假装有 PCB 对账；gen 仍正常出 19 个可分配脚 / 19 根信号的头文件（86 行）。

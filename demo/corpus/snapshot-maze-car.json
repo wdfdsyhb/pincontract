@@ -1,0 +1,904 @@
+{
+  "result": {
+    "componentCount": 12,
+    "components": [
+      {
+        "componentType": "part",
+        "designator": "BT1",
+        "footprint": {
+          "uuid": ""
+        },
+        "name": "EA_AGENT__BATTERY",
+        "pins": [
+          {
+            "name": "+",
+            "net": "VBAT",
+            "number": "+"
+          },
+          {
+            "name": "-",
+            "net": "GND",
+            "number": "-"
+          }
+        ],
+        "primitiveId": "7d1aa817768fdc03",
+        "supplierId": "",
+        "uniqueId": "gge1",
+        "x": 140,
+        "y": 730,
+        "nameSource": "sch list component.name"
+      },
+      {
+        "componentType": "part",
+        "designator": "J1",
+        "footprint": {
+          "uuid": ""
+        },
+        "name": "EA_AGENT__MOTOR_L_CONN",
+        "pins": [
+          {
+            "name": "VCC",
+            "net": "3V3",
+            "number": "VCC"
+          },
+          {
+            "name": "GND",
+            "net": "GND",
+            "number": "GND"
+          },
+          {
+            "name": "M1",
+            "net": "AO1",
+            "number": "M1"
+          },
+          {
+            "name": "M2",
+            "net": "AO2",
+            "number": "M2"
+          },
+          {
+            "name": "C1",
+            "net": "ENC_L_C1",
+            "number": "C1"
+          },
+          {
+            "name": "C2",
+            "net": "ENC_L_C2",
+            "number": "C2"
+          }
+        ],
+        "primitiveId": "c8120f6faeb24b7c",
+        "supplierId": "",
+        "uniqueId": "gge5",
+        "x": 740,
+        "y": 460,
+        "nameSource": "sch list component.name"
+      },
+      {
+        "componentType": "part",
+        "designator": "J2",
+        "footprint": {
+          "uuid": ""
+        },
+        "name": "EA_AGENT__MOTOR_R_CONN",
+        "pins": [
+          {
+            "name": "VCC",
+            "net": "3V3",
+            "number": "VCC"
+          },
+          {
+            "name": "GND",
+            "net": "GND",
+            "number": "GND"
+          },
+          {
+            "name": "M1",
+            "net": "BO1",
+            "number": "M1"
+          },
+          {
+            "name": "M2",
+            "net": "BO2",
+            "number": "M2"
+          },
+          {
+            "name": "C1",
+            "net": "ENC_R_C1",
+            "number": "C1"
+          },
+          {
+            "name": "C2",
+            "net": "ENC_R_C2",
+            "number": "C2"
+          }
+        ],
+        "primitiveId": "2257b044670da16e",
+        "supplierId": "",
+        "uniqueId": "gge6",
+        "x": 740,
+        "y": 340,
+        "nameSource": "sch list component.name"
+      },
+      {
+        "componentType": "part",
+        "designator": "SW1",
+        "footprint": {
+          "uuid": ""
+        },
+        "name": "EA_AGENT__DIP_SW_2",
+        "pins": [
+          {
+            "name": "1",
+            "net": "DIP1",
+            "number": "1"
+          },
+          {
+            "name": "2",
+            "net": "DIP2",
+            "number": "2"
+          },
+          {
+            "name": "1'",
+            "net": "GND",
+            "number": "1'"
+          },
+          {
+            "name": "2'",
+            "net": "GND",
+            "number": "2'"
+          }
+        ],
+        "primitiveId": "3e49701e21129c7a",
+        "supplierId": "",
+        "uniqueId": "gge11",
+        "x": 430,
+        "y": 345,
+        "nameSource": "sch list component.name"
+      },
+      {
+        "componentType": "part",
+        "designator": "SW2",
+        "footprint": {
+          "uuid": ""
+        },
+        "name": "EA_AGENT__START_BTN",
+        "pins": [
+          {
+            "name": "A",
+            "net": "BTN",
+            "number": "A"
+          },
+          {
+            "name": "D",
+            "net": "GND",
+            "number": "D"
+          }
+        ],
+        "primitiveId": "42beca0b69fd497e",
+        "supplierId": "",
+        "uniqueId": "gge12",
+        "x": 430,
+        "y": 245,
+        "nameSource": "sch list component.name"
+      },
+      {
+        "componentType": "part",
+        "designator": "U1",
+        "footprint": {
+          "uuid": ""
+        },
+        "name": "EA_AGENT__ESP32_S3_MOD",
+        "pins": [
+          {
+            "name": "3V3",
+            "net": "3V3",
+            "number": "3V3"
+          },
+          {
+            "name": "5Vin",
+            "net": "5V",
+            "number": "5Vin"
+          },
+          {
+            "name": "GND",
+            "net": "GND",
+            "number": "GND"
+          },
+          {
+            "name": "IO42",
+            "net": "SCL",
+            "number": "IO42"
+          },
+          {
+            "name": "IO41",
+            "net": "SDA",
+            "number": "IO41"
+          },
+          {
+            "name": "IO40",
+            "net": "XSHUT_L",
+            "number": "IO40"
+          },
+          {
+            "name": "IO39",
+            "net": "XSHUT_F",
+            "number": "IO39"
+          },
+          {
+            "name": "IO38",
+            "net": "XSHUT_R",
+            "number": "IO38"
+          },
+          {
+            "name": "IO47",
+            "net": "DIP1",
+            "number": "IO47"
+          },
+          {
+            "name": "IO21",
+            "net": "DIP2",
+            "number": "IO21"
+          },
+          {
+            "name": "IO2",
+            "net": "BTN",
+            "number": "IO2"
+          },
+          {
+            "name": "IO4",
+            "net": "PWMA",
+            "number": "IO4"
+          },
+          {
+            "name": "IO5",
+            "net": "AIN2",
+            "number": "IO5"
+          },
+          {
+            "name": "IO6",
+            "net": "AIN1",
+            "number": "IO6"
+          },
+          {
+            "name": "IO7",
+            "net": "STBY",
+            "number": "IO7"
+          },
+          {
+            "name": "IO15",
+            "net": "BIN1",
+            "number": "IO15"
+          },
+          {
+            "name": "IO16",
+            "net": "BIN2",
+            "number": "IO16"
+          },
+          {
+            "name": "IO17",
+            "net": "PWMB",
+            "number": "IO17"
+          },
+          {
+            "name": "IO9",
+            "net": "ENC_L_C2",
+            "number": "IO9"
+          },
+          {
+            "name": "IO10",
+            "net": "ENC_L_C1",
+            "number": "IO10"
+          },
+          {
+            "name": "IO13",
+            "net": "ENC_R_C2",
+            "number": "IO13"
+          },
+          {
+            "name": "IO14",
+            "net": "ENC_R_C1",
+            "number": "IO14"
+          }
+        ],
+        "primitiveId": "163682faa517c6df",
+        "supplierId": "",
+        "uniqueId": "gge3",
+        "x": 430,
+        "y": 540,
+        "nameSource": "sch list component.name"
+      },
+      {
+        "componentType": "part",
+        "designator": "U2",
+        "footprint": {
+          "uuid": ""
+        },
+        "name": "EA_AGENT__TB6612_MOD",
+        "pins": [
+          {
+            "name": "VM",
+            "net": "VBAT",
+            "number": "VM"
+          },
+          {
+            "name": "VCC",
+            "net": "3V3",
+            "number": "VCC"
+          },
+          {
+            "name": "GND",
+            "net": "GND",
+            "number": "GND"
+          },
+          {
+            "name": "AO1",
+            "net": "AO1",
+            "number": "AO1"
+          },
+          {
+            "name": "AO2",
+            "net": "AO2",
+            "number": "AO2"
+          },
+          {
+            "name": "BO1",
+            "net": "BO1",
+            "number": "BO1"
+          },
+          {
+            "name": "BO2",
+            "net": "BO2",
+            "number": "BO2"
+          },
+          {
+            "name": "PWMA",
+            "net": "PWMA",
+            "number": "PWMA"
+          },
+          {
+            "name": "AIN2",
+            "net": "AIN2",
+            "number": "AIN2"
+          },
+          {
+            "name": "AIN1",
+            "net": "AIN1",
+            "number": "AIN1"
+          },
+          {
+            "name": "STBY",
+            "net": "STBY",
+            "number": "STBY"
+          },
+          {
+            "name": "BIN1",
+            "net": "BIN1",
+            "number": "BIN1"
+          },
+          {
+            "name": "BIN2",
+            "net": "BIN2",
+            "number": "BIN2"
+          },
+          {
+            "name": "PWMB",
+            "net": "PWMB",
+            "number": "PWMB"
+          }
+        ],
+        "primitiveId": "a5b51d62dc565ec3",
+        "supplierId": "",
+        "uniqueId": "gge4",
+        "x": 740,
+        "y": 600,
+        "nameSource": "sch list component.name"
+      },
+      {
+        "componentType": "part",
+        "designator": "U3",
+        "footprint": {
+          "uuid": ""
+        },
+        "name": "EA_AGENT__MPU6050_MOD",
+        "pins": [
+          {
+            "name": "VCC",
+            "net": "3V3",
+            "number": "VCC"
+          },
+          {
+            "name": "GND",
+            "net": "GND",
+            "number": "GND"
+          },
+          {
+            "name": "SCL",
+            "net": "SCL",
+            "number": "SCL"
+          },
+          {
+            "name": "SDA",
+            "net": "SDA",
+            "number": "SDA"
+          }
+        ],
+        "primitiveId": "31b0e3ff4b0ea7e2",
+        "supplierId": "",
+        "uniqueId": "gge7",
+        "x": 1010,
+        "y": 720,
+        "nameSource": "sch list component.name"
+      },
+      {
+        "componentType": "part",
+        "designator": "U4",
+        "footprint": {
+          "uuid": ""
+        },
+        "name": "EA_AGENT__VL53L0X_L_MOD",
+        "pins": [
+          {
+            "name": "VIN",
+            "net": "3V3",
+            "number": "VIN"
+          },
+          {
+            "name": "GND",
+            "net": "GND",
+            "number": "GND"
+          },
+          {
+            "name": "SCL",
+            "net": "SCL",
+            "number": "SCL"
+          },
+          {
+            "name": "SDA",
+            "net": "SDA",
+            "number": "SDA"
+          },
+          {
+            "name": "XSHUT",
+            "net": "XSHUT_L",
+            "number": "XSHUT"
+          }
+        ],
+        "primitiveId": "0dd96f1fa68a132c",
+        "supplierId": "",
+        "uniqueId": "gge8",
+        "x": 1010,
+        "y": 620,
+        "nameSource": "sch list component.name"
+      },
+      {
+        "componentType": "part",
+        "designator": "U5",
+        "footprint": {
+          "uuid": ""
+        },
+        "name": "EA_AGENT__VL53L0X_F_MOD",
+        "pins": [
+          {
+            "name": "VIN",
+            "net": "3V3",
+            "number": "VIN"
+          },
+          {
+            "name": "GND",
+            "net": "GND",
+            "number": "GND"
+          },
+          {
+            "name": "SCL",
+            "net": "SCL",
+            "number": "SCL"
+          },
+          {
+            "name": "SDA",
+            "net": "SDA",
+            "number": "SDA"
+          },
+          {
+            "name": "XSHUT",
+            "net": "XSHUT_F",
+            "number": "XSHUT"
+          }
+        ],
+        "primitiveId": "ca64583b5a5c0800",
+        "supplierId": "",
+        "uniqueId": "gge9",
+        "x": 1010,
+        "y": 530,
+        "nameSource": "sch list component.name"
+      },
+      {
+        "componentType": "part",
+        "designator": "U6",
+        "footprint": {
+          "uuid": ""
+        },
+        "name": "EA_AGENT__VL53L0X_R_MOD",
+        "pins": [
+          {
+            "name": "VIN",
+            "net": "3V3",
+            "number": "VIN"
+          },
+          {
+            "name": "GND",
+            "net": "GND",
+            "number": "GND"
+          },
+          {
+            "name": "SCL",
+            "net": "SCL",
+            "number": "SCL"
+          },
+          {
+            "name": "SDA",
+            "net": "SDA",
+            "number": "SDA"
+          },
+          {
+            "name": "XSHUT",
+            "net": "XSHUT_R",
+            "number": "XSHUT"
+          }
+        ],
+        "primitiveId": "5805ca125622d121",
+        "supplierId": "",
+        "uniqueId": "gge10",
+        "x": 1010,
+        "y": 440,
+        "nameSource": "sch list component.name"
+      },
+      {
+        "componentType": "part",
+        "designator": "U7",
+        "footprint": {
+          "uuid": ""
+        },
+        "name": "EA_AGENT__BUCK_5V",
+        "pins": [
+          {
+            "name": "IN+",
+            "net": "VBAT",
+            "number": "IN+"
+          },
+          {
+            "name": "IN-",
+            "net": "GND",
+            "number": "IN-"
+          },
+          {
+            "name": "OUT+",
+            "net": "5V",
+            "number": "OUT+"
+          },
+          {
+            "name": "OUT-",
+            "net": "GND",
+            "number": "OUT-"
+          }
+        ],
+        "primitiveId": "e1830dda9d3c8511",
+        "supplierId": "",
+        "uniqueId": "gge2",
+        "x": 140,
+        "y": 620,
+        "nameSource": "sch list component.name"
+      }
+    ],
+    "nets": [
+      {
+        "net": "3V3",
+        "pins": [
+          "U2.VCC",
+          "J1.VCC",
+          "J2.VCC",
+          "U3.VCC",
+          "U4.VIN",
+          "U5.VIN",
+          "U6.VIN",
+          "U1.3V3"
+        ],
+        "degree": 8,
+        "isGlobal": true
+      },
+      {
+        "net": "5V",
+        "pins": [
+          "U7.OUT+",
+          "U1.5Vin"
+        ],
+        "degree": 2,
+        "isGlobal": true
+      },
+      {
+        "net": "AIN1",
+        "pins": [
+          "U2.AIN1",
+          "U1.IO6"
+        ],
+        "degree": 2,
+        "isGlobal": false
+      },
+      {
+        "net": "AIN2",
+        "pins": [
+          "U2.AIN2",
+          "U1.IO5"
+        ],
+        "degree": 2,
+        "isGlobal": false
+      },
+      {
+        "net": "AO1",
+        "pins": [
+          "U2.AO1",
+          "J1.M1"
+        ],
+        "degree": 2,
+        "isGlobal": false
+      },
+      {
+        "net": "AO2",
+        "pins": [
+          "U2.AO2",
+          "J1.M2"
+        ],
+        "degree": 2,
+        "isGlobal": false
+      },
+      {
+        "net": "BIN1",
+        "pins": [
+          "U2.BIN1",
+          "U1.IO15"
+        ],
+        "degree": 2,
+        "isGlobal": false
+      },
+      {
+        "net": "BIN2",
+        "pins": [
+          "U2.BIN2",
+          "U1.IO16"
+        ],
+        "degree": 2,
+        "isGlobal": false
+      },
+      {
+        "net": "BO1",
+        "pins": [
+          "U2.BO1",
+          "J2.M1"
+        ],
+        "degree": 2,
+        "isGlobal": false
+      },
+      {
+        "net": "BO2",
+        "pins": [
+          "U2.BO2",
+          "J2.M2"
+        ],
+        "degree": 2,
+        "isGlobal": false
+      },
+      {
+        "net": "BTN",
+        "pins": [
+          "U1.IO2",
+          "SW2.A"
+        ],
+        "degree": 2,
+        "isGlobal": false
+      },
+      {
+        "net": "DIP1",
+        "pins": [
+          "U1.IO47",
+          "SW1.1"
+        ],
+        "degree": 2,
+        "isGlobal": false
+      },
+      {
+        "net": "DIP2",
+        "pins": [
+          "U1.IO21",
+          "SW1.2"
+        ],
+        "degree": 2,
+        "isGlobal": false
+      },
+      {
+        "net": "ENC_L_C1",
+        "pins": [
+          "J1.C1",
+          "U1.IO10"
+        ],
+        "degree": 2,
+        "isGlobal": false
+      },
+      {
+        "net": "ENC_L_C2",
+        "pins": [
+          "J1.C2",
+          "U1.IO9"
+        ],
+        "degree": 2,
+        "isGlobal": false
+      },
+      {
+        "net": "ENC_R_C1",
+        "pins": [
+          "J2.C1",
+          "U1.IO14"
+        ],
+        "degree": 2,
+        "isGlobal": false
+      },
+      {
+        "net": "ENC_R_C2",
+        "pins": [
+          "J2.C2",
+          "U1.IO13"
+        ],
+        "degree": 2,
+        "isGlobal": false
+      },
+      {
+        "net": "GND",
+        "pins": [
+          "BT1.-",
+          "U7.IN-",
+          "U7.OUT-",
+          "U2.GND",
+          "J1.GND",
+          "J2.GND",
+          "U3.GND",
+          "U4.GND",
+          "U5.GND",
+          "U6.GND",
+          "U1.GND",
+          "SW1.1'",
+          "SW1.2'",
+          "SW2.D"
+        ],
+        "degree": 14,
+        "isGlobal": true
+      },
+      {
+        "net": "PWMA",
+        "pins": [
+          "U2.PWMA",
+          "U1.IO4"
+        ],
+        "degree": 2,
+        "isGlobal": false
+      },
+      {
+        "net": "PWMB",
+        "pins": [
+          "U2.PWMB",
+          "U1.IO17"
+        ],
+        "degree": 2,
+        "isGlobal": false
+      },
+      {
+        "net": "SCL",
+        "pins": [
+          "U3.SCL",
+          "U4.SCL",
+          "U5.SCL",
+          "U6.SCL",
+          "U1.IO42"
+        ],
+        "degree": 5,
+        "isGlobal": false
+      },
+      {
+        "net": "SDA",
+        "pins": [
+          "U3.SDA",
+          "U4.SDA",
+          "U5.SDA",
+          "U6.SDA",
+          "U1.IO41"
+        ],
+        "degree": 5,
+        "isGlobal": false
+      },
+      {
+        "net": "STBY",
+        "pins": [
+          "U2.STBY",
+          "U1.IO7"
+        ],
+        "degree": 2,
+        "isGlobal": false
+      },
+      {
+        "net": "VBAT",
+        "pins": [
+          "BT1.+",
+          "U7.IN+",
+          "U2.VM"
+        ],
+        "degree": 3,
+        "isGlobal": true
+      },
+      {
+        "net": "XSHUT_F",
+        "pins": [
+          "U5.XSHUT",
+          "U1.IO39"
+        ],
+        "degree": 2,
+        "isGlobal": false
+      },
+      {
+        "net": "XSHUT_L",
+        "pins": [
+          "U4.XSHUT",
+          "U1.IO40"
+        ],
+        "degree": 2,
+        "isGlobal": false
+      },
+      {
+        "net": "XSHUT_R",
+        "pins": [
+          "U6.XSHUT",
+          "U1.IO38"
+        ],
+        "degree": 2,
+        "isGlobal": false
+      }
+    ],
+    "netCount": 27,
+    "netlistAvailable": true,
+    "floatingPins": [],
+    "floatingPinCount": 0,
+    "check": {
+      "findings": [],
+      "passed": true,
+      "summary": {
+        "componentsWithFloating": 0,
+        "danglingWires": 0,
+        "floatingPins": 0,
+        "geomNetMismatches": 0,
+        "multiNetWires": 0,
+        "netMarkerMismatches": 0,
+        "polarityConventionOutliers": 0,
+        "total": 0,
+        "wireContacts": 0,
+        "wireCrossings": 0,
+        "wireOverPins": 0,
+        "zeroLengthWires": 0
+      }
+    },
+    "mergedPages": 1,
+    "pages": [
+      "d775a916e1daae2a"
+    ],
+    "page": "1 页合并：d775a916e1daae2a",
+    "project": "maze-car",
+    "pcb": {
+      "available": false,
+      "note": "pcb dump 的焊盘上没有任何网络（板未导入网表）"
+    }
+  },
+  "context": {
+    "projectUuid": "9293106c671bd59f698a99891d29e405dcd7fffee121aa5de963d26bf6f69c24",
+    "projectName": "maze-car",
+    "documentUuid": "d775a916e1daae2a",
+    "documentType": "schematic",
+    "tabId": "d775a916e1daae2a@9293106c671bd59f698a99891d29e405dcd7fffee121aa5de963d26bf6f69c24",
+    "pageVisibility": "hidden"
+  }
+}

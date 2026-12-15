@@ -11,11 +11,15 @@
   gen 27 可分配 / 36 信号 / 0 错误 / 6 警告 / 2 未解析。**它的 PCB 比原理图旧**：compare_pcb 如实报
   10 条网络板上缺 + 5 条成员不一致，测试把这个数字锁死，不藏起来。
 
+- **maze-car**（NewbieXvwu/maze-car，MIT，1 页）：12 器件 / 27 网络 / U1 EA_AGENT__ESP32_S3_MOD，
+  19 可分配 / 19 信号 / 0 错误 / 0 警告 / 0 未解析。这块板由仓库 layout.py 生成，PCB 焊盘上没有网络（板未导入网表），
+  快照如实写 pcb.available=false 与原因，不假装对账。
+
 边界一例：`Enter-tainer/gps_tracker`（Apache-2.0，5 页）抓取时工具拒绝合并——位号 C2 在不同图页对应
 两个 primitiveId，按设计不静默二选一。这是对的，不为了凑语料去绕。
 
 快照落在 `demo/corpus/`，回归测试 `tests/test_real_corpus.py` 12 条；四份语料（含原本三份）之外
-文档里所有测试数同步到 941（937 passed + 4 skipped）。
+文档里所有测试数同步到 945（941 passed + 4 skipped）。
 
 ## 第三十二轮：复审再挑六条，一条都不留在「已知问题」里（v0.28.0）
 
@@ -80,13 +84,13 @@ CI 的 test job 在 `check_fresh` 后接一个 `check_docs` 步骤，从此数�
 
 | 项 | 值 |
 |---|---|
-| 测试 | 937 passed / 4 skipped / 257 subtests（收集 941 条，+32） |
+| 测试 | 941 passed / 4 skipped / 257 subtests（收集 945 条，+36） |
 | 新测试 | `tests/test_round32_review.py` 20 条（碰撞、写回语义、反向网表、排针 MCP、极性 fact、家族覆盖、元数据、编译门禁助手） |
 | 诊断码 | 64（63 → 64，新增 FAMILY_UNCOVERED） |
 | 规则表 | familyRules 10 条，四组规则全部带 source/version/appliesTo/exceptions |
 | 编译门禁 | --pio 本机实测 3/3 通过（header/zephyr/pio）；Zephyr 层是符号级 C 语法门禁，不是 west build |
 | 版本 | 0.28.1（包、action.yml、README badge、CAPABILITY） |
-| 公开工程语料 | +2 份：CyberTrack-A1（6 页 119 器件 79 网络，0 PCB 冲突）、Robot（2 页 80 器件 63 网络，PCB 旧于原理图如实报 15 error）；gps_tracker 因跨页重复位号 C2 被工具拒绝 |
+| 公开工程语料 | +3 份：CyberTrack-A1（6 页 119 器件 79 网络，0 PCB 冲突）、Robot（2 页 80 器件 63 网络，PCB 旧于原理图如实报 15 error）、maze-car（1 页 12 器件 27 网络，PCB 未导入网表如实记录）；gps_tracker 因跨页重复位号 C2 被工具拒绝 |
 
 ## 第三十一轮：别人替我挑毛病，我把它变成回归用例（v0.27.0）
 
