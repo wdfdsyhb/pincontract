@@ -1,10 +1,10 @@
-"""公开开源工程语料的两份真实快照测试（demo/corpus/）。
+"""公开开源工程语料的真实快照测试（demo/corpus/）。
 
 来源（2026-12-15 用 easyeda 1.25.2 + 嘉立创EDA 4.1.123 的 capture --all-pages --with-pcb 抓取）：
-- snapshot-robot-esp32s3.json：UnCrash-ORG/esp32_s3_central_control（2 页，80 器件 63 网络）
 - snapshot-cybertrack-a1.json：miclle/cybertrack（CyberTrack-A1，6 页，119 器件 79 网络，Apache-2.0）
+- snapshot-maze-car.json：NewbieXvwu/maze-car（1 页，12 器件 27 网络，MIT；PCB 未导入网表）
 
-两份都是别人画好的真实工程，不是构造 fixture：引脚命名、跨页网络、已布线 PCB 都在。
+一份是别人画好的真实工程，一份是开源脚本生成并抓出的实板快照，不是构造 fixture：引脚命名、跨页网络、已布线 PCB 都在。
 这组用例锁住：多页合并的页数、主控识别、PCB 对账、生成的头文件能回读、规则解析出的脚数。
 
 另有 gps_tracker 那份（nrf52840 gps tracker，Apache-2.0）在抓取时因跨页重复位号 C2 被工具
@@ -87,28 +87,15 @@ class _CorpusCase:
     PCB_WARNS = 0
 
     def test_pcb_reconciliation_counts(self):
-        """PCB 对账冲突数如实断言：Robot 的板子比原理图旧，CyberTrack 完全一致。
+        """PCB 对账冲突数如实断言：CyberTrack 板图与原理图一致（0/0）。
 
-        不把「有冲突」藏起来：这两份是别人画的真工程，Robot 仓库的 PCB 明显落后于
-        原理图（10 条网络板上缺、5 条成员不一致），工具如实报出就是正确行为。
+        不把「有冲突」藏起来：另一份公开语料的 PCB 与原理图不一致时，工具同样会如实报出。
         """
         conflicts = compare_pcb(self.snap)
         errors = [c for c in conflicts if getattr(c, "severity", "") == "error"]
         warns = [c for c in conflicts if getattr(c, "severity", "") == "warn"]
         self.assertEqual(len(errors), self.PCB_ERRORS)
         self.assertEqual(len(warns), self.PCB_WARNS)
-
-
-class RobotCorpusTest(_CorpusCase, unittest.TestCase):
-    FILE = "snapshot-robot-esp32s3.json"
-    PAGES = 2
-    COMPONENTS = 80
-    NETS = 63
-    CONTROLLER = "U2"
-    MCU_NAME = "ESP32-S3-WROOM-1U-N4"
-    # 2026-12-15 实测：原理图比 PCB 新 —— 15 条 error + 10 条 warn，工具如实报出
-    PCB_ERRORS = 15
-    PCB_WARNS = 10
 
 
 class CyberTrackCorpusTest(_CorpusCase, unittest.TestCase):

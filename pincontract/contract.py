@@ -619,17 +619,18 @@ def _terminal_kinds(net_name: str, snapshot: Snapshot, depth: int = 0) -> set:
     return kinds
 
 
-def _led_polarity(pin_net: str, snapshot: Snapshot, depth: int = 0) -> str | None:
-    """从拓扑推出主控脚的有效电平。推不出返回 None（不猜）。
+def _led_polarity_candidates(pin_net: str, snapshot: Snapshot, depth: int = 0) -> set:
+    """从主控脚的网络出发，收集拓扑能推出来的全部有效电平（高 / 低）。
 
-    从主控脚的网络出发，直接或串一只限流电阻找到 2 脚 LED：
-    - 阳极在这条链上、阴极最终接地 → 输出高点亮 → GPIO_ACTIVE_HIGH；
-    - 阴极在这条链上、阳极最终接正电源轨 → 输出低点亮 → GPIO_ACTIVE_LOW。
-    反接、推挽双方都接电源这类推不出的拓扑返回 None，交给 polarityHints 或标 assumption。
+    不遇到第一个就下结论：同一条网络上可能挂着两只接法相反的 LED，
+    一只阳极接脚、阴极接地（高有效），另一只阴极接脚、阳极接正电源（低有效）。
+    这种拓扑本身自相矛盾，推不出唯一极性——调用方看集合大小：1 个才是事实，
+    2 个就是冲突，交给人工确认。
     """
+    found = set()
     net = snapshot.net(pin_net)
     if net is None:
-        return None
+        return found
     for member in net.pins:
         if "." not in member:
             continue
@@ -651,17 +652,23 @@ def _led_polarity(pin_net: str, snapshot: Snapshot, depth: int = 0) -> str | Non
                 continue
             if anode.net == pin_net and cathode.net:
                 if "ground" in _terminal_kinds(cathode.net, snapshot):
-                    return "GPIO_ACTIVE_HIGH"
+                    found.add("GPIO_ACTIVE_HIGH")
             if cathode.net == pin_net and anode.net:
                 if "positive" in _terminal_kinds(anode.net, snapshot):
-                    return "GPIO_ACTIVE_LOW"
+                    found.add("GPIO_ACTIVE_LOW")
             continue
         if _is_series_resistor(comp) and depth < 2:
             for p in comp.pins:
                 if p.net and p.net != pin_net:
-                    found = _led_polarity(p.net, snapshot, depth + 1)
-                    if found:
-                        return found
+                    found |= _led_polarity_candidates(p.net, snapshot, depth + 1)
+    return found
+
+
+def _led_polarity(pin_net: str, snapshot: Snapshot, depth: int = 0) -> str | None:
+    """从拓扑推出主控脚的有效电平；推不出或有矛盾都返回 None（不猜）。"""
+    cands = _led_polarity_candidates(pin_net, snapshot, depth)
+    if len(cands) == 1:
+        return next(iter(cands))
     return None
 
 
@@ -847,9 +854,22 @@ def build_contract(
             # 都没有就留空，由导出器猜并标成 assumption——猜出来的东西不能长着事实的脸。
             polarity: str | None = None
             polarity_basis = ""
-            fact = _led_polarity(pin.net or "", snapshot) if pin.net else None
-            if fact:
-                polarity, polarity_basis = fact, "fact"
+            cands = _led_polarity_candidates(pin.net or "", snapshot) if pin.net else set()
+            if len(cands) == 1:
+                polarity, polarity_basis = next(iter(cands)), "fact"
+            elif len(cands) > 1:
+                # 拓扑自相矛盾：不拿先遇到的那只 LED 当事实，也不退回规则表硬套，
+                # 留空并报一条 warn，让导出器按 assumption 标出来。
+                issues.append(
+                    Issue(
+                        code="POLARITY_CONFLICT",
+                        severity="warn",
+                        subject=pin.net or f"{comp.designator}.{pin.number}",
+                        message="网络 {} 上挂着接法相反的单向器件（既推得出高有效也推得出低有效），{}：拓扑极性冲突，需人工确认".format(
+                            pin.net, comp.designator + "." + pin.number),
+                        fix="核对同一网络上 LED/二极管的阳极阴极方向与限流电阻；改原理图消除矛盾后重抓快照",
+                    )
+                )
             else:
                 polarity, _why = rules.polarity_of(pin.net or "")
                 if polarity:

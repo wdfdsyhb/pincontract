@@ -173,6 +173,71 @@ class PolarityFactTest(unittest.TestCase):
         self.assertEqual("GPIO_ACTIVE_LOW", by_net["RESET"]["polarity"])
         self.assertEqual("rule", by_net["LED_STATUS"]["polarityBasis"])
 
+    def _conflict_doc(self):
+        """同一网络上挂两只接法相反的 LED：D1 高有效、D2 低有效，拓扑自相矛盾。"""
+        doc = _doc({"4": ("IO4", "LED_BOTH")})
+        doc["result"]["components"].extend([
+            {"designator": "D1", "primitiveId": "pd1", "componentType": "part",
+             "name": "LED_Red", "footprint": "LED_SMD:LED_0603",
+             "pins": [{"number": "1", "name": "A", "net": "LED_BOTH"},
+                      {"number": "2", "name": "K", "net": "GND"}]},
+            {"designator": "D2", "primitiveId": "pd2", "componentType": "part",
+             "name": "LED_Green", "footprint": "LED_SMD:LED_0603",
+             "pins": [{"number": "1", "name": "A", "net": "3V3"},
+                      {"number": "2", "name": "K", "net": "LED_BOTH"}]},
+        ])
+        doc["result"]["nets"] = [
+            {"net": "LED_BOTH", "pins": ["U1.4", "D1.1", "D2.2"], "degree": 3, "isGlobal": False},
+            {"net": "GND", "pins": ["D1.2"], "degree": 1, "isGlobal": True},
+            {"net": "3V3", "pins": ["D2.1"], "degree": 1, "isGlobal": True},
+        ]
+        return doc
+
+    def test_opposite_leds_on_same_net_is_not_fact(self):
+        """同网双 LED 反向接法：高、低都推得出来，不能拿先遇到的那只当事实。"""
+        con = build_contract(parse_snapshot(self._conflict_doc(), project="t"), RULES)
+        d = con.to_dict()
+        pin = next(p for p in d["controllers"][0]["pins"] if p.get("net") == "LED_BOTH")
+        self.assertIsNone(pin["polarity"], "拓扑矛盾时极性留空")
+        self.assertEqual("", pin["polarityBasis"])
+        self.assertNotIn("fact", [i["code"] for i in d["issues"]])
+
+    def test_opposite_leds_warn_polarity_conflict(self):
+        con = build_contract(parse_snapshot(self._conflict_doc(), project="t"), RULES)
+        issues = [i for i in con.to_dict()["issues"] if i["code"] == "POLARITY_CONFLICT"]
+        self.assertEqual(1, len(issues))
+        self.assertEqual("warn", issues[0]["severity"])
+        self.assertEqual("LED_BOTH", issues[0]["subject"])
+        self.assertIn("需人工确认", issues[0]["message"])
+        self.assertIn("拓扑极性冲突", issues[0]["message"])
+
+    def test_opposite_leds_overlay_marks_assumption(self):
+        """冲突脚的 overlay 不能冒充事实，也不能冒充规则，只能标成猜的。"""
+        over = render_zephyr_overlay(build_contract(
+            parse_snapshot(self._conflict_doc(), project="t"), RULES))
+        self.assertIn("按网络名猜的", over)
+        self.assertIn("led_both", over)
+
+    def test_same_direction_two_leds_still_fact(self):
+        """同向的并联 LED（都阳极接脚、都阴极接地）不冲突，仍是 fact。"""
+        doc = _doc({"4": ("IO4", "LED_BOTH")})
+        for desig in ("D1", "D2"):
+            doc["result"]["components"].append({
+                "designator": desig, "primitiveId": "p" + desig, "componentType": "part",
+                "name": "LED_Red", "footprint": "LED_SMD:LED_0603",
+                "pins": [{"number": "1", "name": "A", "net": "LED_BOTH"},
+                         {"number": "2", "name": "K", "net": "GND"}]})
+        doc["result"]["nets"] = [
+            {"net": "LED_BOTH", "pins": ["U1.4", "D1.1", "D2.1"], "degree": 3, "isGlobal": False},
+            {"net": "GND", "pins": ["D1.2", "D2.2"], "degree": 2, "isGlobal": True},
+        ]
+        con = build_contract(parse_snapshot(doc, project="t"), RULES)
+        d = con.to_dict()
+        pin = next(p for p in d["controllers"][0]["pins"] if p.get("net") == "LED_BOTH")
+        self.assertEqual("GPIO_ACTIVE_HIGH", pin["polarity"])
+        self.assertEqual("fact", pin["polarityBasis"])
+        self.assertNotIn("POLARITY_CONFLICT", [i["code"] for i in d["issues"]])
+
     def test_led_without_known_other_side_is_not_fact(self):
         doc = _doc({"4": ("IO4", "LED_CTRL")})
         doc["result"]["components"].append({

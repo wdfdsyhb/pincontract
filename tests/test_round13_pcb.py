@@ -182,7 +182,7 @@ class ErrorTableTest(unittest.TestCase):
         #          PIN_REMOVED/PIN_NET_CHANGED/UNATTRIBUTED）
         # 63 → 64（第三十二轮：复审修复。FAMILY_UNCOVERED——未覆盖家族不再被
         #          别的家族规则误配走，契约里明确报出来）
-        self.assertEqual(len(_TABLE), 64)
+        self.assertEqual(len(_TABLE), 65)
 
 
 if __name__ == "__main__":

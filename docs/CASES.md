@@ -1,8 +1,8 @@
 # 测试案例包（对应立项反馈：独立案例 + 复现命令 + 运行结果 + 异常处理证据）
 
 以下输出为 2026-12-07 起在仓库根目录陆续实测采集（C23 为 2026-12-13，C24 为 2026-12-13），非构造文本；退出码为命令本身返回值。
-测试版本：`python -m pincontract --version` = pincontract 0.28.1（commit 随本轮改动更新）。
-单元测试 945 条全绿（其中 4 条 bash 行为用例在本机 WSL 环境自动跳过，CI 的 ubuntu 真跑）：`python -m unittest discover -s tests`。
+测试版本：`python -m pincontract --version` = pincontract 0.28.2（commit 随本轮改动更新）。
+单元测试 943 条全绿（其中 4 条 bash 行为用例在本机 WSL 环境自动跳过，CI 的 ubuntu 真跑）：`python -m unittest discover -s tests`。
 
 ## 案例矩阵
 
@@ -124,7 +124,7 @@ pincontract capture 在打开的嘉立创EDA工程上现场跑过 `sch read` →
 
 ```
 $ python -m unittest discover -s tests
-Ran 945 tests (skipped=4)
+Ran 943 tests (skipped=4)
 OK
 ```
 
@@ -1471,14 +1471,13 @@ HeaderPortFilter（`--port` 过滤、未知位号报 `HEADER_NOT_FOUND`、未选
 JSON roundtrip）。
 
 
-## C25 公开工程语料：别人画的两块 ESP32-S3 真板
+## C25 公开工程语料：一块别人画的板 + 一块脚本生成的小车板
 
-2026-12-15 从 GitHub 公开仓库抓的两份真实工程（Apache-2.0 / 无显式许可证，仅作本地验证与回归夹具）：
+2026-12-15 从 GitHub 公开仓库抓的两份真实工程（Apache-2.0 / MIT，仅作回归夹具）：
 
 | 快照 | 来源 | 页数 | 器件 | 网络 | 主控 | gen 摘要 |
 |---|---|---|---|---|---|---|
 | `demo/corpus/snapshot-cybertrack-a1.json` | miclle/cybertrack（CyberTrack-A1，Apache-2.0，commit 14d9c64） | 6 | 119 | 79 | U1 ESP32-S3-WROOM-1-N16R8 | 主控 1｜可分配 23｜信号 30｜错误 0｜警告 5｜未解析 1 |
-| `demo/corpus/snapshot-robot-esp32s3.json` | UnCrash-ORG/esp32_s3_central_control（Robot，commit ebcaadc） | 2 | 80 | 63 | U2 ESP32-S3-WROOM-1U-N4 | 主控 1｜可分配 27｜信号 36｜错误 0｜警告 6｜未解析 2 |
 | `demo/corpus/snapshot-maze-car.json` | NewbieXvwu/maze-car（MIT，commit 见仓库） | 1 | 12 | 27 | U1 EA_AGENT__ESP32_S3_MOD | 主控 1｜可分配 19｜信号 19｜错误 0｜警告 0｜未解析 0 |
 
 两份都用 `easyeda capture --all-pages --with-pcb` 从嘉立创EDA 4.1.123 + CLI 1.25.2 现场抓取，网络成员来自真实网表。
@@ -1493,10 +1492,9 @@ $ python -m pincontract check demo/corpus/snapshot-cybertrack-a1.json --firmware
 扫了 34 个引脚宏，发现 0 条差异
 ```
 
-CyberTrack 还跑了一遍 `compare_pcb`：0 条冲突（板上网络与原理图一致）；Robot 的 PCB 比原理图旧，
-工具如实报 15 条 error（10 条网络板上缺、5 条成员不一致），测试 `tests/test_real_corpus.py` 把这个数字锁死。
+CyberTrack 还跑了一遍 `compare_pcb`：0 条冲突（板上网络与原理图一致），测试 `tests/test_real_corpus.py` 把这个数字锁死。
 
-### 边界：第三份 gps_tracker 被拒收
+### 边界：gps_tracker 被拒收
 
 `Enter-tainer/gps_tracker`（Apache-2.0，NRF52840 GPS tracker，5 页）抓取时停在
 「位号 C2 在不同图页对应两个 primitiveId」——工具没有静默二选一，拒绝合并并给出改位号的提示。
@@ -1511,3 +1509,11 @@ CyberTrack 还跑了一遍 `compare_pcb`：0 条冲突（板上网络与原理�
 `KongGeJian/yuj`（GPL-3.0，3 页 158 器件 137 网络，U1 ESP32-S3-WROOM-1-N16R8）在本机抓取并跑通：
 主控 1｜可分配 25｜信号 34｜错误 0｜警告 4（IO15/IO16/IO26/IO27 保留脚被当信号用）｜未解析 0。
 PCB 对账报 3 条 member mismatch：板上缺 LED1（引脚 1/3/4）与 C3（1/2）。因为源仓库是 GPL-3.0、与本仓库 MIT 不兼容，**快照只留在本机验证，不进 demo/corpus/**。
+
+### 已移除：Robot（源仓库无显式许可证）
+
+`UnCrash-ORG/esp32_s3_central_control` 抓取时 2 页 80 器件 63 网络、U2 ESP32-S3-WROOM-1U-N4，
+曾作为第三份语料进过 `demo/corpus/`（6c86e53）。2026-12-15 复核发现源仓库 `license=None`、根目录无
+LICENSE 文件、README 也无许可声明——公开可见不等于获得再分发授权，快照与对应 `RobotCorpusTest`
+已移除，只在本机保留验证副本。该板 PCB 比原理图旧的 15 条 error（10 条网络板上缺 + 5 条成员不一致）
+也随快照一起撤出，不再作为回归断言。
