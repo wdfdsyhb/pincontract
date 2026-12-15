@@ -3,8 +3,8 @@
 - 输入报告：demo/compat/report.json
 - 冲突条数：3
 - API 返回模型版本：glm-4.5-flash
-- 运行版本：pincontract 0.28.2（commit 7da70fc）
-- 时间：2026-12-15T14:44:37
+- 运行版本：pincontract 0.28.2（commit 499e14d）
+- 时间：2026-12-15T14:55:14
 
 ## 模型输出
 
@@ -19,6 +19,6 @@ FIRMWARE_PIN_ON_RESERVED
 建议动作：若这是想复用固定功能脚，明写注释说明；否则换到可分配脚
 
 FIRMWARE_PIN_ON_SPARE
-原理图期望值：U1.4 和 未接网络
+原理图期望值：U1.4 和 无网络
 固件现状：APP_LED_ALT 和 4
 建议动作：确认是有意借用空闲脚就保留（建议注释说明）；否则换到可分配脚或对上网络的宏名
