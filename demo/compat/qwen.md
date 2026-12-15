@@ -3,8 +3,8 @@
 - 输入报告：demo/compat/report.json
 - 冲突条数：3
 - API 返回模型版本：qwen-plus
-- 运行版本：pincontract 0.30.0（commit a31911b）
-- 时间：2026-12-15T20:45:13
+- 运行版本：pincontract 0.31.0（commit 27aef89）
+- 时间：2026-12-15T22:33:56
 
 ## 模型输出
 
