@@ -1505,3 +1505,9 @@ CyberTrack 还跑了一遍 `compare_pcb`：0 条冲突（板上网络与原理�
 ### maze-car：PCB 未导入网表时如实记录
 
 `NewbieXvwu/maze-car`（MIT，第九届长安大学迷宫智能小车大赛参赛车，ESP32-S3 + TB6612 + 3×VL53L0X + MPU6050）只有 1 页 12 器件 27 网络，全是模块级器件（`EA_AGENT__*`，由仓库 layout.py 生成 EDA 工程）。它的 PCB 焊盘上没有任何网络——板未导入网表，工具把 `pcb.available=false` 与原因写进快照笔记，不假装有 PCB 对账；gen 仍正常出 19 个可分配脚 / 19 根信号的头文件（86 行）。
+
+### 本地验证不入库：yuj-core（GPL-3.0）
+
+`KongGeJian/yuj`（GPL-3.0，3 页 158 器件 137 网络，U1 ESP32-S3-WROOM-1-N16R8）在本机抓取并跑通：
+主控 1｜可分配 25｜信号 34｜错误 0｜警告 4（IO15/IO16/IO26/IO27 保留脚被当信号用）｜未解析 0。
+PCB 对账报 3 条 member mismatch：板上缺 LED1（引脚 1/3/4）与 C3（1/2）。因为源仓库是 GPL-3.0、与本仓库 MIT 不兼容，**快照只留在本机验证，不进 demo/corpus/**。
