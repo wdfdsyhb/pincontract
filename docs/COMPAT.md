@@ -12,21 +12,21 @@
 
 | 厂商 | 实测模型 | 运行版本 | commit | 时间 | 机判 |
 |---|---|---|---|---|---|
-| DeepSeek | deepseek-chat（服务端实返 deepseek-flash） | 0.28.2 | 499e14d | 2026-12-15 14:55 | PASS |
-| 阿里通义 | qwen-plus | 0.28.2 | 499e14d | 2026-12-15 14:55 | PASS |
-| 字节豆包 | doubao-seed-2-1-pro-260915 | 0.28.2 | 499e14d | 2026-12-15 14:55 | PASS |
-| 智谱 GLM | glm-4.5-flash | 0.28.2 | 499e14d | 2026-12-15 14:55 | PASS |
+| DeepSeek | deepseek-chat（服务端实返 deepseek-flash） | 0.29.0 | db67005 | 2026-12-15 18:18 | PASS |
+| 阿里通义 | qwen-plus | 0.29.0 | db67005 | 2026-12-15 18:18 | PASS |
+| 字节豆包 | doubao-seed-2-1-pro-260915 | 0.29.0 | db67005 | 2026-12-15 18:18 | PASS |
+| 智谱 GLM | glm-4.5-flash | 0.29.0 | db67005 | 2026-12-15 18:18 | PASS |
 
 历史记录（0.1.0 / c2d9bc1、0.13.0 / 4a3a0ba、0.14.0 / 07d0c60、0.23.0 / 4a3f5c6、
-0.24.0 / 0750ac6、0.25.0 / 28ad928、0.26.0、0.27.0、0.28.0 / ab3dbe1 九轮，四家同样 PASS）保留在各 `demo/compat/*.md` 的 git 历史里；
-本轮是同一作品版本 v0.28.2 下的重跑，四份记录头部由 `explain` 自动写入版本与 commit。
+0.24.0 / 0750ac6、0.25.0 / 28ad928、0.26.0、0.27.0、0.28.0 / ab3dbe1、0.28.2 / 499e14d 十轮，四家同样 PASS）保留在各 `demo/compat/*.md` 的 git 历史里；
+本轮是同一作品版本 v0.29.0 下的重跑，四份记录头部由 `explain` 自动写入版本与 commit。
 
 每份 `demo/compat/*.md` 头部补了同一行；`explain` 现在会自动在结果头写入
 `运行版本：pincontract X.Y.Z（commit xxxx）`，以后重跑不用手填。
 
-## 复跑结果（v0.28.2，2026-12-15 14:53–14:55 已执行）
+## 复跑结果（v0.29.0，2026-12-15 18:18–18:19 已执行）
 
-兼容性加分条款要求「同一作品版本」。四家在 v0.28.2（commit 499e14d）下全部重跑通过，
+兼容性加分条款要求「同一作品版本」。四家在 v0.29.0（commit db67005）下全部重跑通过，
 机判脚本四条全 PASS（`python docs/compat/verify_compat.py demo/compat/report.json demo/compat/*.md`）。
 本轮四家全部一次通过，未重试。复跑命令：
 
