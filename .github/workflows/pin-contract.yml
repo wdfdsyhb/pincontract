@@ -8,6 +8,11 @@ name: pin-contract
 # 第 3 条是这套工具存在的理由。以前 CI 里写着「没有 snapshot.json 就 echo 跳过」，
 # 于是任何路径写错、任何解析失败都会静默变绿——评审直接点出这是形同虚设。
 # 现在固定用 fixtures 里的快照跑，缺文件就是失败。
+#
+# 迭代速度（复审建议）：矩阵从 8 个 job 收到 5 个——4 个 Linux Python 版本 +
+# 1 个 Windows 3.12。同一套 996 条单测以前每个 job 被 selfcheck --with-tests
+# 再跑一遍，等于 16 遍；现在 --with-tests / 覆盖率 / 仓库产物一致性只在
+# Linux 3.12 这一个「主 job」上做，其余 4 个 job 只跑单测 + 端到端 + 自检。
 
 on:
   push:
@@ -34,22 +39,45 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
-        python: ["3.10", "3.11", "3.12", "3.13"]
+        include:
+          - os: ubuntu-latest
+            python: "3.10"
+          - os: ubuntu-latest
+            python: "3.11"
+          - os: ubuntu-latest
+            python: "3.12"
+          - os: ubuntu-latest
+            python: "3.13"
+          - os: windows-latest
+            python: "3.12"
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
       - run: python -m pip install --upgrade pip pytest pytest-cov
-      - name: 单元测试 + 覆盖率门禁
-        run: python -m pytest -q --cov=pincontract --cov-report=term-missing --cov-fail-under=85
+      - name: 单元测试（不带覆盖率，省时间）
+        if: ${{ !(matrix.os == 'ubuntu-latest' && matrix.python == '3.12') }}
+        run: python -m pytest -q
+      - name: 单元测试 + 覆盖率门禁（仅主 job）
+        if: ${{ matrix.os == 'ubuntu-latest' && matrix.python == '3.12' }}
+        run: python -m pytest -q --cov=pincontract --cov-report=term-missing --cov-report=json:out/cov.json --cov-fail-under=85
+      - name: 新模块覆盖率各自 ≥ 90%（compat / plan / erc）
+        if: ${{ matrix.os == 'ubuntu-latest' && matrix.python == '3.12' }}
+        run: python tools/check_coverage.py out/cov.json
       - name: 一键演示（四幕全绿）
         run: python demo.py
       - name: 一键验收自检 + 立项自证（验收/CI/评审同一份）
+        if: ${{ matrix.os == 'ubuntu-latest' && matrix.python == '3.12' }}
         run: python -m pincontract selfcheck --with-tests --with-evidence -o out/selfcheck.md
+      - name: 一键验收自检（非主 job：不带 --with-tests，不写共享产物）
+        if: ${{ !(matrix.os == 'ubuntu-latest' && matrix.python == '3.12') }}
+        run: python -m pincontract selfcheck -o out/selfcheck.local.md
       - name: 在线演示页与真产物一致（页面不许手写数据）
+        if: ${{ matrix.os == 'ubuntu-latest' && matrix.python == '3.12' }}
         run: python tools/render_site.py --check
       - name: MCP server 握手自检（Agent 接入口不许只是文档）
         # 光在 README 写"支持 MCP"没用：协议层坏了客户端只会看到连不上。
@@ -60,12 +88,14 @@ jobs:
         # 只跑 render_site --check 不够：它证明「页面 = docs 里那份」，
         # 证明不了「docs 里那份 = 代码现在的真跑结果」。代码改了、证据没重生成，
         # 页面照样一致、CI 照样绿——评审实测到的假绿。
+        if: ${{ matrix.os == 'ubuntu-latest' && matrix.python == '3.12' }}
         run: python tools/check_fresh.py
 
       - name: 文档里的测试数与能力口径与实际一致
         # 复审实测：README/CASES/SUBMIT 还写 905 tests 而实际 909；
         # WORK-SUBMIT 仍说 DTS 属性写法暂不支持、DESIGN 还写旧 is_mcu 门槛。
         # 数字与口径由脚本守，不靠每次发版手追。
+        if: ${{ matrix.os == 'ubuntu-latest' && matrix.python == '3.12' }}
         run: python tools/check_docs.py
 
   e2e:
@@ -163,6 +193,33 @@ jobs:
           name: compile-gate
           path: out/compile.json
           if-no-files-found: ignore
+
+  install:
+    # 干净环境验证：全新 venv、不装仓库里任何东西，只 pip install .，
+    # 然后按 README「三、跑起来」的同样三条命令跑 gen / check。
+    # 证明「零依赖、装上就能跑」不是只在本机成立。
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: 建全新 venv 并 pip install .
+        run: |
+          python -m venv /tmp/pc-venv
+          /tmp/pc-venv/bin/python -m pip install --upgrade pip
+          /tmp/pc-venv/bin/python -m pip install .
+          /tmp/pc-venv/bin/python -m pip show pincontract
+      - name: 干净环境里 gen → check 闭环
+        run: |
+          /tmp/pc-venv/bin/pincontract gen fixtures/case1-esp32s3-clean.json \
+            -o out/clean/board_pins.h --json out/clean/contract.json
+          /tmp/pc-venv/bin/pincontract check fixtures/case1-esp32s3-clean.json \
+            --firmware out/clean/board_pins.h
+      - name: 干净环境里版本号可读
+        run: /tmp/pc-venv/bin/pincontract --version
 
   comment:
     if: github.event_name == 'pull_request'

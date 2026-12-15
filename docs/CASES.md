@@ -1,8 +1,8 @@
 # 测试案例包（对应立项反馈：独立案例 + 复现命令 + 运行结果 + 异常处理证据）
 
 以下输出为 2026-12-07 起在仓库根目录陆续实测采集（C23 为 2026-12-13，C24 为 2026-12-13），非构造文本；退出码为命令本身返回值。
-测试版本：`python -m pincontract --version` = pincontract 0.30.0（commit 随本轮改动更新）。
-单元测试 978 条全绿（其中 4 条 bash 行为用例在本机 WSL 环境自动跳过，CI 的 ubuntu 真跑）：`python -m unittest discover -s tests`。
+测试版本：`python -m pincontract --version` = pincontract 0.31.0（commit 随本轮改动更新）。工程化加固轮见 C27。
+单元测试 996 条全绿（其中 4 条 bash 行为用例在本机 WSL 环境自动跳过，CI 的 ubuntu 真跑）：`python -m unittest discover -s tests`。
 
 ## 案例矩阵
 
@@ -125,7 +125,7 @@ pincontract capture 在打开的嘉立创EDA工程上现场跑过 `sch read` →
 
 ```
 $ python -m unittest discover -s tests
-Ran 978 tests (skipped=4)
+Ran 996 tests (skipped=4)
 OK
 ```
 
@@ -1577,3 +1577,27 @@ $ python -m pincontract erc fixtures/case1-esp32s3-clean.json
 四条规则：ERC_LED_NO_RESISTOR（LED 两端网络都没串联电阻）、ERC_I2C_NO_PULLUP（I2C 网无到正轨的上拉）、
 ERC_KEY_NO_PULL（按键网络无上拉也无下拉）、ERC_RAIL_VOLTAGE_MISMATCH（器件电源脚标称电压 vs 网络名电压差 > 0.26V，error）。
 有 error 返回 2，只 warn 返回 0。四条都按网表成员与拓扑判，换芯片也能查。
+
+## C27 工程化加固：CI 瘦身、不变量测试、新模块覆盖率（v0.31.0）
+
+这一轮没加功能（v0.30.0 起冻结），只做让评审和 CI 信得过的工程化：
+
+```text
+$ python -m unittest discover -s tests
+Ran 996 tests in 41.6s
+OK (skipped=4)
+
+$ python tools/check_docs.py
+实际收集到的单元测试：996 条；诊断码：69 个；子命令：19 个；MCP 工具：9 个
+文档计数与能力口径一致。
+
+$ python tools/check_coverage.py out/cov.json
+[OK] pincontract/compat.py: 93.0% (gate 90%)
+[OK] pincontract/plan.py: 91.4% (gate 90%)
+[OK] pincontract/erc.py: 96.3% (gate 90%)
+新模块覆盖率全部达标
+```
+
+不变量测试 `tests/test_invariants.py`（9 条）盯三件容易退化的事：11 个可生成夹具 `gen → check` 恒 0 差异且可分配脚 > 0；`fix --apply` 连续两次第二次 0 改动；`compat(c,c)` 恒 PATCH、`plan` 分配两两不重叠且确定性。
+
+修了一个真 BUG：`nrf-p` 规则原 family 写 `["nrf"]`，被 `_FAMILY_SPECIFIC` 的 `nrf → (nrf52, nrf53)` 排他让位，导致 nRF52840（case7）生成 0 个可分配脚、check 扫到 0 个宏。改成 `["nrf52","nrf53"]` 后 case7 可分配脚 4、check 0 差异。

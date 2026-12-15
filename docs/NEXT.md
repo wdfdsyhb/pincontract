@@ -1,4 +1,20 @@
-# 当前状态（2026-12-15 更新，含 P0/P1 全部功能 + 展示与 CI 三件套 + selfcheck 一键验收 + 立项自证 + 页面数据驱动 + 展示层修复 + 审计修复必修 1-5 与建议修 6-13 + PCB 对账机械焊盘降级与 PCB 文档自动发现 + 固件侧设备树回流 + 真机现场再造 + 第二轮评审的误判与假绿修复 + 第十九轮证据链与数据完整性修复 + MCP 接入口 + 六组共十四类真实固件方言 + 第二十七轮安全修复 + 第二十八轮条件编译精度与 MCP 能力对齐 + 第二十九轮索引缓存/扫描收窄/MCP 七工具/打包与 init/条件编译常量求值 + 第三十轮载板排针侧契约 + 第三十一轮可信修复版：外部审计 18 条逐条落地、编译门禁、selfcheck 覆盖分档 + 第三十二轮外部复审六条：Zephyr 节点命名不丢网络、MCP 写回失败即 isError、反向网表不一致拒收、极性分 fact/rule/assumption 三级、排针进 MCP 生成与检查、文档计数由脚本守 + 第三十三轮公开工程语料两份（CyberTrack-A1 / maze-car）+ 第三十四轮复审修复：同网反向 LED 极性冲突不判 fact、Robot 快照因无显式许可证移除 + 第三十五轮契约兼容性 compat / 引脚规划 plan / ERC-lite erc + 第三十六轮复审七项：compat 补 PART/PIN_COUNT/LOCKED 宏面、plan --strict 与候选随分配推进、MCP 加 plan/compat、selfcheck V21–V23、ERC 模块降级，v0.30.0）
+# 当前状态（2026-12-15 更新，含 P0/P1 全部功能 + 展示与 CI 三件套 + selfcheck 一键验收 + 立项自证 + 页面数据驱动 + 展示层修复 + 审计修复必修 1-5 与建议修 6-13 + PCB 对账机械焊盘降级与 PCB 文档自动发现 + 固件侧设备树回流 + 真机现场再造 + 第二轮评审的误判与假绿修复 + 第十九轮证据链与数据完整性修复 + MCP 接入口 + 六组共十四类真实固件方言 + 第二十七轮安全修复 + 第二十八轮条件编译精度与 MCP 能力对齐 + 第二十九轮索引缓存/扫描收窄/MCP 七工具/打包与 init/条件编译常量求值 + 第三十轮载板排针侧契约 + 第三十一轮可信修复版：外部审计 18 条逐条落地、编译门禁、selfcheck 覆盖分档 + 第三十二轮外部复审六条：Zephyr 节点命名不丢网络、MCP 写回失败即 isError、反向网表不一致拒收、极性分 fact/rule/assumption 三级、排针进 MCP 生成与检查、文档计数由脚本守 + 第三十三轮公开工程语料两份（CyberTrack-A1 / maze-car）+ 第三十四轮复审修复：同网反向 LED 极性冲突不判 fact、Robot 快照因无显式许可证移除 + 第三十五轮契约兼容性 compat / 引脚规划 plan / ERC-lite erc + 第三十六轮复审七项：compat 补 PART/PIN_COUNT/LOCKED 宏面、plan --strict 与候选随分配推进、MCP 加 plan/compat、selfcheck V21–V23、ERC 模块降级，v0.30.0 + 第三十七轮工程化加固：CI 矩阵 8→5 与缓存、不变量测试、新模块覆盖率各自 ≥90%、nrf 家族规则修复、README 首屏重写、干净 venv 安装 job，v0.31.0）
+
+## 第三十七轮：工程化加固——CI 瘦身、不变量、覆盖率、README 首屏（v0.31.0）
+
+功能自 v0.30.0 起冻结（复审建议：把时间留给提交材料），这一轮只做「别人信不信、改得快不快、评审第一眼看懂不懂」：
+
+- **CI 矩阵 8 → 5**：ubuntu 3.10/3.11/3.12/3.13 + windows 3.12 一个；`setup-python` 开 pip 缓存（`cache-dependency-path: pyproject.toml`）；`--with-tests`、覆盖率、仓库产物一致性（`render_site --check` / `check_fresh` / `check_docs`）只在 ubuntu 3.12 主 job 跑，其余 job 跑 `pytest -q` + `demo.py` + 不带 `--with-tests` 的 selfcheck（写 `out/selfcheck.local.md`，不碰共享产物）+ `mcp --selftest`。
+- **新模块覆盖率门禁**：`tools/check_coverage.py` 读 `out/cov.json`，要求 `compat.py` / `plan.py` / `erc.py` 各自 ≥ 90%，接进主 job；erc 补了 9 条分支测试（渲染/空报告/转义/电压解析/成员跳过/模块降级/按键下拉/地网络），87.6% → 96.3%。
+- **不变量测试** `tests/test_invariants.py`（9 条）：11 个可生成夹具 gen→check 恒 0 差异且 assignable>0；fix 连续 apply 第二次 0 改动；compat(c,c) 恒 PATCH、case1↔case2 双向 BREAKING；plan 分配两两不重叠且确定性。
+- **修 nrf52840 规则缺口**：`nrf-p` 的 family/appliesTo 从 `["nrf"]` 改为 `["nrf52","nrf53"]`（`_FAMILY_SPECIFIC` 会让宽家族 nrf 对 nRF52 让位，导致 case7 生成 0 可分配脚、check 扫到 0 个宏）。现在 case7 可分配脚 4、check rc 0。
+- **README 首屏**：开头 20 行讲清「解决什么问题 / 三条命令 / 结果长这样（真实 check 输出）」，其余章节不动。
+- **干净 venv 安装 job**：新 `install` job 在 `/tmp/pc-venv` 里 `pip install .` 后跑 `gen → check` 闭环并读 `--version`，证明零依赖装上就能跑。
+- **文档数字**：996 条测试 / 69 个诊断码 / 19 个子命令 / 9 个 MCP 工具，由 `check_docs.py` 守住。
+
+### 数字
+
+测试 978 → 996（新增 test_invariants.py 9 条 + test_round33_features.py 的 ErcRenderAndEdgesTest 9 条）；诊断码 69 不变；子命令 19；MCP 工具 9。
 
 ## 第三十六轮：复审七项——宏面补全、严格规划、MCP 双工具、ERC 降噪（v0.30.0）
 

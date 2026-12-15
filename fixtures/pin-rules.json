@@ -61,10 +61,12 @@
       "gpio": "P$1.$2",
       "evidence": "nRF 系列符号用 P<port>.<pin> 命名",
       "family": [
-        "nrf"
+        "nrf52",
+        "nrf53"
       ],
       "appliesTo": [
-        "nrf"
+        "nrf52",
+        "nrf53"
       ],
       "source": "nRF 系列符号用 P<port>.<pin> 命名",
       "version": "1",

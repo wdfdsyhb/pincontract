@@ -226,6 +226,84 @@ class ErcTest(unittest.TestCase):
 
 
 
+class ErcRenderAndEdgesTest(unittest.TestCase):
+    """v0.31 补的 ERC 分支：把 erc.py 覆盖率从 87.6% 拉到 90% 以上。"""
+
+    def test_issue_to_dict_keeps_all_fields(self):
+        issue = erc_mod.ErcIssue("ERC_X", "warn", "U1.1", "消息", "修法")
+        self.assertEqual(issue.to_dict(), {
+            "code": "ERC_X", "severity": "warn", "subject": "U1.1",
+            "message": "消息", "fix": "修法",
+        })
+
+    def test_render_markdown_lists_issues_and_escapes_pipes(self):
+        payload = {"project": "p", "page": "g", "issues": [
+            {"severity": "warn", "code": "ERC_KEY_NO_PULL", "subject": "KEY1",
+             "message": "a|b", "fix": "c|d"},
+        ], "summary": {"errors": 0, "warnings": 1, "total": 1}}
+        md = erc_mod.render_markdown(payload)
+        self.assertIn("| warn | ERC_KEY_NO_PULL | KEY1 |", md)
+        self.assertIn("a\\|b", md)
+        self.assertIn("c\\|d", md)
+        self.assertIn("error 0 / warn 1 / 合计 1", md)
+
+    def test_render_markdown_says_clean_when_no_issues(self):
+        md = erc_mod.render_markdown({"project": "", "page": "", "issues": [],
+                                      "summary": {"errors": 0, "warnings": 0, "total": 0}})
+        self.assertIn("没有发现四类规则覆盖的问题", md)
+        self.assertIn("快照：- / -", md)
+        self.assertNotIn("| 级别 |", md)
+
+    def test_net_voltage_parses_forms_and_rejects_junk(self):
+        self.assertEqual(erc_mod._net_voltage("3V3"), 3.3)
+        self.assertEqual(erc_mod._net_voltage("+5V"), 5.0)
+        self.assertEqual(erc_mod._net_voltage("3.3V"), 3.3)
+        self.assertIsNone(erc_mod._net_voltage("GND"))
+        self.assertIsNone(erc_mod._net_voltage("SDA"))
+        self.assertIsNone(erc_mod._net_voltage(""))
+
+    def test_members_skips_missing_and_malformed(self):
+        snap = parse_snapshot(_doc([
+            ("U1", "ESP32-S3-WROOM-1", "RF_Module:ESP32-S3-WROOM-1", ESP32_PINS),
+        ]), project="t")
+        self.assertEqual(erc_mod._members(snap, "不存在的网络"), [])
+        # net 成员里带点的正常解析；不带点的与不存在的位号被跳过
+        found = erc_mod._members(snap, "GND")
+        self.assertTrue(found)
+        self.assertEqual([c.designator for c, _p in found], ["U1"])
+
+    def test_led_with_only_one_net_is_skipped(self):
+        # 只有一端接了网络的 LED 无法判限流，直接跳过而不是误报
+        snap = parse_snapshot(_doc([
+            ("D1", "LED_Red", "LED_SMD", [("1", "A", "LED_A"), ("2", "K", "")]),
+        ]), project="t")
+        self.assertFalse(any(i.code == "ERC_LED_NO_RESISTOR" for i in erc_mod.check_erc(snap)))
+
+    def test_module_like_voltage_mismatch_is_warn(self):
+        snap = parse_snapshot(_doc([
+            ("U9", "Relay-5V-Module", "Module", [("1", "VCC", "+3V3")]),
+        ]), project="t")
+        issues = [i for i in erc_mod.check_erc(snap) if i.code == "ERC_RAIL_VOLTAGE_MISMATCH"]
+        self.assertEqual(len(issues), 1)
+        self.assertEqual(issues[0].severity, "warn")
+        self.assertIn("模块", issues[0].message)
+
+    def test_key_with_pull_down_is_clean(self):
+        snap = parse_snapshot(_doc([
+            ("U1", "ESP32-S3-WROOM-1", "RF_Module:ESP32-S3-WROOM-1", ESP32_PINS),
+            ("SW1", "SW_Push", "SW", [("1", "1", "KEY1"), ("2", "2", "GND")]),
+            ("R2", "10k", "R0402", [("1", "1", "KEY1"), ("2", "2", "GND")]),
+        ]), project="t")
+        self.assertFalse(any(i.code == "ERC_KEY_NO_PULL" for i in erc_mod.check_erc(snap)))
+
+    def test_ground_net_is_not_treated_as_i2c(self):
+        # 名字里带 SDA 的地网络不该被当 I2C 报出来
+        snap = parse_snapshot(_doc([
+            ("U1", "ESP32-S3-WROOM-1", "RF_Module:ESP32-S3-WROOM-1", ESP32_PINS),
+        ]), project="t")
+        self.assertFalse(any(i.subject == "GND" for i in erc_mod.check_erc(snap)))
+
+
 class ShortageStrictTest(unittest.TestCase):
     def test_ranking_candidates_advance_and_never_repeat(self):
         payload = plan_mod.plan_pins(_contract(CASE1), plan_mod.parse_needs("LED:3,KEY:2"))
