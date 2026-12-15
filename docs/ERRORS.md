@@ -101,6 +101,15 @@ warn 和 info 不阻断。
 | <a id="pin_net_changed"></a>[PIN_NET_CHANGED](#pin_net_changed) | warn | 这只脚接的网络变了（换网络、新接、或变成悬空） | 按新网络改固件引脚宏；impact 会把受影响的宏列出来 |
 | <a id="unattributed"></a>[UNATTRIBUTED](#unattributed) | info | 这条冲突找不到对应的改版条目（可能是固件侧自己改的，或改版只动了 PCB） | 对照冲突原文人工确认；不是工具漏算，是这次改版确实没解释它 |
 
+## 电气规则
+
+| 代码 | 级别 | 含义 | 怎么处理 |
+|---|---|---|---|
+| <a id="erc_led_no_resistor"></a>[ERC_LED_NO_RESISTOR](#erc_led_no_resistor) | warn | LED 两端网络都没接限流电阻 | 在 LED 与其中一端网络之间串一只限流电阻（如 1k） |
+| <a id="erc_i2c_no_pullup"></a>[ERC_I2C_NO_PULLUP](#erc_i2c_no_pullup) | warn | I2C 的 SDA/SCL 网络上找不到到正电源轨的上拉电阻 | 给该网络加一只 4.7k 上拉到 3V3（或主控 IO 电平对应的电源轨） |
+| <a id="erc_key_no_pull"></a>[ERC_KEY_NO_PULL](#erc_key_no_pull) | warn | 按键网络既没有上拉也没有下拉电阻，悬空时电平不确定 | 给该网络加一只 10k 上拉到 3V3，或启用主控内部上拉并在固件里写明 |
+| <a id="erc_rail_voltage_mismatch"></a>[ERC_RAIL_VOLTAGE_MISMATCH](#erc_rail_voltage_mismatch) | error | 器件电源脚标称电压与所接电源轨不一致 | 核对器件的供电范围；3.3V 器件接到 5V 轨需要降压或换 3.3V 轨 |
+
 ## 一条特殊规则
 
 契约阶段的问题进入 check 报告时会加 CONTRACT_ 前缀，比如 MULTI_CONTROLLER_PIN_ON_NET

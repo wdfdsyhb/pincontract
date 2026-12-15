@@ -182,7 +182,9 @@ class ErrorTableTest(unittest.TestCase):
         #          PIN_REMOVED/PIN_NET_CHANGED/UNATTRIBUTED）
         # 63 → 64（第三十二轮：复审修复。FAMILY_UNCOVERED——未覆盖家族不再被
         #          别的家族规则误配走，契约里明确报出来）
-        self.assertEqual(len(_TABLE), 65)
+        # 65 → 69（第三十三轮：新阶段「电气规则」+ ERC_LED_NO_RESISTOR / ERC_I2C_NO_PULLUP /
+        #          ERC_KEY_NO_PULL / ERC_RAIL_VOLTAGE_MISMATCH）
+        self.assertEqual(len(_TABLE), 69)
 
 
 if __name__ == "__main__":

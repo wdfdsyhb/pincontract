@@ -45,6 +45,9 @@ from . import errors as errors_mod
 from . import evidence as evidence_mod
 from .model import IngestError
 from . import mdtext
+from . import compat as compat_mod
+from . import plan as plan_mod
+from . import erc as erc_mod
 
 # 规则表默认位置：优先仓库里的 fixtures（开发时改了立刻生效），
 # 找不到就退回包内自带的副本——否则 pip 装完之后在任意目录运行都报"规则表不存在"。
@@ -886,6 +889,103 @@ def cmd_diff(args: argparse.Namespace) -> int:
     return 2
 
 
+def cmd_compat(args: argparse.Namespace) -> int:
+    """契约兼容性：比较两份 contract.json 的公开宏面，给 SemVer 建议。"""
+    old = _load_contract_file(args.old_contract)
+    if old is None:
+        return 1
+    new = _load_contract_file(args.new_contract)
+    if new is None:
+        return 1
+    report = compat_mod.compare_contracts(old, new, prefix=args.prefix)
+    if args.json and not _dump_json(report, args.json):
+        return 1
+    if args.markdown and not _write_text(
+            args.markdown, compat_mod.render_markdown(report, args.current_version)):
+        return 1
+    if not args.json:
+        print(compat_mod.render_markdown(report, args.current_version))
+    fail_on = args.fail_on
+    if fail_on == "breaking" and report["verdict"] == "BREAKING":
+        return 2
+    if fail_on == "additive" and report["verdict"] != "PATCH":
+        return 2
+    if fail_on == "any" and report["verdict"] != "PATCH":
+        return 2
+    return 0
+
+
+def _load_contract_file(path: str):
+    from .contract import Contract
+    try:
+        doc = json.loads(Path(path).read_text(encoding="utf-8"))
+    except OSError as exc:
+        print(f"读不到契约文件 {path}：{exc}", file=sys.stderr)
+        return None
+    except json.JSONDecodeError as exc:
+        print(f"契约文件不是合法 JSON（{path}）：{exc}", file=sys.stderr)
+        return None
+    try:
+        return Contract.from_dict(doc)
+    except (KeyError, TypeError, ValueError, AttributeError, IndexError) as exc:
+        print(f"契约文件结构不对（{path}）：缺字段或类型不符 —— {exc}", file=sys.stderr)
+        return None
+
+
+def cmd_plan(args: argparse.Namespace) -> int:
+    """引脚规划：在契约空闲脚里按需求挑脚，并写清挑选与排除理由。"""
+    rules = _load_rules(args.rules)
+    try:
+        snap = load_snapshot(args.snapshot, project=args.project or _default_project(args.snapshot),
+                             page=args.page)
+    except IngestError as exc:
+        print(f"[{exc.code}] {exc}", file=sys.stderr)
+        return 1
+    controllers = [d.strip() for d in (args.controller or "").split(",") if d.strip()] or None
+    contract = build_contract(snap, rules, controller_designators=controllers)
+    needs = plan_mod.parse_needs(args.need)
+    if not needs:
+        print("--need 里没有可解析的需求（例：--need LED:2,I2C）", file=sys.stderr)
+        return 1
+    payload = plan_mod.plan_pins(contract, needs, prefix=args.prefix)
+    if args.json and not _dump_json(payload, args.json):
+        return 1
+    if args.markdown and not _write_text(args.markdown, plan_mod.render_markdown(payload)):
+        return 1
+    if not args.json:
+        print(plan_mod.render_markdown(payload))
+    return 0
+
+
+def cmd_erc(args: argparse.Namespace) -> int:
+    """电气规则检查（ERC-lite）：LED 限流 / I2C 上拉 / 按键上下拉 / 电源电压。"""
+    try:
+        snap = load_snapshot(args.snapshot, project=args.project or _default_project(args.snapshot),
+                             page=args.page)
+    except IngestError as exc:
+        print(f"[{exc.code}] {exc}", file=sys.stderr)
+        return 1
+    issues = erc_mod.check_erc(snap)
+    payload = {
+        "schemaVersion": 1,
+        "project": snap.project,
+        "page": snap.page,
+        "issues": [i.to_dict() for i in issues],
+        "summary": {
+            "errors": sum(1 for i in issues if i.severity == "error"),
+            "warnings": sum(1 for i in issues if i.severity == "warn"),
+            "total": len(issues),
+        },
+    }
+    if args.json and not _dump_json(payload, args.json):
+        return 1
+    if args.markdown and not _write_text(args.markdown, erc_mod.render_markdown(payload)):
+        return 1
+    if not args.json:
+        print(erc_mod.render_markdown(payload))
+    return 2 if payload["summary"]["errors"] else 0
+
+
 def cmd_impact(args: argparse.Namespace) -> int:
     rules = _load_rules(args.rules)
     try:
@@ -1422,6 +1522,37 @@ def build_parser() -> argparse.ArgumentParser:
     d2.add_argument("--json", help="变更清单 JSON 输出路径")
     d2.add_argument("--markdown", help="变更清单 Markdown 输出路径")
     d2.set_defaults(func=cmd_diff)
+
+    cp = sub.add_parser("compat", help="契约兼容性：比较两份契约的公开宏面并给 SemVer 建议")
+    cp.add_argument("old_contract", help="改版前的 contract.json")
+    cp.add_argument("new_contract", help="改版后的 contract.json")
+    cp.add_argument("--prefix", default="BOARD_", type=_valid_prefix, help="宏前缀，默认 BOARD_")
+    cp.add_argument("--current-version", help="当前固件版本号，给出下一版本号建议")
+    cp.add_argument("--fail-on", choices=["breaking", "additive", "any"], default="breaking",
+                    help="达到该级别时返回 2（默认 breaking）")
+    cp.add_argument("--json", help="兼容性报告 JSON 输出路径")
+    cp.add_argument("--markdown", help="兼容性报告 Markdown 输出路径")
+    cp.set_defaults(func=cmd_compat)
+
+    pl = sub.add_parser("plan", help="引脚规划：在契约的空闲脚里按需求挑脚并给出理由")
+    pl.add_argument("snapshot", help="工程快照 JSON")
+    pl.add_argument("--need", required=True, help="需求，如 LED:2,I2C 或 KEY*3")
+    pl.add_argument("--rules", help="引脚规则表（默认内置那份）")
+    pl.add_argument("--controller", help="只处理这些位号，逗号分隔")
+    pl.add_argument("--project", help="覆盖快照里的工程名")
+    pl.add_argument("--page", help="覆盖快照里的图页名")
+    pl.add_argument("--prefix", default="BOARD_", type=_valid_prefix, help="宏前缀，默认 BOARD_")
+    pl.add_argument("--json", help="规划结果 JSON 输出路径")
+    pl.add_argument("--markdown", help="规划结果 Markdown 输出路径")
+    pl.set_defaults(func=cmd_plan)
+
+    ec = sub.add_parser("erc", help="电气规则检查（ERC-lite）：LED 限流 / I2C 上拉 / 按键上下拉 / 电源电压")
+    ec.add_argument("snapshot", help="工程快照 JSON")
+    ec.add_argument("--project", help="覆盖快照里的工程名")
+    ec.add_argument("--page", help="覆盖快照里的图页名")
+    ec.add_argument("--json", help="ERC 结果 JSON 输出路径")
+    ec.add_argument("--markdown", help="ERC 结果 Markdown 输出路径")
+    ec.set_defaults(func=cmd_erc)
 
     ru = sub.add_parser("rules", help="规则表自检（--init 顺带生成草案）")
     ru.add_argument("--rules", help="要检查的规则表（默认内置那份）")

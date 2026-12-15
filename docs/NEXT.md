@@ -1,5 +1,35 @@
 # 当前状态（2026-12-15 更新，含 P0/P1 全部功能 + 展示与 CI 三件套 + selfcheck 一键验收 + 立项自证 + 页面数据驱动 + 展示层修复 + 审计修复必修 1-5 与建议修 6-13 + PCB 对账机械焊盘降级与 PCB 文档自动发现 + 固件侧设备树回流 + 真机现场再造 + 第二轮评审的误判与假绿修复 + 第十九轮证据链与数据完整性修复 + MCP 接入口 + 六组共十四类真实固件方言 + 第二十七轮安全修复 + 第二十八轮条件编译精度与 MCP 能力对齐 + 第二十九轮索引缓存/扫描收窄/MCP 七工具/打包与 init/条件编译常量求值 + 第三十轮载板排针侧契约 + 第三十一轮可信修复版：外部审计 18 条逐条落地、编译门禁、selfcheck 覆盖分档 + 第三十二轮外部复审六条：Zephyr 节点命名不丢网络、MCP 写回失败即 isError、反向网表不一致拒收、极性分 fact/rule/assumption 三级、排针进 MCP 生成与检查、文档计数由脚本守 + 第三十三轮公开工程语料两份（CyberTrack-A1 / maze-car）+ 第三十四轮复审修复：同网反向 LED 极性冲突不判 fact、Robot 快照因无显式许可证移除，v0.28.2）
 
+## 第三十五轮：契约兼容性 / 引脚规划 / ERC-lite（v0.29.0）
+
+前四轮修的是「已有能力把话说准」。这一轮加三样用户真要用的东西，都只读快照/契约，不联网、不触 EDA。
+
+### compat：两份契约比出 SemVer 结论
+
+固件要跟板子走，板子改一次版，固件侧宏面变了多少要有账。`compat old.json new.json` 按宏名、脚位、网络、值、
+类型逐项比，给 BREAKING / ADDITIVE / PATCH 三档与建议递增（major/minor/patch）：
+删宏、改名、换脚、值类型变（数字 ↔ 字符串）= BREAKING；只新增 = ADDITIVE；一致 = PATCH。
+`--fail-on` 默认 breaking（命中返回 2），可调 additive / any；`--current-version` 直接写出下一个版本号。
+实测 case1→case2 抓出 MACRO_REBOUND（LED_CTRL 从 U1.4 换到 U1.7）+ MACRO_RENAMED + MACRO_ADDED 三条，exit 2。
+
+### plan：从 spare 脚里按需求挑脚，每条写理由
+
+`plan snapshot --need "LED:2,I2C"`：只从 spare 脚里挑（保留脚、已接信号、电源地进排除清单并写原因），
+I2C/SPI/UART 按组算脚（I2C 一路 2 脚、SPI 4 脚、UART 2 脚），带 ADC/触摸等特殊功能的脚排后面。
+case1 上 LED×2 + I2C 分配 4/4 只（IO6/IO7/IO10/IO11），排除 14 只分 reserved / in_use / power / ground 四类。
+
+### erc：不依赖规则表家族的 ERC-lite
+
+`erc snapshot` 直接从网表判四类：LED 缺限流电阻、I2C 缺上拉、按键无上下拉、器件电源脚电压与电源轨不符
+（最后一条是 error，其余 warn）。前三条按网表成员与拓扑判，与规则表无关，换芯片也能查。
+有 error 返回 2。
+
+### 数字
+
+诊断码 65 → 69（新增四条 ERC_*，阶段表加第 7 阶段「电气规则」）；测试 943 → 960（新增
+tests/test_round33_features.py 17 条）；子命令十四个 → 十七个。新增 docs/ERC.md 与 docs/RULES.md。
+README 新增「十三点五」章节与目录行，CAPABILITY 能力表追加三行，CASES 加 C26 整节。
+
 ## 第三十四轮：同网反向 LED 不判 fact，无许可证语料撤出（v0.28.2）
 
 外部复审挑出两个问题。**一是极性拓扑推断只取先遇到的那只 LED。** 同一根网络上并了接法相反的两只

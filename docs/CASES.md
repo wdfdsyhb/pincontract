@@ -1,8 +1,8 @@
 # 测试案例包（对应立项反馈：独立案例 + 复现命令 + 运行结果 + 异常处理证据）
 
 以下输出为 2026-12-07 起在仓库根目录陆续实测采集（C23 为 2026-12-13，C24 为 2026-12-13），非构造文本；退出码为命令本身返回值。
-测试版本：`python -m pincontract --version` = pincontract 0.28.2（commit 随本轮改动更新）。
-单元测试 943 条全绿（其中 4 条 bash 行为用例在本机 WSL 环境自动跳过，CI 的 ubuntu 真跑）：`python -m unittest discover -s tests`。
+测试版本：`python -m pincontract --version` = pincontract 0.29.0（commit 随本轮改动更新）。
+单元测试 960 条全绿（其中 4 条 bash 行为用例在本机 WSL 环境自动跳过，CI 的 ubuntu 真跑）：`python -m unittest discover -s tests`。
 
 ## 案例矩阵
 
@@ -30,6 +30,7 @@
 | C22 | **规则缺口与高位端口** | 规则没覆盖的脚只报 warn、不给自动修复；瑞萨端口 10–15 补规则后能判对错 | 见 C22 节五条命令 | 0 / 0 / 2 / 3 / 0 |
 | C23 | **条件编译的真实写法** | `#elif` 链只留命中支、两层嵌套、`#undef` 后重定义、十六进制与 `1U` 后缀都能求值 | 见 C23 节三条命令 | 0 / 2 / 0 |
 | C24 | **载板排针侧契约** | 板上没有主控时，把「哪根网络落在哪个排针脚」生成成接线契约；排针靠封装识别不靠位号前缀，卡座排除，板内自足单列 | 见 C24 节三条命令 | 0 / 0 / 2 |
+| C26 | **契约兼容性 / 引脚规划 / ERC-lite** | 两份契约比宏面给 SemVer 结论；spare 脚按需求分配并写理由；网表直接查四类电气问题 | `python -m pincontract compat old.json new.json`；`python -m pincontract plan fixtures/case1-esp32s3-clean.json --need "LED:2,I2C"`；`python -m pincontract erc fixtures/case1-esp32s3-clean.json` | 2 / 0 / 0 |
 
 ## C1 干净工程正向生成
 
@@ -124,7 +125,7 @@ pincontract capture 在打开的嘉立创EDA工程上现场跑过 `sch read` →
 
 ```
 $ python -m unittest discover -s tests
-Ran 943 tests (skipped=4)
+Ran 960 tests (skipped=4)
 OK
 ```
 
@@ -1517,3 +1518,62 @@ PCB 对账报 3 条 member mismatch：板上缺 LED1（引脚 1/3/4）与 C3（1
 LICENSE 文件、README 也无许可声明——公开可见不等于获得再分发授权，快照与对应 `RobotCorpusTest`
 已移除，只在本机保留验证副本。该板 PCB 比原理图旧的 15 条 error（10 条网络板上缺 + 5 条成员不一致）
 也随快照一起撤出，不再作为回归断言。
+
+## C26 契约兼容性 / 引脚规划 / ERC-lite（v0.29.0）
+
+### compat：两份契约比出 SemVer 结论
+
+```text
+$ python -m pincontract gen fixtures/case1-esp32s3-clean.json --json out/r35/old.json -o out/r35/old.h
+$ python -m pincontract gen fixtures/case2-esp32s3-repin.json --json out/r35/new.json -o out/r35/new.h
+$ python -m pincontract compat out/r35/old.json out/r35/new.json
+# 契约兼容性报告
+- 旧契约：case1-esp32s3-clean / ...
+- 新契约：case2-esp32s3-repin / ...
+- 结论：**BREAKING**；SemVer 建议递增 **major**
+- 宏数量：旧 18 → 新 18；变更共 3 处（breaking 2 / additive 1）
+| breaking | MACRO_REBOUND | `BOARD_U1_LED_CTRL` | 宏换了脚：U1.4 → U1.7 |
+| breaking | MACRO_RENAMED | `BOARD_U1_SPARE_IO7` | 改名为 BOARD_U1_LED_CTRL |
+| additive | MACRO_ADDED | `BOARD_U1_SPARE_IO4` | 新增宏 |
+[exit 2]
+```
+
+判定规则：宏被删 / 改名 / 换脚 / 值类型变（数字 ↔ 字符串）→ BREAKING；只新增 → ADDITIVE；宏面完全一致 → PATCH。
+`--fail-on breaking`（默认）命中 BREAKING 返回 2，`--fail-on additive` 连 ADDITIVE 也返回 2，`--fail-on any` 有任何变更就返回 2。
+`--current-version 1.4.2` 时报告会写出建议的下一个版本号。
+
+### plan：从 spare 脚里按需求挑脚，每条写理由
+
+```text
+$ python -m pincontract plan fixtures/case1-esp32s3-clean.json --need "LED:2,I2C"
+- 需求：LED×2、I2C×1
+- 结果：分配 4/4 只；当前空闲脚 14 只；排除 14 只
+| LED | 1 | U1 | 6 | IO6 | 6 | BOARD_U1_SPARE_IO6 | 当前空闲（spare）... |
+| LED | 2 | U1 | 7 | IO7 | 7 | BOARD_U1_SPARE_IO7 | ... |
+| I2C | 1 第 1 路 | U1 | 10 | IO10 | 10 | BOARD_U1_SPARE_IO10 | ... |
+| I2C | 2 第 1 路 | U1 | 11 | IO11 | 11 | BOARD_U1_SPARE_IO11 | ... |
+# 排除理由（节选）
+| U1 | 1 | GND | 网络 GND 是地 | ground |
+| U1 | 2 | 3V3 | 网络 +3V3 是电源轨 | power |
+| U1 | 4 | IO4 | 已接信号：LED_CTRL | in_use |
+| U1 | 19 | IO19 | ESP32-S3/S2 默认 USB D-/D+ | reserved |
+[exit 0]
+```
+
+I2C 一路按 2 脚算（SCL/SDA 都要落），SPI 4 脚、UART 2 脚、LED/KEY/ADC/PWM 各 1 脚。
+优先挑带 ADC/触摸等特殊功能的脚（排后面）、同分按脚号数字序。只从 spare 脚里挑，保留脚不碰。
+
+### erc：不依赖规则表家族的 ERC-lite
+
+```text
+$ python -m pincontract erc fixtures/case1-esp32s3-clean.json
+- 快照：case1-esp32s3-clean / 整张原理图
+- 结果：error 0 / warn 2 / 合计 2
+| warn | ERC_I2C_NO_PULLUP | I2C_SCL | I2C 网络上没有找到上拉到正电源轨的电阻... |
+| warn | ERC_I2C_NO_PULLUP | I2C_SDA | ... |
+[exit 0]
+```
+
+四条规则：ERC_LED_NO_RESISTOR（LED 两端网络都没串联电阻）、ERC_I2C_NO_PULLUP（I2C 网无到正轨的上拉）、
+ERC_KEY_NO_PULL（按键网络无上拉也无下拉）、ERC_RAIL_VOLTAGE_MISMATCH（器件电源脚标称电压 vs 网络名电压差 > 0.26V，error）。
+有 error 返回 2，只 warn 返回 0。四条都按网表成员与拓扑判，换芯片也能查。
