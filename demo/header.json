@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "kind": "header",
-  "generatedAt": "2026-12-13T14:52:50+00:00",
+  "generatedAt": "2026-12-15T04:33:01+00:00",
   "source": {
     "project": "snapshot-3page-pcb",
     "page": "3 页合并",
-    "capturedAt": "2026-12-13T14:52:50+00:00"
+    "capturedAt": "2026-12-15T04:33:01+00:00"
   },
   "ports": [
     {
@@ -958,7 +958,7 @@
       "net": "I2C_SCL",
       "role": "signal",
       "direction": "bidir",
-      "directionConfidence": "hint",
+      "directionConfidence": "rule",
       "directionReason": "网络名指向双向/总线信号，方向由外设模式决定",
       "reachable": true,
       "headerPins": [
@@ -1007,7 +1007,7 @@
       "net": "I2C_SDA",
       "role": "signal",
       "direction": "bidir",
-      "directionConfidence": "hint",
+      "directionConfidence": "rule",
       "directionReason": "网络名指向双向/总线信号，方向由外设模式决定",
       "reachable": true,
       "headerPins": [
@@ -1144,7 +1144,7 @@
       "net": "LCD_BL",
       "role": "signal",
       "direction": "output",
-      "directionConfidence": "hint",
+      "directionConfidence": "rule",
       "directionReason": "网络名指向指示/背光类负载",
       "reachable": true,
       "headerPins": [
@@ -1164,7 +1164,7 @@
       "net": "LCD_CS",
       "role": "signal",
       "direction": "bidir",
-      "directionConfidence": "hint",
+      "directionConfidence": "rule",
       "directionReason": "网络名指向双向/总线信号，方向由外设模式决定",
       "reachable": true,
       "headerPins": [
@@ -1204,7 +1204,7 @@
       "net": "LCD_MOSI",
       "role": "signal",
       "direction": "bidir",
-      "directionConfidence": "hint",
+      "directionConfidence": "rule",
       "directionReason": "网络名指向双向/总线信号，方向由外设模式决定",
       "reachable": true,
       "headerPins": [
@@ -1252,7 +1252,7 @@
       "net": "LCD_SCK",
       "role": "signal",
       "direction": "bidir",
-      "directionConfidence": "hint",
+      "directionConfidence": "rule",
       "directionReason": "网络名指向双向/总线信号，方向由外设模式决定",
       "reachable": true,
       "headerPins": [
@@ -1280,7 +1280,7 @@
       "net": "LED_DIN",
       "role": "signal",
       "direction": "output",
-      "directionConfidence": "hint",
+      "directionConfidence": "rule",
       "directionReason": "网络名指向指示/背光类负载",
       "reachable": true,
       "headerPins": [
@@ -1340,7 +1340,7 @@
       "net": "RADAR_RX",
       "role": "signal",
       "direction": "bidir",
-      "directionConfidence": "hint",
+      "directionConfidence": "rule",
       "directionReason": "网络名指向双向/总线信号，方向由外设模式决定",
       "reachable": true,
       "headerPins": [
@@ -1364,7 +1364,7 @@
       "net": "RADAR_TX",
       "role": "signal",
       "direction": "bidir",
-      "directionConfidence": "hint",
+      "directionConfidence": "rule",
       "directionReason": "网络名指向双向/总线信号，方向由外设模式决定",
       "reachable": true,
       "headerPins": [
@@ -1388,7 +1388,7 @@
       "net": "SD_CS",
       "role": "signal",
       "direction": "bidir",
-      "directionConfidence": "hint",
+      "directionConfidence": "rule",
       "directionReason": "网络名指向双向/总线信号，方向由外设模式决定",
       "reachable": true,
       "headerPins": [
@@ -1412,7 +1412,7 @@
       "net": "SD_MISO",
       "role": "signal",
       "direction": "bidir",
-      "directionConfidence": "hint",
+      "directionConfidence": "rule",
       "directionReason": "网络名指向双向/总线信号，方向由外设模式决定",
       "reachable": true,
       "headerPins": [
@@ -1436,7 +1436,7 @@
       "net": "STOP_KEY",
       "role": "signal",
       "direction": "input",
-      "directionConfidence": "hint",
+      "directionConfidence": "rule",
       "directionReason": "网络名指向人机输入/反馈",
       "reachable": true,
       "headerPins": [
@@ -1462,7 +1462,7 @@
       "net": "KEY",
       "role": "signal",
       "direction": "input",
-      "directionConfidence": "hint",
+      "directionConfidence": "rule",
       "directionReason": "网络名指向人机输入/反馈",
       "reachable": false,
       "headerPins": [],
@@ -1488,7 +1488,7 @@
       "net": "SW_NODE",
       "role": "signal",
       "direction": "input",
-      "directionConfidence": "hint",
+      "directionConfidence": "rule",
       "directionReason": "网络名指向人机输入/反馈",
       "reachable": false,
       "headerPins": [],

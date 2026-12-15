@@ -62,6 +62,12 @@ jobs:
         # 页面照样一致、CI 照样绿——评审实测到的假绿。
         run: python tools/check_fresh.py
 
+      - name: 文档里的测试数与能力口径与实际一致
+        # 复审实测：README/CASES/SUBMIT 还写 905 tests 而实际 909；
+        # WORK-SUBMIT 仍说 DTS 属性写法暂不支持、DESIGN 还写旧 is_mcu 门槛。
+        # 数字与口径由脚本守，不靠每次发版手追。
+        run: python tools/check_docs.py
+
   e2e:
     # 端到端自检：不依赖 EDA 窗口，用 fixtures 快照跑真实 CLI。
     # 三条断言任何一条不成立就红，不给 echo 跳过的余地。

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-04T02:28:19+00:00",
+  "generatedAt": "2026-12-15T04:33:37+00:00",
   "source": {
     "project": "pincontract-demo",
     "page": "aa947935cee9d394",
@@ -13,11 +13,11 @@
     {
       "designator": "U1",
       "name": "ESP32-S3-WROOM-1",
-      "footprint": "{'libraryUuid': '0819f05c4eef4c71ace90d822a990e87', 'name': 'WIRELM-SMD_ESP32-S3-WROOM-1', 'uuid': '13bd741cf4ec271c'}",
+      "footprint": "WIRELM-SMD_ESP32-S3-WROOM-1",
       "supplierId": "C9900163599",
       "pinCount": 41,
       "assignableCount": 1,
-      "spareCount": 32,
+      "spareCount": 27,
       "pins": [
         {
           "number": "1",
@@ -29,7 +29,9 @@
           "firmwareRule": "",
           "reservedReason": null,
           "assignable": false,
-          "spare": false
+          "spare": false,
+          "polarity": null,
+          "polarityBasis": ""
         },
         {
           "number": "2",
@@ -41,7 +43,9 @@
           "firmwareRule": "",
           "reservedReason": null,
           "assignable": false,
-          "spare": false
+          "spare": false,
+          "polarity": null,
+          "polarityBasis": ""
         },
         {
           "number": "3",
@@ -53,7 +57,9 @@
           "firmwareRule": "",
           "reservedReason": null,
           "assignable": false,
-          "spare": false
+          "spare": false,
+          "polarity": null,
+          "polarityBasis": ""
         },
         {
           "number": "4",
@@ -65,7 +71,9 @@
           "firmwareRule": "espressif-io",
           "reservedReason": null,
           "assignable": true,
-          "spare": false
+          "spare": false,
+          "polarity": "GPIO_ACTIVE_HIGH",
+          "polarityBasis": "fact"
         },
         {
           "number": "5",
@@ -77,7 +85,9 @@
           "firmwareRule": "espressif-io",
           "reservedReason": null,
           "assignable": false,
-          "spare": true
+          "spare": true,
+          "polarity": null,
+          "polarityBasis": ""
         },
         {
           "number": "6",
@@ -89,7 +99,9 @@
           "firmwareRule": "espressif-io",
           "reservedReason": null,
           "assignable": false,
-          "spare": true
+          "spare": true,
+          "polarity": null,
+          "polarityBasis": ""
         },
         {
           "number": "7",
@@ -101,7 +113,9 @@
           "firmwareRule": "espressif-io",
           "reservedReason": null,
           "assignable": false,
-          "spare": true
+          "spare": true,
+          "polarity": null,
+          "polarityBasis": ""
         },
         {
           "number": "8",
@@ -113,7 +127,9 @@
           "firmwareRule": "espressif-io",
           "reservedReason": null,
           "assignable": false,
-          "spare": true
+          "spare": true,
+          "polarity": null,
+          "polarityBasis": ""
         },
         {
           "number": "9",
@@ -125,7 +141,9 @@
           "firmwareRule": "espressif-io",
           "reservedReason": null,
           "assignable": false,
-          "spare": true
+          "spare": true,
+          "polarity": null,
+          "polarityBasis": ""
         },
         {
           "number": "10",
@@ -137,7 +155,9 @@
           "firmwareRule": "espressif-io",
           "reservedReason": null,
           "assignable": false,
-          "spare": true
+          "spare": true,
+          "polarity": null,
+          "polarityBasis": ""
         },
         {
           "number": "11",
@@ -149,7 +169,9 @@
           "firmwareRule": "espressif-io",
           "reservedReason": null,
           "assignable": false,
-          "spare": true
+          "spare": true,
+          "polarity": null,
+          "polarityBasis": ""
         },
         {
           "number": "12",
@@ -161,7 +183,9 @@
           "firmwareRule": "espressif-io",
           "reservedReason": null,
           "assignable": false,
-          "spare": true
+          "spare": true,
+          "polarity": null,
+          "polarityBasis": ""
         },
         {
           "number": "13",
@@ -171,9 +195,11 @@
           "roleReason": "脚名 IO19 是通用 IO，当前未接信号（空闲可用）",
           "firmwarePin": "19",
           "firmwareRule": "espressif-io",
-          "reservedReason": null,
+          "reservedReason": "ESP32-S3/S2 默认 USB D-/D+",
           "assignable": false,
-          "spare": true
+          "spare": false,
+          "polarity": null,
+          "polarityBasis": ""
         },
         {
           "number": "14",
@@ -183,9 +209,11 @@
           "roleReason": "脚名 IO20 是通用 IO，当前未接信号（空闲可用）",
           "firmwarePin": "20",
           "firmwareRule": "espressif-io",
-          "reservedReason": null,
+          "reservedReason": "ESP32-S3/S2 默认 USB D-/D+",
           "assignable": false,
-          "spare": true
+          "spare": false,
+          "polarity": null,
+          "polarityBasis": ""
         },
         {
           "number": "15",
@@ -195,9 +223,11 @@
           "roleReason": "脚名 IO3 是通用 IO，当前未接信号（空闲可用）",
           "firmwarePin": "3",
           "firmwareRule": "espressif-io",
-          "reservedReason": null,
+          "reservedReason": "ESP32-S3 strap 脚，上电电平参与启动模式选择",
           "assignable": false,
-          "spare": true
+          "spare": false,
+          "polarity": null,
+          "polarityBasis": ""
         },
         {
           "number": "16",
@@ -207,9 +237,11 @@
           "roleReason": "脚名 IO46 是通用 IO，当前未接信号（空闲可用）",
           "firmwarePin": "46",
           "firmwareRule": "espressif-io",
-          "reservedReason": null,
+          "reservedReason": "ESP32-S3 strap 脚，上电电平参与启动模式选择",
           "assignable": false,
-          "spare": true
+          "spare": false,
+          "polarity": null,
+          "polarityBasis": ""
         },
         {
           "number": "17",
@@ -221,7 +253,9 @@
           "firmwareRule": "espressif-io",
           "reservedReason": null,
           "assignable": false,
-          "spare": true
+          "spare": true,
+          "polarity": null,
+          "polarityBasis": ""
         },
         {
           "number": "18",
@@ -233,7 +267,9 @@
           "firmwareRule": "espressif-io",
           "reservedReason": null,
           "assignable": false,
-          "spare": true
+          "spare": true,
+          "polarity": null,
+          "polarityBasis": ""
         },
         {
           "number": "19",
@@ -245,7 +281,9 @@
           "firmwareRule": "espressif-io",
           "reservedReason": null,
           "assignable": false,
-          "spare": true
+          "spare": true,
+          "polarity": null,
+          "polarityBasis": ""
         },
         {
           "number": "20",
@@ -257,7 +295,9 @@
           "firmwareRule": "espressif-io",
           "reservedReason": null,
           "assignable": false,
-          "spare": true
+          "spare": true,
+          "polarity": null,
+          "polarityBasis": ""
         },
         {
           "number": "21",
@@ -269,7 +309,9 @@
           "firmwareRule": "espressif-io",
           "reservedReason": null,
           "assignable": false,
-          "spare": true
+          "spare": true,
+          "polarity": null,
+          "polarityBasis": ""
         },
         {
           "number": "22",
@@ -281,7 +323,9 @@
           "firmwareRule": "espressif-io",
           "reservedReason": null,
           "assignable": false,
-          "spare": true
+          "spare": true,
+          "polarity": null,
+          "polarityBasis": ""
         },
         {
           "number": "23",
@@ -293,7 +337,9 @@
           "firmwareRule": "espressif-io",
           "reservedReason": null,
           "assignable": false,
-          "spare": true
+          "spare": true,
+          "polarity": null,
+          "polarityBasis": ""
         },
         {
           "number": "24",
@@ -305,7 +351,9 @@
           "firmwareRule": "espressif-io",
           "reservedReason": null,
           "assignable": false,
-          "spare": true
+          "spare": true,
+          "polarity": null,
+          "polarityBasis": ""
         },
         {
           "number": "25",
@@ -317,7 +365,9 @@
           "firmwareRule": "espressif-io",
           "reservedReason": null,
           "assignable": false,
-          "spare": true
+          "spare": true,
+          "polarity": null,
+          "polarityBasis": ""
         },
         {
           "number": "26",
@@ -327,21 +377,25 @@
           "roleReason": "脚名 IO45 是通用 IO，当前未接信号（空闲可用）",
           "firmwarePin": "45",
           "firmwareRule": "espressif-io",
-          "reservedReason": null,
+          "reservedReason": "ESP32-S3 strap 脚，上电电平参与启动模式选择",
           "assignable": false,
-          "spare": true
+          "spare": false,
+          "polarity": null,
+          "polarityBasis": ""
         },
         {
           "number": "27",
           "name": "IO0",
           "net": "BOOT",
-          "role": "reserved",
-          "roleReason": "网络 BOOT 属固定外设/下载口（BOOT）",
+          "role": "gpio",
+          "roleReason": "接在信号网络 BOOT 上",
           "firmwarePin": "0",
           "firmwareRule": "espressif-io",
-          "reservedReason": null,
+          "reservedReason": "ESP32-S3 strap 脚，上电电平参与启动模式选择",
           "assignable": false,
-          "spare": false
+          "spare": false,
+          "polarity": null,
+          "polarityBasis": ""
         },
         {
           "number": "28",
@@ -353,7 +407,9 @@
           "firmwareRule": "espressif-io",
           "reservedReason": null,
           "assignable": false,
-          "spare": true
+          "spare": true,
+          "polarity": null,
+          "polarityBasis": ""
         },
         {
           "number": "29",
@@ -365,7 +421,9 @@
           "firmwareRule": "espressif-io",
           "reservedReason": null,
           "assignable": false,
-          "spare": true
+          "spare": true,
+          "polarity": null,
+          "polarityBasis": ""
         },
         {
           "number": "30",
@@ -377,7 +435,9 @@
           "firmwareRule": "espressif-io",
           "reservedReason": null,
           "assignable": false,
-          "spare": true
+          "spare": true,
+          "polarity": null,
+          "polarityBasis": ""
         },
         {
           "number": "31",
@@ -389,7 +449,9 @@
           "firmwareRule": "espressif-io",
           "reservedReason": null,
           "assignable": false,
-          "spare": true
+          "spare": true,
+          "polarity": null,
+          "polarityBasis": ""
         },
         {
           "number": "32",
@@ -401,7 +463,9 @@
           "firmwareRule": "espressif-io",
           "reservedReason": null,
           "assignable": false,
-          "spare": true
+          "spare": true,
+          "polarity": null,
+          "polarityBasis": ""
         },
         {
           "number": "33",
@@ -413,7 +477,9 @@
           "firmwareRule": "espressif-io",
           "reservedReason": null,
           "assignable": false,
-          "spare": true
+          "spare": true,
+          "polarity": null,
+          "polarityBasis": ""
         },
         {
           "number": "34",
@@ -425,7 +491,9 @@
           "firmwareRule": "espressif-io",
           "reservedReason": null,
           "assignable": false,
-          "spare": true
+          "spare": true,
+          "polarity": null,
+          "polarityBasis": ""
         },
         {
           "number": "35",
@@ -437,31 +505,37 @@
           "firmwareRule": "espressif-io",
           "reservedReason": null,
           "assignable": false,
-          "spare": true
+          "spare": true,
+          "polarity": null,
+          "polarityBasis": ""
         },
         {
           "number": "36",
           "name": "RXD0",
           "net": "U0RXD",
           "role": "reserved",
-          "roleReason": "网络 U0RXD 属固定外设/下载口（U0RXD）",
+          "roleReason": "网络 U0RXD 属芯片固定外设（U0RXD）",
           "firmwarePin": null,
           "firmwareRule": "",
           "reservedReason": null,
           "assignable": false,
-          "spare": false
+          "spare": false,
+          "polarity": null,
+          "polarityBasis": ""
         },
         {
           "number": "37",
           "name": "TXD0",
           "net": "U0TXD",
           "role": "reserved",
-          "roleReason": "网络 U0TXD 属固定外设/下载口（U0TXD）",
+          "roleReason": "网络 U0TXD 属芯片固定外设（U0TXD）",
           "firmwarePin": null,
           "firmwareRule": "",
           "reservedReason": null,
           "assignable": false,
-          "spare": false
+          "spare": false,
+          "polarity": null,
+          "polarityBasis": ""
         },
         {
           "number": "38",
@@ -473,7 +547,9 @@
           "firmwareRule": "espressif-io",
           "reservedReason": null,
           "assignable": false,
-          "spare": true
+          "spare": true,
+          "polarity": null,
+          "polarityBasis": ""
         },
         {
           "number": "39",
@@ -485,7 +561,9 @@
           "firmwareRule": "espressif-io",
           "reservedReason": null,
           "assignable": false,
-          "spare": true
+          "spare": true,
+          "polarity": null,
+          "polarityBasis": ""
         },
         {
           "number": "40",
@@ -497,7 +575,9 @@
           "firmwareRule": "",
           "reservedReason": null,
           "assignable": false,
-          "spare": false
+          "spare": false,
+          "polarity": null,
+          "polarityBasis": ""
         },
         {
           "number": "41",
@@ -509,7 +589,9 @@
           "firmwareRule": "",
           "reservedReason": null,
           "assignable": false,
-          "spare": false
+          "spare": false,
+          "polarity": null,
+          "polarityBasis": ""
         }
       ]
     }
@@ -572,7 +654,7 @@
     {
       "net": "LED_GPIO",
       "direction": "output",
-      "directionConfidence": "hint",
+      "directionConfidence": "rule",
       "directionReason": "网络名指向指示/背光类负载",
       "controllers": [
         {
@@ -651,15 +733,23 @@
       ]
     }
   ],
-  "issues": [],
+  "issues": [
+    {
+      "code": "RESERVED_PIN_USED",
+      "severity": "warn",
+      "subject": "U1.27",
+      "message": "IO0 是保留脚却被当普通信号用：ESP32-S3 strap 脚，上电电平参与启动模式选择",
+      "fix": "确认这是有意为之；固件侧不要把它配成通用推挽输出"
+    }
+  ],
   "unresolved": [],
   "summary": {
     "controllers": 1,
     "assignablePins": 1,
-    "sparePins": 32,
+    "sparePins": 27,
     "signals": 5,
     "errors": 0,
-    "warnings": 0,
+    "warnings": 1,
     "unresolved": 0
   }
 }

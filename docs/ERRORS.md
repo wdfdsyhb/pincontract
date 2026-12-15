@@ -41,6 +41,7 @@ warn 和 info 不阻断。
 |---|---|---|---|
 | <a id="header_not_found"></a>[HEADER_NOT_FOUND](#header_not_found) | error | 快照里没有找到对外排针/连接器，排针契约无从生成 | 确认快照抓的是载板/扩展板这一页；排针封装名要带 HDR-/CONN-TH/PZ254 这类特征，或用 --port 显式指定位号 |
 | <a id="header_no_signal"></a>[HEADER_NO_SIGNAL](#header_no_signal) | warn | 排针上只有电源和地，一个信号网络都没有 | 确认这份快照是载板/扩展板的信号页；若确实是电源排针，可忽略 |
+| <a id="family_uncovered"></a>[FAMILY_UNCOVERED](#family_uncovered) | warn | 主控不在规则表任何家族里，引脚名到固件脚号全部落到未解析，不会猜 | 在规则表给这个家族补一条 familyRules（match.pinName + gpio），或忽略这条提示、手写脚号 |
 | <a id="no_controller"></a>[NO_CONTROLLER](#no_controller) | error | 快照里没识别出主控 MCU，无从生成契约 | 检查快照，或用 --controller 显式指定位号 |
 | <a id="controller_without_pins"></a>[CONTROLLER_WITHOUT_PINS](#controller_without_pins) | error | 主控进了契约但名下 0 只脚，契约是空壳 | 检查该器件的脚号是否为空，或换 --controller 位号 |
 | <a id="controller_not_found"></a>[CONTROLLER_NOT_FOUND](#controller_not_found) | error | --controller 指定的位号不在快照里 | 核对位号拼写 |

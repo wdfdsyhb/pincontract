@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "note": "引脚编号与方向规则。全部为显式规则，匹配不到就报 unresolved，不做猜测。family 用器件名归一化后匹配（ESP32-S3-WROOM-1-N8R8 同时命中 esp32s3 与 esp32s3-n8r8）；写宽家族 esp32 时遇到 ESP32-S3 等具体型号会让位，避免把初代 strap 规则套到 S3 上。",
+  "note": "引脚编号与方向规则。全部为显式规则，匹配不到就报 unresolved，不做猜测。family 用器件名归一化后匹配（ESP32-S3-WROOM-1-N8R8 同时命中 esp32s3 与 esp32s3-n8r8）；写宽家族 esp32 时遇到 ESP32-S3 等具体型号会让位，避免把初代 strap 规则套到 S3 上。 每条规则带 source / version / appliesTo / exceptions：source 记来源，appliesTo 限定适用型号（写 all 或省略=通配），exceptions 列例外。",
   "familyRules": [
     {
       "id": "espressif-io",
@@ -8,7 +8,16 @@
         "pinName": "^IO(\\d{1,2})$"
       },
       "gpio": "$1",
-      "evidence": "ESP32 系列器件库符号用 IO<n> 命名，n 即 GPIO 编号（乐鑫 ESP32-S3-WROOM-1 数据手册引脚表）"
+      "evidence": "ESP32 系列器件库符号用 IO<n> 命名，n 即 GPIO 编号（乐鑫 ESP32-S3-WROOM-1 数据手册引脚表）",
+      "family": [
+        "espressif"
+      ],
+      "appliesTo": [
+        "espressif"
+      ],
+      "source": "ESP32 系列器件库符号用 IO<n>，n 即 GPIO 编号（乐鑫 ESP32-S3-WROOM-1 数据手册引脚表）",
+      "version": "1",
+      "exceptions": []
     },
     {
       "id": "espressif-gpio",
@@ -16,7 +25,16 @@
         "pinName": "^GPIO(\\d{1,2})$"
       },
       "gpio": "$1",
-      "evidence": "部分模组符号直接写 GPIO<n>"
+      "evidence": "部分模组符号直接写 GPIO<n>",
+      "family": [
+        "espressif"
+      ],
+      "appliesTo": [
+        "espressif"
+      ],
+      "source": "部分模组符号直接写 GPIO<n>，n 即编号",
+      "version": "1",
+      "exceptions": []
     },
     {
       "id": "stm32-pa-pk",
@@ -24,7 +42,16 @@
         "pinName": "^P([A-K])(\\d{1,2})$"
       },
       "gpio": "P$1$2",
-      "evidence": "ST/雅特力/国民技术等 Cortex-M 符号用 PA0..PK15 命名，端口字母+序号即固件端口号"
+      "evidence": "ST/雅特力/国民技术等 Cortex-M 符号用 PA0..PK15 命名，端口字母+序号即固件端口号",
+      "family": [
+        "stm32"
+      ],
+      "appliesTo": [
+        "stm32"
+      ],
+      "source": "Cortex-M 符号用 PA0..PK15 命名，端口字母+序号即固件端口号（ST/雅特力/国民技术系列惯例）",
+      "version": "1",
+      "exceptions": []
     },
     {
       "id": "nrf-p",
@@ -32,7 +59,16 @@
         "pinName": "^P(\\d)\\.(\\d{2})$"
       },
       "gpio": "P$1.$2",
-      "evidence": "nRF 系列符号用 P<port>.<pin> 命名"
+      "evidence": "nRF 系列符号用 P<port>.<pin> 命名",
+      "family": [
+        "nrf"
+      ],
+      "appliesTo": [
+        "nrf"
+      ],
+      "source": "nRF 系列符号用 P<port>.<pin> 命名",
+      "version": "1",
+      "exceptions": []
     },
     {
       "id": "rp2040-gpio",
@@ -40,7 +76,16 @@
         "pinName": "^GPIO(\\d{1,2})$"
       },
       "gpio": "$1",
-      "evidence": "RP2040/RP2350 符号 GPIO<n>，n 即固件 GPIO 号"
+      "evidence": "RP2040/RP2350 符号 GPIO<n>，n 即固件 GPIO 号",
+      "family": [
+        "rp2040"
+      ],
+      "appliesTo": [
+        "rp2040"
+      ],
+      "source": "RP2040/RP2350 符号 GPIO<n>，n 即固件 GPIO 号",
+      "version": "1",
+      "exceptions": []
     },
     {
       "id": "msp430-p",
@@ -48,7 +93,16 @@
         "pinName": "^P(\\d)\\.(\\d{1,2})$"
       },
       "gpio": "P$1.$2",
-      "evidence": "TI MSP430 符号用 P<端口>.<脚>（如 P1.0），一位序号与 nRF 的两位写法同形"
+      "evidence": "TI MSP430 符号用 P<端口>.<脚>（如 P1.0），一位序号与 nRF 的两位写法同形",
+      "family": [
+        "msp430"
+      ],
+      "appliesTo": [
+        "msp430"
+      ],
+      "source": "TI MSP430 符号用 P<端口>.<脚>（如 P1.0），一位序号与 nRF 的两位写法同形",
+      "version": "1",
+      "exceptions": []
     },
     {
       "id": "pic-gp",
@@ -56,7 +110,43 @@
         "pinName": "^GP(\\d{1,2})$"
       },
       "gpio": "$1",
-      "evidence": "Microchip PIC 符号用 GP<n> 命名（XC8 固件惯写 GP5）"
+      "evidence": "Microchip PIC 符号用 GP<n> 命名（XC8 固件惯写 GP5）",
+      "family": [
+        "pic"
+      ],
+      "appliesTo": [
+        "pic"
+      ],
+      "source": "Microchip PIC 符号用 GP<n> 命名（XC8 固件惯写 GP5）",
+      "version": "1",
+      "exceptions": []
+    },
+    {
+      "id": "8051-p",
+      "match": {
+        "pinName": "^P(\\d)\\.(\\d)$"
+      },
+      "gpio": "P$1.$2",
+      "family": [
+        "stc89",
+        "at89",
+        "stc12",
+        "stc15",
+        "stc8",
+        "8051"
+      ],
+      "appliesTo": [
+        "stc89",
+        "at89",
+        "stc12",
+        "stc15",
+        "stc8",
+        "8051"
+      ],
+      "source": "8051 系列（STC/AT89）端口命名 P<port>.<bit>，固件 sbit 声明写法相同",
+      "version": "1",
+      "exceptions": [],
+      "evidence": "STC89C52RC 等 8051 符号用 P1.0 这种一位端口一位位的写法；之前没有 family 限定的 msp430-p 正则会把它配走，加上这一条并按家族过滤后各归各家。"
     },
     {
       "id": "renesas-ra-p",
@@ -70,7 +160,16 @@
         "ra4m2",
         "ra6m"
       ],
-      "evidence": "瑞萨 RA 符号用 P<端口><两位脚号>（P004/P100/P1004），FSP 固件写 BSP_IO_PORT_00_PIN_04 / BSP_IO_PORT_10_PIN_04，两边归一后都是 P004 / P1004。端口号 00–15 占一位或两位，所以前缀取 \\d{1,2}（第二十七轮：端口 10–15 原来整段漏判，且退回物理脚号会把对的代码改坏）。family 限定在 RA 系列：同形的 P004 在别的厂家里是别的东西，不限家族会误伤"
+      "evidence": "瑞萨 RA 符号用 P<端口><两位脚号>（P004/P100/P1004），FSP 固件写 BSP_IO_PORT_00_PIN_04 / BSP_IO_PORT_10_PIN_04，两边归一后都是 P004 / P1004。端口号 00–15 占一位或两位，所以前缀取 \\d{1,2}（第二十七轮：端口 10–15 原来整段漏判，且退回物理脚号会把对的代码改坏）。family 限定在 RA 系列：同形的 P004 在别的厂家里是别的东西，不限家族会误伤",
+      "appliesTo": [
+        "r7fa",
+        "ra4m1",
+        "ra4m2",
+        "ra6m"
+      ],
+      "source": "瑞萨 RA 符号用 P<端口><两位脚号>（P004/P100/P1004），FSP 固件写 BSP_IO_PORT_00_PIN_04",
+      "version": "1",
+      "exceptions": []
     },
     {
       "id": "pic-ra-rb",
@@ -86,19 +185,38 @@
         "pic24",
         "pic32"
       ],
-      "evidence": "PIC16/PIC18 符号脚名是 RA2 / RB3（端口字母 + 脚号），XC8 固件写 LATBbits.LATB3 或 PORTA.RA2，归一后是 RB3 / RA2。family 限定在 PIC 系列：同形的 R 前缀在别的厂家里不是端口名"
+      "evidence": "PIC16/PIC18 符号脚名是 RA2 / RB3（端口字母 + 脚号），XC8 固件写 LATBbits.LATB3 或 PORTA.RA2，归一后是 RB3 / RA2。family 限定在 PIC 系列：同形的 R 前缀在别的厂家里不是端口名",
+      "appliesTo": [
+        "pic10",
+        "pic12",
+        "pic16",
+        "pic18",
+        "pic24",
+        "pic32"
+      ],
+      "source": "PIC16/PIC18 符号脚名是 RA2 / RB3（端口字母 + 脚号），XC8 固件写 LATBbits.LATB3 或 PORTA.RA2",
+      "version": "1",
+      "exceptions": []
     }
   ],
   "reservedPins": [
     {
       "pattern": "^IO(0|2|5|12|15)$",
       "family": "esp32",
-      "reason": "ESP32（初代）strap 脚，上电电平参与启动模式选择"
+      "reason": "ESP32（初代）strap 脚，上电电平参与启动模式选择",
+      "appliesTo": "esp32",
+      "source": "器件数据手册的启动/USB/Flash 约束脚位；见 reason",
+      "version": "1",
+      "exceptions": []
     },
     {
       "pattern": "^IO(0|3|45|46)$",
       "family": "esp32s3",
-      "reason": "ESP32-S3 strap 脚，上电电平参与启动模式选择"
+      "reason": "ESP32-S3 strap 脚，上电电平参与启动模式选择",
+      "appliesTo": "esp32s3",
+      "source": "器件数据手册的启动/USB/Flash 约束脚位；见 reason",
+      "version": "1",
+      "exceptions": []
     },
     {
       "pattern": "^IO(19|20)$",
@@ -106,66 +224,113 @@
         "esp32s3",
         "esp32s2"
       ],
-      "reason": "ESP32-S3/S2 默认 USB D-/D+"
+      "reason": "ESP32-S3/S2 默认 USB D-/D+",
+      "appliesTo": [
+        "esp32s3",
+        "esp32s2"
+      ],
+      "source": "器件数据手册的启动/USB/Flash 约束脚位；见 reason",
+      "version": "1",
+      "exceptions": []
     },
     {
       "pattern": "^IO(26|27|28|29|30|31|32)$",
       "family": "esp32s3-n8r8",
-      "reason": "ESP32-S3 N8R8 模组内部接 SPI Flash/PSRAM，外部不可用"
+      "reason": "ESP32-S3 N8R8 模组内部接 SPI Flash/PSRAM，外部不可用",
+      "appliesTo": "esp32s3-n8r8",
+      "source": "器件数据手册的启动/USB/Flash 约束脚位；见 reason",
+      "version": "1",
+      "exceptions": []
     },
     {
       "pattern": "^PA(13|14)$",
       "family": "stm32",
-      "reason": "SWD 调试口默认复用"
+      "reason": "SWD 调试口默认复用",
+      "appliesTo": "stm32",
+      "source": "器件数据手册的启动/USB/Flash 约束脚位；见 reason",
+      "version": "1",
+      "exceptions": []
     },
     {
       "pattern": "^NRST$",
       "family": "stm32",
-      "reason": "复位脚，不参与固件分配"
+      "reason": "复位脚，不参与固件分配",
+      "appliesTo": "stm32",
+      "source": "器件数据手册的启动/USB/Flash 约束脚位；见 reason",
+      "version": "1",
+      "exceptions": []
     }
   ],
   "directionHints": [
     {
       "netPattern": "(?i)(^|_)(LED|LEDR|LEDG|LEDB|RGB|BACKLIGHT|BL)(_|$)",
       "direction": "output",
-      "confidence": "hint",
-      "reason": "网络名指向指示/背光类负载"
+      "confidence": "rule",
+      "reason": "网络名指向指示/背光类负载",
+      "source": "网络命名惯例（规则表 directionHints）",
+      "version": "1",
+      "appliesTo": "all",
+      "exceptions": []
     },
     {
       "netPattern": "(?i)(^|_)(RELAY|MOTOR|BUZZER|BEEP|FAN|HEATER|SOLENOID)(_|$)",
       "direction": "output",
-      "confidence": "hint",
-      "reason": "网络名指向执行器"
+      "confidence": "rule",
+      "reason": "网络名指向执行器",
+      "source": "网络命名惯例（规则表 directionHints）",
+      "version": "1",
+      "appliesTo": "all",
+      "exceptions": []
     },
     {
       "netPattern": "(?i)(^|_)(KEY|BUTTON|BTN|SW|ENC_A|ENC_B|ENC_S|TACH|SENSE)(_|$)",
       "direction": "input",
-      "confidence": "hint",
-      "reason": "网络名指向人机输入/反馈"
+      "confidence": "rule",
+      "reason": "网络名指向人机输入/反馈",
+      "source": "网络命名惯例（规则表 directionHints）",
+      "version": "1",
+      "appliesTo": "all",
+      "exceptions": []
     },
     {
       "netPattern": "(?i)(^|_)(SDA|SCL|MOSI|MISO|SCK|CS|SS|TX|RX|TXD|RXD)(_|$)",
       "direction": "bidir",
-      "confidence": "hint",
-      "reason": "网络名指向双向/总线信号，方向由外设模式决定"
+      "confidence": "rule",
+      "reason": "网络名指向双向/总线信号，方向由外设模式决定",
+      "source": "网络命名惯例（规则表 directionHints）",
+      "version": "1",
+      "appliesTo": "all",
+      "exceptions": []
     },
     {
       "netPattern": "(?i)(^|_)(ADC|AIN|VBAT_SENSE|CURRENT_SENSE)(_|$)",
       "direction": "input",
-      "confidence": "hint",
-      "reason": "网络名指向模拟采样"
+      "confidence": "rule",
+      "reason": "网络名指向模拟采样",
+      "source": "网络命名惯例（规则表 directionHints）",
+      "version": "1",
+      "appliesTo": "all",
+      "exceptions": []
     }
   ],
   "polarityHints": [
     {
       "netPattern": "(?i)(^|_)(NRST|RESET|RESET_N|RST)(_|$)",
       "active": "low",
-      "reason": "复位类信号普遍低有效（NRST/RESET 拉低复位），按低有效生成"
+      "reason": "复位类信号普遍低有效（NRST/RESET 拉低复位），按低有效生成",
+      "source": "网络命名惯例（规则表 polarityHints）",
+      "version": "1",
+      "appliesTo": "all",
+      "exceptions": []
     },
     {
       "netPattern": "(?i)(^|_)LED[A-Z0-9]*(_|$)",
       "active": "high",
-      "reason": "指示灯网络默认按高有效；板上若是共阳/低电平点亮，把这条改成 low"
+      "reason": "指示灯网络默认按高有效；板上若是共阳/低电平点亮，把这条改成 low",
+      "source": "网络命名惯例（规则表 polarityHints）",
+      "version": "1",
+      "appliesTo": "all",
+      "exceptions": []
     }
   ]
 }

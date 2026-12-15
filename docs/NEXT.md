@@ -1,4 +1,74 @@
-# 当前状态（2026-12-14 更新，含 P0/P1 全部功能 + 展示与 CI 三件套 + selfcheck 一键验收 + 立项自证 + 页面数据驱动 + 展示层修复 + 审计修复必修 1-5 与建议修 6-13 + PCB 对账机械焊盘降级与 PCB 文档自动发现 + 固件侧设备树回流 + 真机现场再造 + 第二轮评审的误判与假绿修复 + 第十九轮证据链与数据完整性修复 + MCP 接入口 + 六组共十四类真实固件方言 + 第二十七轮安全修复 + 第二十八轮条件编译精度与 MCP 能力对齐 + 第二十九轮索引缓存/扫描收窄/MCP 七工具/打包与 init/条件编译常量求值 + 第三十轮载板排针侧契约 + 第三十一轮可信修复版：外部审计 18 条逐条落地、编译门禁、selfcheck 覆盖分档，v0.27.0）
+# 当前状态（2026-12-15 更新，含 P0/P1 全部功能 + 展示与 CI 三件套 + selfcheck 一键验收 + 立项自证 + 页面数据驱动 + 展示层修复 + 审计修复必修 1-5 与建议修 6-13 + PCB 对账机械焊盘降级与 PCB 文档自动发现 + 固件侧设备树回流 + 真机现场再造 + 第二轮评审的误判与假绿修复 + 第十九轮证据链与数据完整性修复 + MCP 接入口 + 六组共十四类真实固件方言 + 第二十七轮安全修复 + 第二十八轮条件编译精度与 MCP 能力对齐 + 第二十九轮索引缓存/扫描收窄/MCP 七工具/打包与 init/条件编译常量求值 + 第三十轮载板排针侧契约 + 第三十一轮可信修复版：外部审计 18 条逐条落地、编译门禁、selfcheck 覆盖分档 + 第三十二轮外部复审六条：Zephyr 节点命名不丢网络、MCP 写回失败即 isError、反向网表不一致拒收、极性分 fact/rule/assumption 三级、排针进 MCP 生成与检查、文档计数由脚本守，v0.28.0）
+
+## 第三十二轮：复审再挑六条，一条都不留在「已知问题」里（v0.28.0）
+
+上一轮说「全部清零」说得早了。新一轮外部复审确认了 3 个代码问题、3 个工程/文档问题，
+还顺手点出两个不该隐瞒的边界。这一轮把它们逐条落地成代码和测试。
+
+### 六条都修在哪
+
+**1. Zephyr 节点名碰撞会丢网络。** 网络名规范化后 `LED-A` 和 `LED_A` 都成了 `led_a`，
+生成器把第二根当成「同一网络出现在多个脚上」直接跳过，注释还写错原因。
+现在节点名走与 C 头文件同一套命名空间（撞名得 `_2` 稳定后缀），只有**网络原名真的相同**
+才按多脚处理。实测两根网络都拿到节点：`led_a` 与 `led_a_2`。
+
+**2. MCP 写回失败仍报成功。** `pincontract_fix` 传 `apply=true` 时，只读文件导致
+`applied=0`、有 skipped、写后仍剩 error，顶层仍是 `isError=false`，AI 会以为成功了。
+现在返回里 `applied` 表示「实际是否全部写入成功」，出现「计划有补丁但写入为 0 / 有跳过或
+不匹配 / 写后校验仍有 error」任一情况就 `isError=true`，并附 `applyErrors` 说明哪一条没落地。
+
+**3. 反向网表不一致被静默吞掉。** 脚上没有网络，`nets[]` 却把它列在某个网络名下：
+以前只记一条 dropped 就不管了，脚被当成普通空闲脚。现在与正向不一致同等对待，
+按 `NET_PIN_DESYNC` 拒绝继续并给出「哪只脚、在哪个网络名下」。
+
+**4. `verify_compile.py --pio` 在本机跑不通。** 三个根因分开修：ESP-IDF 入口必须是
+`void app_main(void)`；日志只留末尾 2000 字符会把根因截掉，改成头尾各留一段；
+本机 `~/.platformio` 是指向 D 盘的 junction，PlatformIO 用 C 盘路径串加载平台、包却在 D 盘，
+`os.path.relpath` 跨盘抛 `ValueError`——现在临时工程建在与包同盘的目录，并把
+`PLATFORMIO_CORE_DIR` 设成解析后的真实路径。修完 `--pio` 三层 3/3 通过。
+同时把 Zephyr 验证层的边界写进注释与文档：只做符号级 C 语法门禁，不跑 west build、
+不校验 DTS 语法与 binding。
+
+**5. MCP 的排针闭环。** 上一轮 `pincontract_contract` 能查排针契约，但 `pincontract_gen`
+不能生成排针头文件/Markdown、`pincontract_check` 只走 MCU。现在两个工具都加
+`mode=auto|mcu|header`（gen 另加 `ports`）：header 模式调 `build_header_contract`，
+生成 C 头文件或 Markdown；检查模式把排针问题映射成 conflicts、不需要 firmware 参数。
+`auto` 在没有主控且有排针时自动走排针。生成—检查在 MCP 侧也能闭合。
+
+**6. 文档漂移。** 测试数、诊断码数、能力口径又对不上了。新增 `tools/check_docs.py`：
+实跑收集单元测试数与诊断码数，对照 README/CASES/SUBMIT/WORK-SUBMIT/DESIGN/CAPABILITY 里
+写的数字；再扫三条已过时的说法（旧 `is_mcu` 门槛、旧 DTS 属性边界）。
+CI 的 test job 在 `check_fresh` 后接一个 `check_docs` 步骤，从此数字靠脚本守。
+
+### 规则表开始说清自己从哪来
+
+每条家族规则、保留脚、方向线索、极性线索都补了 `source` / `version` / `appliesTo` /
+`exceptions`。`rules check` 见缺元数据记 warn，`exceptions` 形状不对记 error。
+家族规则全部带上适用家族，`firmware_pin` 也按家族过滤——之前 STC89C52RC 的 `P1.0`
+会被 MSP430 的规则配走，现在新增 8051 家族规则，由它自己接。
+主控不在任何家族里时新报 `FAMILY_UNCOVERED` warn（不影响退出码），引脚名一律不从规则表猜。
+诊断码 63 → 64。
+
+### 极性分三级，不再只有「规则」和「猜」
+
+- **fact**：从拓扑读出来的。主控脚经限流电阻到 LED 阳极、阴极接地 → 高有效；
+  阴极经电阻到主控脚、阳极接正轨 → 低有效。
+- **rule**：规则表 polarityHints 命中（如 NRST/RESET → 低）。
+- **assumption**：都没有，按网络名习惯猜，Zephyr overlay 里单独写注释提醒改这一处。
+
+`polarity_basis` 落到契约 JSON（`polarityBasis`），不再把「规则命中」和「按网络名猜」
+混在一起写。未知极性仍然会默认生成 `GPIO_ACTIVE_HIGH`——这点如实说，它只是 assumption。
+
+### 数字
+
+| 项 | 值 |
+|---|---|
+| 测试 | 925 passed / 4 skipped / 257 subtests（收集 929 条，+20） |
+| 新测试 | `tests/test_round32_review.py` 20 条（碰撞、写回语义、反向网表、排针 MCP、极性 fact、家族覆盖、元数据、编译门禁助手） |
+| 诊断码 | 64（63 → 64，新增 FAMILY_UNCOVERED） |
+| 规则表 | familyRules 10 条，四组规则全部带 source/version/appliesTo/exceptions |
+| 编译门禁 | --pio 本机实测 3/3 通过（header/zephyr/pio）；Zephyr 层是符号级 C 语法门禁，不是 west build |
+| 版本 | 0.28.0（包、action.yml、README badge、CAPABILITY） |
 
 ## 第三十一轮：别人替我挑毛病，我把它变成回归用例（v0.27.0）
 

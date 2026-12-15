@@ -244,16 +244,18 @@ class ControllerMatrixTest(unittest.TestCase):
         """开发板排针与真 MCU 同板：只能认一个主控，不报 MULTI。"""
         for tag, name in DEV_BOARDS:
             with self.subTest(case=tag):
+                u1_nets = {6: "SWDIO", 7: "SWCLK"}
+                u9_nets = {3: "SWDIO", 4: "SWCLK"}
                 comps = [
                     {"designator": "U1", "primitiveId": "a",
                      "componentType": "part", "name": "STM32F103C8T6",
                      "footprint": "Package_QFP:LQFP-48",
-                     "pins": [{"number": str(i + 1), "name": n, "net": None}
+                     "pins": [{"number": str(i + 1), "name": n, "net": u1_nets.get(i + 1)}
                               for i, n in enumerate(STM32_12)]},
                     {"designator": "U9", "primitiveId": "b",
                      "componentType": "part", "name": name, "footprint": "XH",
                      "pins": [{"number": str(i + 1), "name": str(i + 1),
-                               "net": None} for i in range(14)]},
+                               "net": u9_nets.get(i + 1)} for i in range(14)]},
                 ]
                 nets = [
                     {"net": "SWDIO", "pins": ["U1.6", "U9.3"], "degree": 2,
@@ -328,12 +330,14 @@ class ControllerMatrixTest(unittest.TestCase):
                     {"designator": "U1", "primitiveId": "a",
                      "componentType": "part", "name": "STM32F103C8T6",
                      "footprint": "Package_QFP:LQFP-48",
-                     "pins": [{"number": str(i + 1), "name": n, "net": None}
+                     "pins": [{"number": str(i + 1), "name": n,
+                               "net": {6: "SWDIO", 7: "SWCLK"}.get(i + 1)}
                               for i, n in enumerate(STM32_12)]},
                     {"designator": "U10", "primitiveId": "b",
                      "componentType": "part", "name": name, "footprint": "TC2050",
                      "pins": [{"number": str(i + 1), "name": str(i + 1),
-                               "net": None} for i in range(10)]},
+                               "net": {3: "SWDIO", 4: "SWCLK"}.get(i + 1)}
+                              for i in range(10)]},
                 ]
                 nets = [
                     {"net": "SWDIO", "pins": ["U1.6", "U10.3"], "degree": 2,
@@ -353,16 +357,18 @@ class ControllerMatrixTest(unittest.TestCase):
         """调试器排针与真 MCU 同板：只能认一个主控，不报 MULTI。"""
         for tag, name in DEBUGGERS:
             with self.subTest(case=tag):
+                u1_nets = {6: "SWDIO", 7: "SWCLK"}
+                u9_nets = {3: "SWDIO", 4: "SWCLK"}
                 comps = [
                     {"designator": "U1", "primitiveId": "a",
                      "componentType": "part", "name": "STM32F103C8T6",
                      "footprint": "Package_QFP:LQFP-48",
-                     "pins": [{"number": str(i + 1), "name": n, "net": None}
+                     "pins": [{"number": str(i + 1), "name": n, "net": u1_nets.get(i + 1)}
                               for i, n in enumerate(STM32_12)]},
                     {"designator": "U9", "primitiveId": "b",
                      "componentType": "part", "name": name, "footprint": "XH",
                      "pins": [{"number": str(i + 1), "name": str(i + 1),
-                               "net": None} for i in range(10)]},
+                               "net": u9_nets.get(i + 1)} for i in range(10)]},
                 ]
                 nets = [
                     {"net": "SWDIO", "pins": ["U1.6", "U9.3"], "degree": 2,

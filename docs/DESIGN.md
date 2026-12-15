@@ -89,7 +89,7 @@ Contract
 { "netPattern": "(?i)(^|_)(LED|BACKLIGHT)(_|$)", "direction": "output", "confidence": "hint" }
 ```
 
-只影响 `Signal.direction` 字段和生成的表格，**不参与任何判定**。`confidence` 恒为 `hint`，因为从网络名猜方向本质上不可靠——`I2C_SDA` 到底是输入还是输出取决于外设模式。留着它是因为表格里有一列比没有强，但绝不能让它变成错误。
+只影响 `Signal.direction` 字段和生成的表格，**不参与任何判定**。`confidence` 标它的来源：内置方向线索由规则表给出，记 `rule`；没有命中任何线索的记 `none`。它仍然只是方向线索——`I2C_SDA` 到底是输入还是输出取决于外设模式——所以只用来填表格，绝不能让它变成错误。
 
 ## check 的判定顺序
 
@@ -128,7 +128,7 @@ Contract
 
 ## 已知限制
 
-- `sch read` 返回的 `componentType` 不足以区分"主控"和"普通 IC"。`is_mcu()` 靠关键词表加"脚数 ≥20 且 GPIO 命名脚 ≥6"兜底，理论上可能把大号 IO 扩展芯片误判成主控。真遇到时正确做法是给规则表加黑名单，不是放宽 `is_mcu`。
+- `sch read` 返回的 `componentType` 不足以区分"主控"和"普通 IC"。`is_mcu()` 走八步判据：先排除连接器/排针/占位符与纯调试器，再用 IO 命名脚硬证据判主控（`io_like >= 4` 且 `io_like * 2 >= pin_count`），真 IC 封装 + 脚数 ≥20 + 至少 2 个 IO 命名脚也判是；名字带开发板/评估板则硬否；其余才用名称强弱词加真实封装兜底。理论上仍可能把大号 IO 扩展芯片误判成主控，真遇到时正确做法是给规则表加黑名单，不是放宽 `is_mcu`。
 - 固件侧的读取不只有 `#define`。现在认这几类写法，各有 fixture 与用例：
   - `#define X 4` / `#define X "PA5"` / `#define X GPIO_NUM_4` / `#define X (gpio_num_t)4`
   - C/C++ 常量声明：`const uint8_t X = 4;`、`constexpr int X = 5;`、`static const int X = 8;`

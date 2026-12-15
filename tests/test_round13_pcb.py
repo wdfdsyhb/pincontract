@@ -180,7 +180,9 @@ class ErrorTableTest(unittest.TestCase):
         #          契约生成 +1 HEADER_PORT_NOT_RECOGNIZED、固件校验 +1 DUPLICATE_MACRO_ACROSS_FILES、
         #          新阶段「改版对比」+7 COMP_ADDED/COMP_REMOVED/COMP_REPLACED/PIN_ADDED/
         #          PIN_REMOVED/PIN_NET_CHANGED/UNATTRIBUTED）
-        self.assertEqual(len(_TABLE), 63)
+        # 63 → 64（第三十二轮：复审修复。FAMILY_UNCOVERED——未覆盖家族不再被
+        #          别的家族规则误配走，契约里明确报出来）
+        self.assertEqual(len(_TABLE), 64)
 
 
 if __name__ == "__main__":

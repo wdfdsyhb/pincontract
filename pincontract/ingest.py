@@ -316,15 +316,10 @@ def parse_snapshot(
             elif pin.net and listed != pin.net:
                 desync.append("{} 脚上是 {}，nets[] 却把它记在 {} 名下".format(key, pin.net, listed))
             elif not pin.net and listed is not None:
-                # 反向（脚悬空但网里列了它）不拦：契约按脚算，这脚就是没有信号，
-                # 结论不会被带偏，最多是 PCB 对账时多一条无人认领的成员。
-                # 记下来让人能看见，但不该因为一条冗余成员整份快照作废。
-                dropped.append({
-                    "kind": "net_member_unbacked",
-                    "reason": "网络 {} 在 nets[] 里列了 {}，但那脚上没有网络".format(listed, key),
-                    "net": listed,
-                    "pins": [key],
-                })
+                # 反向同样是对不上的两种说法：脚说悬空，nets[] 说它挂在某个网上。
+                # 原来只记一条 dropped 便放行，结果契约把这只脚当空闲脚，用户看不到
+                # 矛盾（外部复审实测）。方向和正向一样：不挑一份继续算，退回重抓。
+                desync.append("{} 脚上没有网络，nets[] 却把它列在 {} 名下".format(key, listed))
     if desync:
         shown = desync[:8]
         more = "" if len(desync) <= 8 else "（另有 {} 处）".format(len(desync) - 8)

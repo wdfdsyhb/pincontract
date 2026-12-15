@@ -76,6 +76,14 @@ def _ok(payload: Any, structured: dict[str, Any] | None = None) -> dict[str, Any
     return out
 
 
+def _error_payload(payload: dict[str, Any]) -> dict[str, Any]:
+    """带结构化内容的 isError 响应：工具没成功，但调用方仍要拿到明细。"""
+    out = _text(payload)
+    out["isError"] = True
+    out["structuredContent"] = payload
+    return out
+
+
 # ---------------------------------------------------------------- 参数解析
 
 
@@ -201,6 +209,80 @@ def _snapshot(path: str, project: str | None = None):
 # ---------------------------------------------------------------- 工具实现
 
 
+def _gen_header(snap, rules, ports, args: dict[str, Any], fmt: str) -> dict[str, Any]:
+    """排针侧（载板/扩展板）生成 C 契约或 Markdown 接线表。"""
+    from .emit.header_c import render_header_c, render_header_markdown
+
+    contract = build_header_contract(snap, rules, ports=ports)
+    doc = contract.to_dict()
+    if doc["summary"]["errors"]:
+        detail = "；".join(
+            "{} {}".format(i["code"], i["message"])
+            for i in doc["issues"] if i["severity"] == "error"
+        )
+        raise ToolError("排针契约有 {} 条 error，未生成：{}".format(doc["summary"]["errors"], detail))
+    if fmt not in ("c", "md"):
+        raise ToolError("mode=header 只支持 format=c / md（收到 {!r}）".format(fmt))
+    if fmt == "c":
+        filename = Path(_opt_str(args, "filename", "board_header.h") or "board_header.h").name
+        text = render_header_c(contract, filename=filename)
+    else:
+        text = render_header_markdown(contract)
+    common = {
+        "mode": "header",
+        "format": fmt,
+        "source": doc["source"],
+        "ports": doc["ports"],
+        "nets": doc["nets"],
+        "internal": doc["internal"],
+        "issues": doc["issues"],
+        "summary": doc["summary"],
+    }
+    out = _opt_str(args, "out")
+    if out:
+        target = Path(out)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8", newline="\n")
+        payload = {"written": str(target), "bytes": len(text.encode("utf-8")), **common}
+        return _ok(payload, payload)
+    return _ok(text, {"content": text, **common})
+
+
+def _check_header(snap, rules, ports, *, prefix: str, strict: bool) -> dict[str, Any]:
+    """排针侧检查：排针契约自身的问题清单（有没有排针、排针上有没有信号、端口是否认得）。"""
+    contract = build_header_contract(snap, rules, ports=ports)
+    doc = contract.to_dict()
+    conflicts = [
+        {
+            "code": i.code,
+            "severity": i.severity,
+            "subject": i.subject,
+            "message": i.message,
+            "fix": i.fix,
+        }
+        for i in contract.issues
+    ]
+    payload = {
+        "mode": "header",
+        "snapshot": str(Path(snap.raw.get("source") or "")),
+        "project": snap.project,
+        "page": snap.page,
+        "ports": doc["ports"],
+        "nets": doc["nets"],
+        "internal": doc["internal"],
+        "conflicts": conflicts,
+        "summary": {
+            "ports": doc["summary"]["ports"],
+            "signalNets": doc["summary"]["signalNets"],
+            "reachableNets": doc["summary"]["reachableNets"],
+            "errors": sum(1 for c in conflicts if c["severity"] == "error"),
+            "warnings": sum(1 for c in conflicts if c["severity"] == "warn"),
+            "info": sum(1 for c in conflicts if c["severity"] == "info"),
+        },
+    }
+    return _ok(payload, payload)
+
+
 def tool_gen(args: dict[str, Any]) -> dict[str, Any]:
     from .emit import render_header, render_markdown, render_platformio
     from .emit.firmware import render_arduino_pins, render_zephyr_overlay
@@ -208,8 +290,18 @@ def tool_gen(args: dict[str, Any]) -> dict[str, Any]:
 
     snap = _snapshot(_req_str(args, "snapshot"), _opt_str(args, "project"))
     rules = _rules(_opt_str(args, "rules"))
+    mode = (_opt_str(args, "mode") or "auto").strip().lower()
+    if mode not in ("auto", "mcu", "header"):
+        raise ToolError("mode 只能是 auto / mcu / header（收到 {!r}）".format(mode))
+    ports = _opt_list(args, "ports")
+    fmt = _opt_str(args, "format", "c")
+    if mode == "header":
+        return _gen_header(snap, rules, ports, args, fmt)
+
     controllers = [d.strip() for d in (_opt_str(args, "controller") or "").split(",") if d.strip()] or None
     contract = build_contract(snap, rules, controller_designators=controllers)
+    if mode == "auto" and not contract.controllers and any(is_header_port(c) for c in snap.components):
+        return _gen_header(snap, rules, ports, args, fmt)
 
     # 契约本身有 error 时不能静默生成：CLI 会退 2 并报 NO_CONTROLLER，MCP 若
     # 回一份只有 banner 的空头文件，Agent 会当成"生成成功"往下走。
@@ -218,7 +310,6 @@ def tool_gen(args: dict[str, Any]) -> dict[str, Any]:
         detail = "；".join("[{}] {}".format(i.code, i.message) for i in errors_)
         raise ToolError("契约有 {} 条 error，未生成头文件：{}".format(len(errors_), detail))
 
-    fmt = _opt_str(args, "format", "c")
     prefix = _opt_str(args, "prefix", "BOARD_") or "BOARD_"
     # 复用 CLI 的 --prefix 校验：'my-' 拼出 #define my-U1_LED_CTRL，要等编译器
     # 报错才回头查，所以在入口就拦。
@@ -258,26 +349,36 @@ def tool_gen(args: dict[str, Any]) -> dict[str, Any]:
         target = Path(out)
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(text, encoding="utf-8", newline="\n")
-        payload = {"written": str(target), "format": fmt, "bytes": len(text.encode("utf-8")),
+        payload = {"written": str(target), "mode": "mcu", "format": fmt, "bytes": len(text.encode("utf-8")),
                    "controllers": [c.designator for c in contract.controllers],
                    **_contract_brief(contract)}
         return _ok(payload, payload)
     # 不给 out 时文本就是头文件本身，但摘要仍要能用字段取到：
     # 客户端不该为了知道"有几只脚没规则"去数文本里的注释行。
     brief = _contract_brief(contract)
-    return _ok(text, {"content": text, "format": fmt, "prefix": prefix,
+    return _ok(text, {"content": text, "mode": "mcu", "format": fmt, "prefix": prefix,
                       "controllers": [c.designator for c in contract.controllers], **brief})
 
 
 def tool_check(args: dict[str, Any]) -> dict[str, Any]:
     snap = _snapshot(_req_str(args, "snapshot"), _opt_str(args, "project"))
     rules = _rules(_opt_str(args, "rules"))
-    firmware = _req_str(args, "firmware")
-    controllers = [d.strip() for d in (_opt_str(args, "controller") or "").split(",") if d.strip()] or None
+    mode = (_opt_str(args, "mode") or "auto").strip().lower()
+    if mode not in ("auto", "mcu", "header"):
+        raise ToolError("mode 只能是 auto / mcu / header（收到 {!r}）".format(mode))
+    ports = _opt_list(args, "ports")
     prefix = _opt_str(args, "prefix", "BOARD_") or "BOARD_"
     strict = _opt_bool(args, "strict")
+    controllers = [d.strip() for d in (_opt_str(args, "controller") or "").split(",") if d.strip()] or None
+
+    if mode == "header":
+        return _check_header(snap, rules, ports, prefix=prefix, strict=strict)
 
     contract = build_contract(snap, rules, controller_designators=controllers)
+    if mode == "auto" and not contract.controllers and any(is_header_port(c) for c in snap.components):
+        return _check_header(snap, rules, ports, prefix=prefix, strict=strict)
+
+    firmware = _req_str(args, "firmware")
     # defines 让 Agent 能像 CLI 的 --define 一样指定板卡版本，否则版本分支一律
     # "条件定义、无法判定"，MCP 与 CLI 的能力不对等。
     scan = scan_firmware([firmware], defines=_defines(args))
@@ -293,6 +394,7 @@ def tool_check(args: dict[str, Any]) -> dict[str, Any]:
     conflicts = conflicts + compare_pcb(snap)
     conflicts, baseline_info = _apply_baseline(conflicts, _opt_str(args, "baseline"))
     payload = {
+        "mode": "mcu",
         "snapshot": str(Path(snap.raw.get("source") or "")),
         "project": snap.project,
         "page": snap.page,
@@ -557,7 +659,14 @@ def tool_fix(args: dict[str, Any]) -> dict[str, Any]:
         return _ok(payload, payload)
 
     result = fix_mod.apply(patches, backup_dir=_opt_str(args, "backupDir"))
-    payload["applied"] = True
+    # applied 表示"计划里的补丁全都写进去了"，不是"用户传了 apply"。
+    # 只读文件、被人改过、写后自检不符，都会落在 skipped / mismatched 里。
+    all_applied = (
+        result.applied == len(patches)
+        and not result.skipped
+        and not result.mismatched
+    )
+    payload["applied"] = all_applied
     payload["result"] = {
         "files": result.files,
         "applied": result.applied,
@@ -566,9 +675,24 @@ def tool_fix(args: dict[str, Any]) -> dict[str, Any]:
     }
     # 写完复验：写回成功不等于差异消失（同一只脚可能还有别的错）。
     rescan = scan_firmware([firmware], defines=_defines(args), exclude=_opt_list(args, "exclude"))
-    after = lint_check(contract, rescan.pins, prefix=prefix,
-                       strict=_opt_bool(args, "strict"), firmware_read=bool(rescan.pins))
-    payload["summary"]["remainingErrorsAfter"] = sum(1 for c in after if c.severity == "error")
+    failures: list[str] = []
+    if patches and not all_applied:
+        failures.append("补丁没有全部写进去：计划 {} 处，实际 {} 处，跳过 {} 处，写后不符 {} 处".format(
+            len(patches), result.applied, len(result.skipped), len(result.mismatched)))
+    if rescan.ok and rescan.pins:
+        after = lint_check(contract, rescan.pins, prefix=prefix,
+                           strict=_opt_bool(args, "strict"), firmware_read=True)
+        remaining = sum(1 for c in after if c.severity == "error")
+    else:
+        remaining = None
+        failures.append("写回后复扫失败，无法确认还剩多少差异")
+    payload["summary"]["remainingErrorsAfter"] = remaining
+    if remaining:
+        failures.append("写回后仍有 {} 条 error 级差异".format(remaining))
+    if failures:
+        payload["applyErrors"] = failures
+        payload["hint"] = "写回未完全成功：先看 result.skipped / mismatched 与 applyErrors，再决定重试或人工处理。"
+        return _error_payload(payload)
     return _ok(payload, payload)
 
 
@@ -583,8 +707,12 @@ TOOLS: dict[str, dict[str, Any]] = {
             "type": "object",
             "properties": {
                 "snapshot": {"type": "string", "description": "easyeda sch read 的快照 JSON 路径（`pincontract capture` 产出）"},
+                "mode": {"type": "string", "enum": ["auto", "mcu", "header"],
+                         "description": "auto（默认）有主控走 MCU 契约，没主控有排针则走排针契约；mcu 强制 MCU；header 强制排针（载板/扩展板）"},
+                "ports": {"type": ["string", "array"], "items": {"type": "string"},
+                          "description": "mode=header 时指定排针位号（逗号分隔或数组）；省略自动识别"},
                 "format": {"type": "string", "enum": ["c", "md", "pio", "hal", "zephyr", "arduino"],
-                           "description": "输出形态，默认 c"},
+                           "description": "输出形态，默认 c；mode=header 只支持 c / md"},
                 "prefix": {"type": "string", "description": "宏前缀，默认 BOARD_"},
                 "out": {"type": "string", "description": "写到这个路径；省略则直接返回内容"},
                 "filename": {"type": "string", "description": "format=c 时写进 banner 的文件名，默认 board_pins.h"},
@@ -608,7 +736,11 @@ TOOLS: dict[str, dict[str, Any]] = {
             "type": "object",
             "properties": {
                 "snapshot": {"type": "string", "description": "原理图快照 JSON 路径"},
-                "firmware": {"type": "string", "description": "固件源码目录或单个文件"},
+                "firmware": {"type": "string", "description": "固件源码目录或单个文件；mode=header 时不用给"},
+                "mode": {"type": "string", "enum": ["auto", "mcu", "header"],
+                         "description": "auto（默认）有主控走 MCU 契约，没主控有排针则走排针检查；mcu 强制 MCU；header 强制排针"},
+                "ports": {"type": ["string", "array"], "items": {"type": "string"},
+                          "description": "mode=header 时指定排针位号（逗号分隔或数组）；省略自动识别"},
                 "prefix": {"type": "string", "description": "宏前缀，默认 BOARD_"},
                 "strict": {"type": "boolean", "description": "warn 也算失败（默认 false）"},
                 "controller": {"type": "string", "description": "指定位号当主控（逗号分隔）"},
@@ -623,7 +755,7 @@ TOOLS: dict[str, dict[str, Any]] = {
                 },
                 "baseline": {"type": "string", "description": "基线 JSON 路径：其中的历史冲突不再报，只报新增"},
             },
-            "required": ["snapshot", "firmware"],
+            "required": ["snapshot"],
             "additionalProperties": False,
         },
     },
@@ -793,7 +925,7 @@ def handle(msg: Any) -> dict[str, Any] | None:
         for name, spec in TOOLS.items():
             item = {"name": name, "description": spec["description"], "inputSchema": spec["inputSchema"]}
             # 声明了 outputSchema，客户端就知道 result 里有 structuredContent 可直取；
-            # 不声明它只会去解析文本。五个工具都回结构化，所以统一声明一个宽松的
+            # 不声明它只会去解析文本。七个工具都回结构化，所以统一声明一个宽松的
             # object schema——字段随工具而变，写死每个字段反而会随迭代失真。
             if spec.get("structured", True):
                 item["outputSchema"] = {"type": "object"}

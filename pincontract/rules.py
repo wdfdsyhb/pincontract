@@ -158,6 +158,36 @@ def check(path: str | Path, *, contract: dict[str, Any] | None = None) -> RuleRe
         if not rule.get("gpio"):
             report.issues.append(RuleIssue("warn", rid, "缺少 gpio 模板，命中后推不出编号"))
 
+    # 2b) 每条规则要能说清自己的出处与适用范围（第四阶段：规则可信度）
+    # 缺 source / version / appliesTo 只 warn：老规则表还能跑，只是没资格自称
+    # 「有出处」；exceptions 不是字符串数组则 error——它会影响例外判定。
+    for group, label in (
+        (families, "familyRules"),
+        (reserved, "reservedPins"),
+        (directions, "directionHints"),
+        (polarities, "polarityHints"),
+    ):
+        for idx, rule in enumerate(group):
+            if not isinstance(rule, dict):
+                continue
+            rid = str(rule.get("id") or f"{label}[{idx}]")
+            for key, why in (
+                ("source", "来源"),
+                ("version", "版本"),
+                ("appliesTo", "适用型号"),
+            ):
+                if not str(rule.get(key) or "").strip():
+                    report.issues.append(
+                        RuleIssue("warn", rid, f"缺少 {key}（{why}）：规则要能说清自己从哪来、管哪些型号")
+                    )
+            exc = rule.get("exceptions")
+            if exc is not None and not (
+                isinstance(exc, list) and all(isinstance(x, str) and x.strip() for x in exc)
+            ):
+                report.issues.append(
+                    RuleIssue("error", rid, "exceptions 必须是字符串数组（列例外型号/脚名）")
+                )
+
     # 3) 整表能不能被 RuleSet 加载（形状/正则一起再验一遍）
     try:
         RuleSet.load(p)

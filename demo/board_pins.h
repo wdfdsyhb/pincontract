@@ -3,12 +3,12 @@
  * 由 pincontract 从嘉立创EDA原理图网表生成 —— 请勿手改。
  *
  * 工程: pincontract-demo    图页: aa947935cee9d394
- * 快照: 53c2ae922616e1be  生成于 2026-12-04T02:36:55+00:00
- * 规则: fixtures/pin-rules.json (80f273bf3b02355b)
+ * 快照: 53c2ae922616e1be  生成于 2026-12-15T04:33:37+00:00
+ * 规则: fixtures/pin-rules.json (226428bcbb897f84)
  *
  * 重新生成:
  *   python -m pincontract capture --project pincontract-demo --out snapshot.json --header board_pins.h
- *   （pincontract capture 内部即 easyeda sch read + sch list，不要手写 --page）
+ *   （capture 内部即 easyeda sch read + sch list，不要手写 --page）
  */
 
 #ifndef BOARD_BOARD_PINS_H_
@@ -41,14 +41,6 @@
 #define BOARD_U1_SPARE_IO18 18
 /* U1.12 (IO8) 空闲 */
 #define BOARD_U1_SPARE_IO8 8
-/* U1.13 (IO19) 空闲 */
-#define BOARD_U1_SPARE_IO19 19
-/* U1.14 (IO20) 空闲 */
-#define BOARD_U1_SPARE_IO20 20
-/* U1.15 (IO3) 空闲 */
-#define BOARD_U1_SPARE_IO3 3
-/* U1.16 (IO46) 空闲 */
-#define BOARD_U1_SPARE_IO46 46
 /* U1.17 (IO9) 空闲 */
 #define BOARD_U1_SPARE_IO9 9
 /* U1.18 (IO10) 空闲 */
@@ -67,8 +59,6 @@
 #define BOARD_U1_SPARE_IO47 47
 /* U1.25 (IO48) 空闲 */
 #define BOARD_U1_SPARE_IO48 48
-/* U1.26 (IO45) 空闲 */
-#define BOARD_U1_SPARE_IO45 45
 /* U1.28 (IO35) 空闲 */
 #define BOARD_U1_SPARE_IO35 35
 /* U1.29 (IO36) 空闲 */
@@ -94,10 +84,20 @@
 /* U1.1 GND [ground]: 网络 GND 是地 */
 /* U1.2 3V3 [power]: 网络 3V3 是电源轨 */
 /* U1.3 EN [reserved]: 脚名 EN 属芯片固定功能（EN） */
-/* U1.27 IO0 [reserved]: 网络 BOOT 属固定外设/下载口（BOOT） */
+/* U1.13 IO19 [spare]: ESP32-S3/S2 默认 USB D-/D+ */
+#define BOARD_U1_LOCKED_IO19 19
+/* U1.14 IO20 [spare]: ESP32-S3/S2 默认 USB D-/D+ */
+#define BOARD_U1_LOCKED_IO20 20
+/* U1.15 IO3 [spare]: ESP32-S3 strap 脚，上电电平参与启动模式选择 */
+#define BOARD_U1_LOCKED_IO3 3
+/* U1.16 IO46 [spare]: ESP32-S3 strap 脚，上电电平参与启动模式选择 */
+#define BOARD_U1_LOCKED_IO46 46
+/* U1.26 IO45 [spare]: ESP32-S3 strap 脚，上电电平参与启动模式选择 */
+#define BOARD_U1_LOCKED_IO45 45
+/* U1.27 IO0 [gpio]: ESP32-S3 strap 脚，上电电平参与启动模式选择 */
 #define BOARD_U1_LOCKED_BOOT 0
-/* U1.36 RXD0 [reserved]: 网络 U0RXD 属固定外设/下载口（U0RXD） */
-/* U1.37 TXD0 [reserved]: 网络 U0TXD 属固定外设/下载口（U0TXD） */
+/* U1.36 RXD0 [reserved]: 网络 U0RXD 属芯片固定外设（U0RXD） */
+/* U1.37 TXD0 [reserved]: 网络 U0TXD 属芯片固定外设（U0TXD） */
 /* U1.40 GND [ground]: 网络 GND 是地 */
 /* U1.41 EPAD [ground]: 网络 GND 是地 */
 

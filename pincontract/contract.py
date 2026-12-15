@@ -20,7 +20,7 @@ from typing import Any
 
 from .model import Component, Snapshot
 from .pinnames import variants as pin_variants
-from .roles import classify_pin, is_mcu, is_passive, is_rail_net
+from .roles import classify_pin, is_ground_net, is_mcu, is_passive, is_rail_net
 
 SCHEMA_VERSION = 1
 
@@ -69,13 +69,13 @@ def _family_matches(rule: dict[str, Any], blob: str) -> bool:
     每个片段先过别名表展开（espressif → esp32/esp8266/…），
     因为真实器件名里根本不出现 espressif 这个词。
     """
-    raw = rule.get("family", rule.get("families"))
+    raw = rule.get("family", rule.get("families", rule.get("appliesTo")))
     if raw is None or raw == "":
         return True
     items = raw if isinstance(raw, (list, tuple)) else [raw]
     for item in items:
         text = str(item).strip()
-        if not text:
+        if not text or text.lower() == "all" or text == "*":
             return True
         parts = [p for p in re.split(r"[^a-z0-9]+", text.lower()) if p]
         if not parts:
@@ -98,6 +98,17 @@ def _part_in_blob(part: str, blob: str) -> bool:
         if specific in blob:
             return False
     return True
+
+
+def _component_blob(component: Any) -> str:
+    """器件名 + 封装 + 类型归一化后的串，家族匹配都吃这一份。"""
+    if isinstance(component, str):
+        return _norm_key(component)
+    return _norm_key("{} {} {}".format(
+        getattr(component, "name", ""),
+        getattr(component, "footprint", ""),
+        getattr(component, "component_type", ""),
+    ))
 
 
 def _compile_or_raise(pattern: str, where: str) -> re.Pattern[str]:
@@ -124,14 +135,21 @@ class RuleSet:
         # 这里把"不随脚变"的部分一次性建好：编译好的正则、家族字符串的片段表、
         # 以及按器件 blob 缓存"哪些保留脚规则适用"。
         # 私有属性放 __dict__，不进 dataclass 字段，所以 asdict / == / 序列化都不受影响。
-        fam: list[tuple[re.Pattern[str], str, str]] = []
+        fam: list[tuple[re.Pattern[str], str, str, tuple[str, ...] | None]] = []
         for rule in self.families:
             pat = (rule.get("match") or {}).get("pinName")
             template = str(rule.get("gpio") or "")
             if not pat or not template:
                 continue
             rid = str(rule.get("id") or "unnamed")
-            fam.append((_compile_or_raise(pat, f"familyRules 的 {rid}.match.pinName"), template, rid))
+            raw = rule.get("family", rule.get("families", rule.get("appliesTo")))
+            if raw is None or raw == "":
+                parts = None
+            else:
+                items = raw if isinstance(raw, (list, tuple)) else [raw]
+                parts = tuple(str(i).strip() for i in items if str(i).strip()) or None
+            fam.append((_compile_or_raise(pat, f"familyRules 的 {rid}.match.pinName"),
+                        template, rid, parts))
         self.__dict__["_fam"] = fam
 
         res: list[tuple[re.Pattern[str], tuple[str, ...] | None, str]] = []
@@ -139,7 +157,7 @@ class RuleSet:
             pat = str(rule.get("pattern") or "")
             if not pat.strip():
                 continue
-            raw = rule.get("family", rule.get("families"))
+            raw = rule.get("family", rule.get("families", rule.get("appliesTo")))
             if raw is None or raw == "":
                 parts: tuple[str, ...] | None = None
             else:
@@ -261,15 +279,22 @@ class RuleSet:
             polarities=polarities,
         )
 
-    def firmware_pin(self, pin_name: str, component: Component) -> tuple[str | None, str]:
+    def firmware_pin(self, pin_name: str, component: Component | str) -> tuple[str | None, str]:
         """返回 (固件引脚号, 命中的规则 id)。
 
         真实器件库的符号脚名带功能后缀（PA5_SPI1_SCK、PA6/ADC12_IN6、IO4/U1TXD），
         规则表写的是裸端口名。这里按 pin_variants() 逐段试：原名先试，再试各段前缀。
         命中后仍用原始脚名做外部呈现——归一化只影响查找，不改证据。
+
+        家族过滤（第四阶段）：每条规则带 appliesTo/family 时，只在器件名归一后
+        命中该家族时才生效。以前不看家族，STC89 的 P1.0 会被 msp430-p 配走——
+        形状相同不代表是同一颗芯片，宁可留 unresolved 也不猜。
         """
+        blob = _norm_key(component) if isinstance(component, str) else _component_blob(component)
         for name in pin_variants(pin_name):
-            for pat, template, rule_id in self.__dict__["_fam"]:
+            for pat, template, rule_id, parts in self.__dict__["_fam"]:
+                if parts is not None and not _family_matches({"family": list(parts)}, blob):
+                    continue
                 m = pat.match(name)
                 if not m:
                     continue
@@ -279,10 +304,18 @@ class RuleSet:
                     return template, rule_id
                 out = template
                 for idx, group in enumerate(m.groups(), start=1):
-                    out = out.replace(f"${idx}", group or "")
+                    out = out.replace("$" + str(idx), group or "")
                 if out and out != template:
                     return out, rule_id
         return None, ""
+
+    def family_covered(self, component: Component | str) -> bool:
+        """器件家族是否被任何 familyRules 覆盖。没覆盖 = 不猜编号，留 unresolved。"""
+        blob = _norm_key(component) if isinstance(component, str) else _component_blob(component)
+        for _pat, _template, _rid, parts in self.__dict__["_fam"]:
+            if parts is None or _family_matches({"family": list(parts)}, blob):
+                return True
+        return False
 
     def reserved_reason(self, pin_name: str, component: Component) -> str | None:
         """命中芯片固定功能脚（SWD/BOOT/XTAL/strap…）时返回原因。
@@ -295,7 +328,7 @@ class RuleSet:
         结果整张 reservedPins 表静默失效，IO2/IO12/IO15 全被当成空闲脚。
         这里把两侧的非字母数字都去掉再比，并且允许一条规则挂多个家族别名。
         """
-        blob = _norm_key(f"{component.name} {component.footprint} {component.component_type}")
+        blob = _component_blob(component)
         applicable = self._reserved_for(blob)
         if not applicable:
             return None
@@ -325,7 +358,8 @@ class ControllerPin:
     assignable: bool = False
     spare: bool = False
     # 有效电平。polarity_basis 说明这个值是怎么来的：
-    # "rule" = 规则表 polarityHints 明确写了；"guess" = 按网络名尾部 _N 猜的；
+    # "fact" = 拓扑推出（LED 阳极/阴极接法）；"rule" = 规则表 polarityHints 明确写了；
+    # "assumption" = 按网络名尾部 _N 猜的（在 firmware.py 里定）；
     # "" = 还没判（没网络、或导出器不关心）。
     polarity: str | None = None
     polarity_basis: str = ""
@@ -536,6 +570,121 @@ class Contract:
         )
 
 
+# ---------------------------------------------------------------- 极性事实推导
+#
+# 极性有三个来源，强度从高到低：拓扑事实（fact）> 规则表（rule）> 按网络名猜（assumption）。
+# 拓扑能定死的只有最常见的一种：一只 LED（或别的单向器件）串在「主控脚—限流电阻—LED」
+# 这条路上，另一端接电源或地。这时脚的有效电平由电路结构决定，不需要查表。
+# 判断很保守：只认 2 脚 LED 类器件、引脚名能认出阳极/阴极、链路上电阻不改变逻辑。
+_LED_NAME_RE = None
+
+
+def _is_led(component) -> bool:
+    import re as _re
+    global _LED_NAME_RE
+    if _LED_NAME_RE is None:
+        _LED_NAME_RE = _re.compile(r"led|发光|light[_ ]?emitting", _re.IGNORECASE)
+    blob = "{} {} {}".format(component.name or "", component.footprint or "", component.component_type or "")
+    return bool(_LED_NAME_RE.search(blob))
+
+
+def _is_series_resistor(comp) -> bool:
+    return bool(comp.designator[:1].upper() == "R" and len(comp.pins) == 2)
+
+
+def _terminal_kinds(net_name: str, snapshot: Snapshot, depth: int = 0) -> set:
+    """一个网络最终接到哪里：地、正电源，或经一只串联电阻再接到它们。"""
+    kinds = set()
+    if not net_name:
+        return kinds
+    if _is_ground(net_name, snapshot):
+        kinds.add("ground")
+    if _is_positive_rail(net_name, snapshot):
+        kinds.add("positive")
+    if kinds or depth >= 2:
+        return kinds
+    net = snapshot.net(net_name)
+    if net is None:
+        return kinds
+    for member in net.pins:
+        if "." not in member:
+            continue
+        desig, _num = member.split(".", 1)
+        comp = snapshot.component(desig)
+        if comp is None or not _is_series_resistor(comp):
+            continue
+        for p in comp.pins:
+            if p.net and p.net != net_name:
+                kinds |= _terminal_kinds(p.net, snapshot, depth + 1)
+    return kinds
+
+
+def _led_polarity(pin_net: str, snapshot: Snapshot, depth: int = 0) -> str | None:
+    """从拓扑推出主控脚的有效电平。推不出返回 None（不猜）。
+
+    从主控脚的网络出发，直接或串一只限流电阻找到 2 脚 LED：
+    - 阳极在这条链上、阴极最终接地 → 输出高点亮 → GPIO_ACTIVE_HIGH；
+    - 阴极在这条链上、阳极最终接正电源轨 → 输出低点亮 → GPIO_ACTIVE_LOW。
+    反接、推挽双方都接电源这类推不出的拓扑返回 None，交给 polarityHints 或标 assumption。
+    """
+    net = snapshot.net(pin_net)
+    if net is None:
+        return None
+    for member in net.pins:
+        if "." not in member:
+            continue
+        desig, _num = member.split(".", 1)
+        comp = snapshot.component(desig)
+        if comp is None:
+            continue
+        if _is_led(comp):
+            if len(comp.pins) != 2:
+                continue
+            anode = cathode = None
+            for p in comp.pins:
+                nm = (p.name or "").strip().upper()
+                if nm in ("A", "ANODE", "+"):
+                    anode = p
+                elif nm in ("K", "C", "CATHODE", "-"):
+                    cathode = p
+            if anode is None or cathode is None:
+                continue
+            if anode.net == pin_net and cathode.net:
+                if "ground" in _terminal_kinds(cathode.net, snapshot):
+                    return "GPIO_ACTIVE_HIGH"
+            if cathode.net == pin_net and anode.net:
+                if "positive" in _terminal_kinds(anode.net, snapshot):
+                    return "GPIO_ACTIVE_LOW"
+            continue
+        if _is_series_resistor(comp) and depth < 2:
+            for p in comp.pins:
+                if p.net and p.net != pin_net:
+                    found = _led_polarity(p.net, snapshot, depth + 1)
+                    if found:
+                        return found
+    return None
+
+
+def _net_is_ground_or_positive(net_name: str, snapshot: Snapshot) -> bool:
+    return _is_ground(net_name, snapshot) or _is_positive_rail(net_name, snapshot)
+
+
+def _is_ground(net_name: str, snapshot: Snapshot) -> bool:
+    meta = snapshot.net(net_name)
+    return is_ground_net(net_name, bool(meta and meta.is_global))
+
+
+def _is_positive_rail(net_name: str, snapshot: Snapshot) -> bool:
+    if _is_ground(net_name, snapshot):
+        return False
+    meta = snapshot.net(net_name)
+    if is_rail_net(net_name, bool(meta and meta.is_global)):
+        return True
+    # 排针/连接器上的正电源（3V3、5V、VCC 等）不是 is_rail_net 全认，靠名字兜底。
+    import re as _re
+    return bool(_re.search(r"^(?:\+?\d+(?:\.\d+)?V\d*|VCC|VDD|3V3|5V|BAT)\b", net_name or "", _re.IGNORECASE))
+
+
 def build_contract(
     snapshot: Snapshot,
     rules: RuleSet,
@@ -646,6 +795,17 @@ def build_contract(
                     fix="确认该位号确实是主控；显式指定会跳过自动识别",
                 )
             )
+        if not rules.family_covered(comp):
+            issues.append(
+                Issue(
+                    code="FAMILY_UNCOVERED",
+                    severity="warn",
+                    subject=comp.designator,
+                    message="主控 {}（{}）不在规则表任何家族里，引脚名 → 固件脚号全部落到未解析，不会猜".format(
+                        comp.designator, comp.name or "?"),
+                    fix="在 pin-rules.json 的 familyRules 里补该家族的 match.pinName / gpio 规则",
+                )
+            )
         ctrl = Controller(
             designator=comp.designator,
             name=comp.name,
@@ -682,9 +842,18 @@ def build_contract(
                     )
                 )
 
-            # 极性：规则表写了就照抄（basis=rule），没写留空，
-            # 由导出器按网络名猜并标成 guess——猜出来的东西不能长着事实的脸。
-            polarity, polarity_why = rules.polarity_of(pin.net or "")
+            # 极性来源分三级：拓扑事实（fact）> 规则表（rule）> 导出器按网络名猜（assumption）。
+            # 先看电路能不能把电平定死（LED 阳极接脚、阴极接地之类），推不出才查规则表；
+            # 都没有就留空，由导出器猜并标成 assumption——猜出来的东西不能长着事实的脸。
+            polarity: str | None = None
+            polarity_basis = ""
+            fact = _led_polarity(pin.net or "", snapshot) if pin.net else None
+            if fact:
+                polarity, polarity_basis = fact, "fact"
+            else:
+                polarity, _why = rules.polarity_of(pin.net or "")
+                if polarity:
+                    polarity_basis = "rule"
             ctrl.pins.append(
                 ControllerPin(
                     number=pin.number,
@@ -698,7 +867,7 @@ def build_contract(
                     assignable=assignable,
                     spare=spare,
                     polarity=polarity,
-                    polarity_basis="rule" if polarity else "",
+                    polarity_basis=polarity_basis,
                 )
             )
         controllers.append(ctrl)

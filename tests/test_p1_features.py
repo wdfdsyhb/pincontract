@@ -151,8 +151,9 @@ class RulesCheckTest(unittest.TestCase):
         self.assertEqual([i.message for i in report.errors], [])
         # 0.11 加了 msp430-p / pic-gp 两个家族（MSP430 P1.0 / PIC GP5 写法透传），5→7；
         # 0.19 加了 renesas-ra-p（瑞萨 RA 符号 P004 与 FSP 的 BSP_IO_PORT_00_PIN_04 归一），7→8；
-        # 0.20 加了 pic-ra-rb（PIC 符号 RA2 / XC8 的 LATBbits.LATB3 归一），8→9
-        self.assertEqual(report.families, 9)
+        # 0.20 加了 pic-ra-rb（PIC 符号 RA2 / XC8 的 LATBbits.LATB3 归一），8→9；
+        # 0.28 加了 8051-p（STC/AT89 的 P1.0，家族限定），9→10
+        self.assertEqual(report.families, 10)
 
     def test_coverage_counts_against_contract(self):
         contract = _contract().to_dict()

@@ -329,7 +329,12 @@ class PrefixAmbiguityTest(unittest.TestCase):
     def _doc_with_two_led_nets(self):
         doc = json.loads(json.dumps(CASE2))  # LED_CTRL 在 U1.7
         u1 = doc["result"]["components"][0]
-        u1["pins"].append({"number": "6", "name": "IO6", "net": "LED_STATUS"})
+        # CASE2 的 U1 本来就有 6 号脚（IO6，悬空）：改它的网络，不能再 append 一个
+        # 同号脚——同号不同内容会被当成脚号冲突，nets[] 也会和脚对不上。
+        for p in u1["pins"]:
+            if p["number"] == "6":
+                p["net"] = "LED_STATUS"
+                break
         by = {}
         for c in doc["result"]["components"]:
             for p in c["pins"]:
@@ -395,7 +400,12 @@ class PrefixedMacroAmbiguityTest(unittest.TestCase):
     def _doc_with_two_led_nets(self):
         doc = json.loads(json.dumps(CASE2))  # LED_CTRL 在 U1.7
         u1 = doc["result"]["components"][0]
-        u1["pins"].append({"number": "6", "name": "IO6", "net": "LED_STATUS"})
+        # CASE2 的 U1 本来就有 6 号脚（IO6，悬空）：改它的网络，不能再 append 一个
+        # 同号脚——同号不同内容会被当成脚号冲突，nets[] 也会和脚对不上。
+        for p in u1["pins"]:
+            if p["number"] == "6":
+                p["net"] = "LED_STATUS"
+                break
         by = {}
         for c in doc["result"]["components"]:
             for p in c["pins"]:
@@ -617,7 +627,7 @@ class ConnectorExclusionTest(unittest.TestCase):
             names = ['P1.0', 'P1.1', 'P1.2', 'P1.3', 'P1.4', 'P1.5', 'P1.6', 'P1.7',
                      'VCC', 'GND', 'RST', 'P2.0', 'P2.1', 'P2.2']
             ps = [{'number': str(i + 1), 'name': names[i], 'net': None} for i in range(14)]
-            for i, n in enumerate(['TCK', 'TMS', 'TDI']):
+            for i, n in enumerate(['TCK', 'TMS', 'TDI', 'TDO', 'RST']):
                 ps[i]['net'] = n
             return ps
         def jtag_pins():

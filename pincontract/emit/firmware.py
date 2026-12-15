@@ -59,19 +59,20 @@ def _node_name(net: str) -> str:
 
 
 def _active_flag(pin) -> tuple[str, str]:
-    """返回 (GPIO flag, 依据)。依据只有两种：rule（规则表写的）/ guess（按网络名猜的）。
+    """返回 (GPIO flag, 依据)。依据分三档：fact（拓扑推出）/ rule（规则表写的）/ assumption（按网络名猜的）。
 
     极性是硬件事实，猜错不会编译报错，只会让灯常亮、按键反相——比报错难查得多。
-    所以规则表 polarityHints 写了就照抄；没写才按 _N/NRST 这类命名习惯猜，
+    契约里带了 polarityBasis 的按它照抄，只有契约没给依据（空）的旧数据才落到猜，
     并且把"这是猜的"一路带到产物注释里，不让人误当已验证。
     """
     flag = (pin.get("polarity") or "").strip().upper()
+    basis = (pin.get("polarityBasis") or "").strip().lower()
     if flag in ("GPIO_ACTIVE_LOW", "GPIO_ACTIVE_HIGH"):
-        return flag, "rule"
+        return flag, ("rule" if basis not in ("fact", "rule") else basis)
     net = (pin.get("net") or "").upper()
     if net.endswith("_N") or net.startswith("N_") or net in {"NRST", "RESET", "RESET_N"}:
-        return "GPIO_ACTIVE_LOW", "guess"
-    return "GPIO_ACTIVE_HIGH", "guess"
+        return "GPIO_ACTIVE_LOW", "assumption"
+    return "GPIO_ACTIVE_HIGH", "assumption"
 
 
 def render_zephyr_overlay(contract: Contract, *, prefix: str = "BOARD_") -> str:
@@ -91,9 +92,9 @@ def render_zephyr_overlay(contract: Contract, *, prefix: str = "BOARD_") -> str:
         " * 在代码里 gpio_pin_configure_dt()。节点给的是裸 gpios 属性，没有绑 led/keys",
         " * 等具体 binding —— 换 binding 只改 compatible，不用重跑本工具。",
         " *",
-        " * 有效电平的来源分两档：规则表 polarityHints 命中就照抄（可靠），",
-        " * 没命中才按网络名习惯猜（_N/NRST 判低有效，其余高有效）。猜出来的脚",
-        " * 在文件末尾单独列出——编译都能过，猜错只会让逻辑反过来。",
+        " * 有效电平的来源分三档：fact（拓扑推出，如 LED 阳极接脚、阴极接地）>",
+        " * rule（规则表 polarityHints 写了）> assumption（按网络名习惯猜）。",
+        " * 猜出来的脚在文件末尾单独列出——编译都能过，猜错只会让逻辑反过来。",
         " */",
         "",
         "/* GPIO_ACTIVE_HIGH / GPIO_ACTIVE_LOW 来自这个头，overlay 自己不引入就不保证可见 */",
@@ -104,7 +105,13 @@ def render_zephyr_overlay(contract: Contract, *, prefix: str = "BOARD_") -> str:
     aliases: list[tuple[str, str]] = []
     nodes: list[str] = []
     skipped: list[str] = []
-    seen: dict[str, str] = {}
+    # 节点名必须唯一：LED-A 与 LED_A 规范化后都会变成 led_a，原来是直接跳过第二个，
+    # 网络就从 overlay 里消失了。这里用命名空间分配稳定后缀（led_a / led_a_2），
+    # 只有网络原名真的一样时才是「同一网络出现在多个脚上」。
+    from .header_c import _NameSpace
+
+    ns = _NameSpace()
+    seen_net: dict[str, str] = {}
     guessed: list[str] = []
     flagged = [0]
     for ctrl in doc["controllers"]:
@@ -113,14 +120,14 @@ def render_zephyr_overlay(contract: Contract, *, prefix: str = "BOARD_") -> str:
                 continue
             if not pin.get("net"):
                 continue
-            node = _node_name(pin["net"])
-            if node in seen:
+            if pin["net"] in seen_net:
                 skipped.append(
                     "        /* 网络 {} 出现在多个脚上（{} 与 {}），这里只写第一次 */".format(
-                        pin["net"], seen[node], pin["number"]
+                        pin["net"], seen_net[pin["net"]], pin["number"]
                     )
                 )
                 continue
+            node = ns.take(_node_name(pin["net"]))
             parsed = _parse(pin.get("firmwarePin") or "")
             if parsed is None:
                 skipped.append(
@@ -129,10 +136,10 @@ def render_zephyr_overlay(contract: Contract, *, prefix: str = "BOARD_") -> str:
                     )
                 )
                 continue
-            seen[node] = pin["number"]
+            seen_net[pin["net"]] = pin["number"]
             kind, port, number = parsed
             flag, basis = _active_flag(pin)
-            if basis == "guess":
+            if basis == "assumption":
                 guessed.append("    /* {} 的极性是按网络名猜的（{}），接反了改这一处 */".format(
                     pin["net"], flag))
                 flagged[0] += 1
@@ -152,7 +159,7 @@ def render_zephyr_overlay(contract: Contract, *, prefix: str = "BOARD_") -> str:
     lines.extend(skipped)
     if guessed:
         lines.append("")
-        lines.append("    /* 下面 {} 个脚的极性没有规则依据，是按网络名猜的 */".format(flagged[0]))
+        lines.append("    /* 下面 {} 个脚的极性既不是拓扑事实也没有规则依据，是按网络名猜的 */".format(flagged[0]))
         lines.extend(guessed)
     lines.append("};")
     lines.append("")
