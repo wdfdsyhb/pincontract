@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from .contract import Contract
-from .emit.c_header import _pin_literal, allocate_macro_names
+from .emit.c_header import _esc, _pin_literal, _san, allocate_all_macro_names
 
 __all__ = [
     "Change",
@@ -59,27 +59,48 @@ class Change:
 
 
 def _macro_surface(doc: dict, prefix: str) -> dict[str, dict[str, Any]]:
-    """宏名 → 该宏的身份与取值。键顺序同 allocate_macro_names。"""
-    names = allocate_macro_names(doc, prefix)
+    """宏名 → 该宏的身份与取值。键顺序同 emit/c_header.py 的完整分配。
+
+    覆盖头文件里真正生成的每个宏：PART / PIN_COUNT / assignable / spare /
+    LOCKED_*。只比 assignable+spare 会漏掉「换主控型号」「锁定脚重排」这类
+    静默失败——固件若用 PART 做条件编译，旧固件会被悄悄放过去。
+    """
+    names = allocate_all_macro_names(doc, prefix)
     out: dict[str, dict[str, Any]] = {}
     for ctrl in doc.get("controllers", []):
+        desig = ctrl["designator"]
+        part = f"{prefix}{_san(desig)}_PART"
+        out[part] = {
+            "macro": part, "designator": desig, "pin": "-",
+            "pinName": ctrl.get("name") or "", "net": "",
+            "firmwarePin": "", "literal": '"' + _esc(ctrl.get("name") or "") + '"',
+            "type": "string", "kind": "controller",
+        }
+        cnt = f"{prefix}{_san(desig)}_PIN_COUNT"
+        out[cnt] = {
+            "macro": cnt, "designator": desig, "pin": "-",
+            "pinName": ctrl.get("name") or "", "net": "",
+            "firmwarePin": "", "literal": "{}u".format(len(ctrl.get("pins", []))),
+            "type": "number", "kind": "controller",
+        }
         for pin in ctrl.get("pins", []):
-            key = (ctrl["designator"], pin["number"])
-            macro = names.get(key)
-            if not macro or not pin.get("firmwarePin"):
+            key = (desig, pin["number"])
+            hit = names.get(key)
+            if not hit or not pin.get("firmwarePin"):
                 continue
+            macro, kind = hit
             fw = str(pin["firmwarePin"])
             is_number = bool(re.fullmatch(r"\d+", fw))
             out[macro] = {
                 "macro": macro,
-                "designator": ctrl["designator"],
+                "designator": desig,
                 "pin": pin["number"],
                 "pinName": pin.get("name") or "",
                 "net": pin.get("net") or "",
                 "firmwarePin": fw,
                 "literal": _pin_literal(fw),
                 "type": "number" if is_number else "string",
-                "kind": "assignable" if pin.get("assignable") else "spare",
+                "kind": kind,
             }
     return out
 
@@ -95,7 +116,10 @@ def compare_contracts(
     new_doc = new.to_dict()
     old_map = _macro_surface(old_doc, prefix)
     new_map = _macro_surface(new_doc, prefix)
-    new_by_loc = {(e["designator"], e["pin"]): macro for macro, e in new_map.items()}
+    new_by_loc = {
+        (e["designator"], e["pin"]): macro
+        for macro, e in new_map.items() if e["kind"] in ("assignable", "spare", "locked")
+    }
 
     changes: list[Change] = []
     seen_renames: set[str] = set()

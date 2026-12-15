@@ -136,6 +136,7 @@ def plan_pins(contract: Contract, needs: list[dict[str, Any]], *, prefix: str = 
     pool = list(spare)
     assignments: list[dict[str, Any]] = []
     notes: list[str] = []
+    ranked_snapshot: list[dict[str, Any]] = []
 
     for need in needs:
         kind = need["kind"]
@@ -143,6 +144,17 @@ def plan_pins(contract: Contract, needs: list[dict[str, Any]], *, prefix: str = 
         per = max(1, int(need.get("pinsPer") or _KIND_PINS.get(kind, 1)))
         # I2C/SPI/UART 这类成组需求：需求个数 * 每路脚数；其余一类一脚
         slots = want * per if kind in ("I2C", "SPI", "UART") else want
+        # 记录这一步开始时的剩余候选（前 8），先后顺序随分配推进——
+        # 不能用初始 spare 快照，否则已分出去的脚会再次出现在后面的需求里。
+        ranked_snapshot.append({
+            "kind": kind,
+            "count": need.get("count", 1),
+            "candidates": [
+                {"designator": c["designator"], "pin": c["pin"], "pinName": c["pinName"],
+                 "firmwarePin": c["firmwarePin"], "macro": c["macro"]}
+                for c in pool[:8]
+            ],
+        })
         chosen: list[dict[str, Any]] = []
         while pool and len(chosen) < slots:
             cand = pool.pop(0)
@@ -175,21 +187,6 @@ def plan_pins(contract: Contract, needs: list[dict[str, Any]], *, prefix: str = 
                 "why": "；".join(why),
             })
 
-    # 给每个需求附上当时的候选排序前 5（供人核对为什么不是别的脚）
-    ranked_snapshot = []
-    for need in needs:
-        kind = need["kind"]
-        opts = [c for c in spare][:8]
-        ranked_snapshot.append({
-            "kind": kind,
-            "count": need.get("count", 1),
-            "candidates": [
-                {"designator": c["designator"], "pin": c["pin"], "pinName": c["pinName"],
-                 "firmwarePin": c["firmwarePin"], "macro": c["macro"]}
-                for c in opts
-            ],
-        })
-
     for key in ("I2C", "SPI", "UART"):
         existing = [s.net for s in contract.signals if key == "I2C" and re.search(r"I2C|SDA|SCL", s.net, re.I)]
         if key == "I2C" and existing:
@@ -209,6 +206,7 @@ def plan_pins(contract: Contract, needs: list[dict[str, Any]], *, prefix: str = 
         "summary": {
             "requested": requested,
             "assigned": len(assignments),
+            "shortage": requested - len(assignments),
             "sparePins": len(spare),
             "excluded": len(excluded),
             "notes": notes,
@@ -251,5 +249,8 @@ def render_markdown(payload: dict[str, Any]) -> str:
     if s["notes"]:
         lines += ["", "## 备注", ""]
         lines += ["- " + n for n in s["notes"]]
+    if s.get("shortage", 0) > 0:
+        lines += ["", "**分配不足：需求 {} 只，实际分到 {} 只，缺 {} 只。**".format(
+            s["requested"], s["assigned"], s["shortage"])]
     lines.append("")
     return "\n".join(lines)

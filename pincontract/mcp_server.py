@@ -535,6 +535,74 @@ def tool_errors(args: dict[str, Any]) -> dict[str, Any]:
     return _ok(codes, {"codes": codes})
 
 
+def tool_plan(args: dict[str, Any]) -> dict[str, Any]:
+    """引脚规划：在契约的空闲脚里按需求挑脚，写清挑选与排除理由。
+
+    与 CLI 的 plan 同一套实现（plan.plan_pins），差别只在出口。
+    strict=true 时需求没分全是工具失败（isError:true），
+    否则 payload 里的 summary.shortage 会写明缺几只。
+    """
+    from . import plan as plan_mod
+
+    snap = _snapshot(_req_str(args, "snapshot"), _opt_str(args, "project"))
+    rules = _rules(_opt_str(args, "rules"))
+    controllers = _opt_list(args, "controller")
+    contract = build_contract(snap, rules, controller_designators=controllers)
+    need_text = _req_str(args, "need")
+    needs = plan_mod.parse_needs(need_text)
+    if not needs:
+        raise ToolError("need 里没有可解析的需求（例：LED:2,I2C 或 KEY*3）")
+    payload = plan_mod.plan_pins(
+        contract, needs, prefix=_opt_str(args, "prefix", "BOARD_") or "BOARD_")
+    shortage = payload["summary"].get("shortage", 0)
+    if shortage > 0 and _opt_bool(args, "strict"):
+        payload["hint"] = "需求 {} 只，只分到 {} 只，缺 {} 只".format(
+            payload["summary"]["requested"], payload["summary"]["assigned"], shortage)
+        return _error_payload(payload)
+    return _ok(payload, payload)
+
+
+def _contract(path: str):
+    from .contract import Contract
+
+    try:
+        doc = json.loads(Path(path).read_text(encoding="utf-8"))
+    except OSError as exc:
+        raise ToolError("读不到契约文件 {}：{}".format(path, exc)) from exc
+    except json.JSONDecodeError as exc:
+        raise ToolError("契约文件不是合法 JSON（{}）：{}".format(path, exc)) from exc
+    try:
+        return Contract.from_dict(doc)
+    except (KeyError, TypeError, ValueError, AttributeError, IndexError) as exc:
+        raise ToolError("契约文件结构不对（{}）：缺字段或类型不符 —— {}".format(path, exc)) from exc
+
+
+def tool_compat(args: dict[str, Any]) -> dict[str, Any]:
+    """契约兼容性：比较两份 contract.json 的公开宏面，给 SemVer 结论。"""
+    from . import compat as compat_mod
+
+    old = _contract(_req_str(args, "old"))
+    new = _contract(_req_str(args, "new"))
+    payload = compat_mod.compare_contracts(
+        old, new, prefix=_opt_str(args, "prefix", "BOARD_") or "BOARD_")
+    current = _opt_str(args, "currentVersion")
+    if current:
+        payload["currentVersion"] = current
+        payload["suggestedVersion"] = compat_mod.suggest_version(current, payload["suggestedBump"])
+    fail_on = (_opt_str(args, "failOn") or "breaking").strip().lower()
+    if fail_on not in ("breaking", "additive", "any", "none"):
+        raise ToolError("failOn 只能是 breaking / additive / any / none")
+    hit = (
+        (fail_on == "breaking" and payload["verdict"] == "BREAKING")
+        or (fail_on == "additive" and payload["verdict"] != "PATCH")
+        or (fail_on == "any" and payload["verdict"] != "PATCH")
+    )
+    if hit:
+        payload["hint"] = "兼容性结论 {} 达到了 failOn={} 的门槛".format(payload["verdict"], fail_on)
+        return _error_payload(payload)
+    return _ok(payload, payload)
+
+
 def _opt_list(args: dict[str, Any], key: str) -> list[str] | None:
     """收字符串或字符串数组，返回去掉空白的列表；没给返回 None。"""
     raw = args.get(key)
@@ -873,6 +941,46 @@ TOOLS: dict[str, dict[str, Any]] = {
             "additionalProperties": False,
         },
     },
+    "pincontract_plan": {
+        "fn": tool_plan,
+        "description": "引脚规划：在契约的空闲脚里按需求挑脚，给出每个分配的理由与排除清单。"
+                       "只从 spare 脚里挑；I2C/SPI/UART 按组算脚。"
+                       "strict=true 时需求分不全返回 isError:true。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "snapshot": {"type": "string", "description": "工程快照 JSON 路径"},
+                "need": {"type": "string", "description": "需求，如 LED:2,I2C 或 KEY*3"},
+                "rules": {"type": "string", "description": "规则表路径（默认内置那份）"},
+                "controller": {"type": "array", "items": {"type": "string"},
+                               "description": "只处理这些位号"},
+                "project": {"type": "string", "description": "覆盖快照里的工程名"},
+                "prefix": {"type": "string", "description": "宏前缀，默认 BOARD_"},
+                "strict": {"type": "boolean", "description": "分配不足时返回 isError:true"},
+            },
+            "required": ["snapshot", "need"],
+            "additionalProperties": False,
+        },
+    },
+    "pincontract_compat": {
+        "fn": tool_compat,
+        "description": "契约兼容性：比较两份 contract.json 的公开宏面（含 PART/PIN_COUNT 与锁定脚），"
+                       "给出 BREAKING/ADDITIVE/PATCH 结论与 SemVer 建议。"
+                       "failOn 默认 breaking，达到门槛返回 isError:true。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "old": {"type": "string", "description": "改版前的 contract.json"},
+                "new": {"type": "string", "description": "改版后的 contract.json"},
+                "prefix": {"type": "string", "description": "宏前缀，默认 BOARD_"},
+                "currentVersion": {"type": "string", "description": "当前版本号，给出下一版本建议"},
+                "failOn": {"type": "string", "enum": ["breaking", "additive", "any", "none"],
+                           "description": "达到该级别时 isError:true（默认 breaking）"},
+            },
+            "required": ["old", "new"],
+            "additionalProperties": False,
+        },
+    },
 }
 
 
@@ -925,7 +1033,7 @@ def handle(msg: Any) -> dict[str, Any] | None:
         for name, spec in TOOLS.items():
             item = {"name": name, "description": spec["description"], "inputSchema": spec["inputSchema"]}
             # 声明了 outputSchema，客户端就知道 result 里有 structuredContent 可直取；
-            # 不声明它只会去解析文本。七个工具都回结构化，所以统一声明一个宽松的
+            # 不声明它只会去解析文本。九个工具都回结构化，所以统一声明一个宽松的
             # object schema——字段随工具而变，写死每个字段反而会随迭代失真。
             if spec.get("structured", True):
                 item["outputSchema"] = {"type": "object"}

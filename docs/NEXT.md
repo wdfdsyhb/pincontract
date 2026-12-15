@@ -1,4 +1,19 @@
-# 当前状态（2026-12-15 更新，含 P0/P1 全部功能 + 展示与 CI 三件套 + selfcheck 一键验收 + 立项自证 + 页面数据驱动 + 展示层修复 + 审计修复必修 1-5 与建议修 6-13 + PCB 对账机械焊盘降级与 PCB 文档自动发现 + 固件侧设备树回流 + 真机现场再造 + 第二轮评审的误判与假绿修复 + 第十九轮证据链与数据完整性修复 + MCP 接入口 + 六组共十四类真实固件方言 + 第二十七轮安全修复 + 第二十八轮条件编译精度与 MCP 能力对齐 + 第二十九轮索引缓存/扫描收窄/MCP 七工具/打包与 init/条件编译常量求值 + 第三十轮载板排针侧契约 + 第三十一轮可信修复版：外部审计 18 条逐条落地、编译门禁、selfcheck 覆盖分档 + 第三十二轮外部复审六条：Zephyr 节点命名不丢网络、MCP 写回失败即 isError、反向网表不一致拒收、极性分 fact/rule/assumption 三级、排针进 MCP 生成与检查、文档计数由脚本守 + 第三十三轮公开工程语料两份（CyberTrack-A1 / maze-car）+ 第三十四轮复审修复：同网反向 LED 极性冲突不判 fact、Robot 快照因无显式许可证移除 + 第三十五轮契约兼容性 compat / 引脚规划 plan / ERC-lite erc，v0.29.0）
+# 当前状态（2026-12-15 更新，含 P0/P1 全部功能 + 展示与 CI 三件套 + selfcheck 一键验收 + 立项自证 + 页面数据驱动 + 展示层修复 + 审计修复必修 1-5 与建议修 6-13 + PCB 对账机械焊盘降级与 PCB 文档自动发现 + 固件侧设备树回流 + 真机现场再造 + 第二轮评审的误判与假绿修复 + 第十九轮证据链与数据完整性修复 + MCP 接入口 + 六组共十四类真实固件方言 + 第二十七轮安全修复 + 第二十八轮条件编译精度与 MCP 能力对齐 + 第二十九轮索引缓存/扫描收窄/MCP 七工具/打包与 init/条件编译常量求值 + 第三十轮载板排针侧契约 + 第三十一轮可信修复版：外部审计 18 条逐条落地、编译门禁、selfcheck 覆盖分档 + 第三十二轮外部复审六条：Zephyr 节点命名不丢网络、MCP 写回失败即 isError、反向网表不一致拒收、极性分 fact/rule/assumption 三级、排针进 MCP 生成与检查、文档计数由脚本守 + 第三十三轮公开工程语料两份（CyberTrack-A1 / maze-car）+ 第三十四轮复审修复：同网反向 LED 极性冲突不判 fact、Robot 快照因无显式许可证移除 + 第三十五轮契约兼容性 compat / 引脚规划 plan / ERC-lite erc + 第三十六轮复审七项：compat 补 PART/PIN_COUNT/LOCKED 宏面、plan --strict 与候选随分配推进、MCP 加 plan/compat、selfcheck V21–V23、ERC 模块降级，v0.30.0）
+
+## 第三十六轮：复审七项——宏面补全、严格规划、MCP 双工具、ERC 降噪（v0.30.0）
+
+第三十五轮复审提了七项，全部落地：
+
+- **compat 补全宏面**：`_macro_surface` 之前只走 `allocate_macro_names`（assignable + spare），漏了 `PART`、`PIN_COUNT` 与 `LOCKED_*`。新增 `allocate_all_macro_names`（与 `render_header` 同序），换主控型号 → PART/PIN_COUNT 值变也判 BREAKING；锁脚清掉 `firmwarePin` → `MACRO_REMOVED`。
+- **plan --strict 与候选推进**：加 `--strict`，分配不足（shortage > 0）返回 2 并在 stderr 点明缺几只；`ranking.candidates` 改为每步分配前的剩余候选（前 8），不再每个需求都抄同一份初始 spare、也不再把已分配脚列进去。
+- **MCP 加两个工具**：`pincontract_plan` / `pincontract_compat`，七个 → 九个；plan 的 strict 不足与 compat 的 failOn 命中时返回结构化 isError。
+- **selfcheck 加三条**：V21 compat（case1→case2 出 BREAKING、`--fail-on breaking` rc 2、`--current-version 1.4.2` 给 2.0.0）、V22 plan（case1 `--need LED:2,I2C`）、V23 erc（case1 出两条 ERC_I2C_NO_PULLUP）；23 条案例，报告分档 22 当场验证 / 10 另有证据 / 2 人工。
+- **ERC 模块降级**：名字/封装像模块或成品板（module|board|relay|breakout|shield|carrier、模块/继电器/开发板/核心板/底板/扩展板/子板）时电压不符由 error 降 warn，message 说明「额定电压只能从名字猜」；SENSOR 等普通器件仍 error。ERC.md 补四条「避免假阳性」，包括 I2C 上拉只看板上电阻、模块内置上拉会误报。
+- **文档口径可检查**：`tools/check_docs.py` 新增子命令数与 MCP 工具数两项检查（19 子命令 / 9 工具），README 的 MCP 段补全九个工具（此前写五个），CAPABILITY 改「十九个子命令」「二十六个案例」。
+
+### 数字
+
+测试 960 → 978（tests/test_round33_features.py 17 → 35 条）；诊断码 69 不变；子命令 19；MCP 工具 9。
 
 ## 第三十五轮：契约兼容性 / 引脚规划 / ERC-lite（v0.29.0）
 

@@ -954,6 +954,15 @@ def cmd_plan(args: argparse.Namespace) -> int:
         return 1
     if not args.json:
         print(plan_mod.render_markdown(payload))
+    shortage = payload["summary"].get("shortage", 0)
+    if shortage > 0:
+        if args.strict:
+            print(f"严格模式：需求 {payload['summary']['requested']} 只，只分到 "
+                  f"{payload['summary']['assigned']} 只，缺 {shortage} 只", file=sys.stderr)
+            return 2
+        print(f"提示：需求 {payload['summary']['requested']} 只，只分到 "
+              f"{payload['summary']['assigned']} 只，缺 {shortage} 只（加 --strict 让不足返回 2）",
+              file=sys.stderr)
     return 0
 
 
@@ -1544,6 +1553,7 @@ def build_parser() -> argparse.ArgumentParser:
     pl.add_argument("--prefix", default="BOARD_", type=_valid_prefix, help="宏前缀，默认 BOARD_")
     pl.add_argument("--json", help="规划结果 JSON 输出路径")
     pl.add_argument("--markdown", help="规划结果 Markdown 输出路径")
+    pl.add_argument("--strict", action="store_true", help="分配不足时返回 2（默认只提示）")
     pl.set_defaults(func=cmd_plan)
 
     ec = sub.add_parser("erc", help="电气规则检查（ERC-lite）：LED 限流 / I2C 上拉 / 按键上下拉 / 电源电压")

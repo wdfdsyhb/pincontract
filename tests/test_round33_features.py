@@ -225,5 +225,229 @@ class ErcTest(unittest.TestCase):
             self.assertIn("ERC_RAIL_VOLTAGE_MISMATCH", md.read_text(encoding="utf-8"))
 
 
+
+class ShortageStrictTest(unittest.TestCase):
+    def test_ranking_candidates_advance_and_never_repeat(self):
+        payload = plan_mod.plan_pins(_contract(CASE1), plan_mod.parse_needs("LED:3,KEY:2"))
+        assigned_all: set[tuple[str, str]] = set()
+        for step in payload["ranking"]:
+            cands = [(c["designator"], c["pin"]) for c in step["candidates"]]
+            self.assertLessEqual(len(cands), 8)
+            self.assertTrue(cands)
+            self.assertEqual(len(cands), len(set(cands)), msg="候选内部有重复")
+            self.assertFalse(set(cands) & assigned_all, msg="已分配脚再次出现在候选里")
+            assigned_all |= {(a["designator"], a["pin"]) for a in payload["assignments"]
+                             if a["need"] == step["kind"]}
+        assigned = [(a["designator"], a["pin"]) for a in payload["assignments"]]
+        self.assertEqual(len(assigned), len(set(assigned)))
+
+    def test_second_need_candidates_do_not_include_first_assignment(self):
+        payload = plan_mod.plan_pins(_contract(CASE1), plan_mod.parse_needs("LED:2,KEY:2"))
+        first_assigned = {(a["designator"], a["pin"]) for a in payload["assignments"] if a["need"] == "LED"}
+        second_cands = {(c["designator"], c["pin"]) for c in payload["ranking"][1]["candidates"]}
+        self.assertTrue(first_assigned)
+        self.assertFalse(first_assigned & second_cands)
+
+    def test_cli_plan_strict_rc2_and_loose_rc0(self):
+        with tempfile.TemporaryDirectory() as d:
+            r = subprocess.run([sys.executable, "-m", "pincontract", "plan", str(CASE1),
+                                "--need", "LED:999", "--strict", "--json", str(Path(d) / "p.json")],
+                               cwd=str(ROOT), capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(r.returncode, 2)
+            self.assertIn("严格模式", r.stderr)
+            r2 = subprocess.run([sys.executable, "-m", "pincontract", "plan", str(CASE1),
+                                 "--need", "LED:999"],
+                                cwd=str(ROOT), capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(r2.returncode, 0)
+            self.assertIn("--strict", r2.stderr)
+            r3 = subprocess.run([sys.executable, "-m", "pincontract", "plan", str(CASE1),
+                                 "--need", "LED:2,I2C", "--strict"],
+                                cwd=str(ROOT), capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(r3.returncode, 0)
+
+    def test_markdown_has_shortage_line(self):
+        payload = plan_mod.plan_pins(_contract(CASE1), plan_mod.parse_needs("LED:999"))
+        self.assertGreater(payload["summary"]["shortage"], 0)
+        md = plan_mod.render_markdown(payload)
+        self.assertIn("分配不足", md)
+
+
+class CompatFullSurfaceTest(unittest.TestCase):
+    def test_part_and_pin_count_are_in_the_surface(self):
+        c = _contract(CASE1)
+        doc = c.to_dict()
+        names = compat_mod._macro_surface(doc, "BOARD_")
+        self.assertIn("BOARD_U1_PART", names)
+        self.assertIn("BOARD_U1_PIN_COUNT", names)
+        self.assertEqual(names["BOARD_U1_PART"]["kind"], "controller")
+        self.assertEqual(names["BOARD_U1_PIN_COUNT"]["literal"], "31u")
+        self.assertTrue(any(e["kind"] == "locked" for e in names.values()))
+
+    def test_changed_controller_part_is_breaking(self):
+        from pincontract.contract import Contract
+
+        old = _contract(CASE1)
+        doc = old.to_dict()
+        doc["controllers"][0]["name"] = "ESP32-S3-WROOM-1-N16R8"
+        new = Contract.from_dict(doc)
+        report = compat_mod.compare_contracts(old, new)
+        self.assertEqual(report["verdict"], "BREAKING")
+        codes = {c["code"]: c for c in report["changes"]}
+        self.assertIn("MACRO_VALUE_CHANGED", codes)
+        self.assertEqual(codes["MACRO_VALUE_CHANGED"]["macro"], "BOARD_U1_PART")
+        self.assertIn("N16R8", codes["MACRO_VALUE_CHANGED"]["new"])
+
+    def test_pin_count_change_is_breaking(self):
+        from pincontract.contract import Contract
+
+        old = _contract(CASE1)
+        doc = old.to_dict()
+        doc["controllers"][0]["pins"].pop()
+        new = Contract.from_dict(doc)
+        report = compat_mod.compare_contracts(old, new)
+        self.assertEqual(report["verdict"], "BREAKING")
+        macros = {c["macro"] for c in report["changes"] if c["code"] == "MACRO_VALUE_CHANGED"}
+        self.assertIn("BOARD_U1_PIN_COUNT", macros)
+
+    def test_locked_macro_removed_is_breaking(self):
+        from pincontract.contract import Contract
+
+        old = _contract(CASE1)
+        doc = old.to_dict()
+        pins = doc["controllers"][0]["pins"]
+        locked = [p for p in pins if p.get("firmwarePin") and p.get("reservedReason")]
+        self.assertTrue(locked)
+        locked[0]["firmwarePin"] = None
+        new = Contract.from_dict(doc)
+        report = compat_mod.compare_contracts(old, new)
+        self.assertEqual(report["verdict"], "BREAKING")
+        self.assertTrue(any(c["code"] == "MACRO_REMOVED" for c in report["changes"]))
+
+
+class McpNewToolsTest(unittest.TestCase):
+    def test_tools_list_has_nine_and_includes_new(self):
+        import pincontract.mcp_server as mcp
+
+        resp = mcp.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+        names = {t["name"] for t in resp["result"]["tools"]}
+        self.assertEqual(len(names), 9)
+        self.assertIn("pincontract_plan", names)
+        self.assertIn("pincontract_compat", names)
+
+    def test_mcp_plan_returns_assignments_and_shortage(self):
+        import pincontract.mcp_server as mcp
+
+        resp = mcp.handle({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                           "params": {"name": "pincontract_plan",
+                                      "arguments": {"snapshot": str(CASE1), "need": "LED:2,I2C"}}})
+        res = resp["result"]
+        self.assertFalse(res["isError"])
+        sc = res["structuredContent"]
+        self.assertEqual(sc["summary"]["assigned"], 4)
+        self.assertEqual(sc["summary"]["shortage"], 0)
+
+    def test_mcp_plan_strict_shortage_is_error(self):
+        import pincontract.mcp_server as mcp
+
+        resp = mcp.handle({"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+                           "params": {"name": "pincontract_plan",
+                                      "arguments": {"snapshot": str(CASE1), "need": "LED:999",
+                                                    "strict": True}}})
+        self.assertTrue(resp["result"]["isError"])
+        self.assertIn("缺", resp["result"]["content"][0]["text"])
+
+    def test_mcp_compat_breaking_is_error_and_patch_ok(self):
+        import tempfile
+
+        import pincontract.mcp_server as mcp
+        from pincontract.contract import build_contract as bc
+        from pincontract.ingest import load_snapshot as ls
+
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            for src, name in ((CASE1, "old.json"), (CASE2, "new.json")):
+                c = bc(ls(src, project="t", page="p"), RULES)
+                (d / name).write_text(json.dumps(c.to_dict(), ensure_ascii=False), encoding="utf-8")
+            resp = mcp.handle({"jsonrpc": "2.0", "id": 4, "method": "tools/call",
+                               "params": {"name": "pincontract_compat",
+                                          "arguments": {"old": str(d / "old.json"),
+                                                        "new": str(d / "new.json")}}})
+            self.assertTrue(resp["result"]["isError"])
+            self.assertIn("BREAKING", resp["result"]["content"][0]["text"])
+            resp2 = mcp.handle({"jsonrpc": "2.0", "id": 5, "method": "tools/call",
+                                "params": {"name": "pincontract_compat",
+                                           "arguments": {"old": str(d / "old.json"),
+                                                         "new": str(d / "old.json"),
+                                                         "failOn": "none",
+                                                         "currentVersion": "1.2.3"}}})
+            self.assertFalse(resp2["result"]["isError"])
+            sc = resp2["result"]["structuredContent"]
+            self.assertEqual(sc["verdict"], "PATCH")
+            self.assertEqual(sc["suggestedVersion"], "1.2.4")
+
+
+class ModuleDowngradeTest(unittest.TestCase):
+    def test_module_name_voltage_mismatch_is_warn(self):
+        snap = parse_snapshot(_doc([
+            ("U3", "Relay-5V-Module", "MODULE", [("1", "VDD", "+3V3"), ("2", "GND", "GND")]),
+        ]), project="t")
+        issues = [i for i in erc_mod.check_erc(snap) if i.code == "ERC_RAIL_VOLTAGE_MISMATCH"]
+        self.assertEqual(len(issues), 1)
+        self.assertEqual(issues[0].severity, "warn")
+        self.assertIn("模块", issues[0].message)
+
+    def test_chip_voltage_mismatch_stays_error(self):
+        snap = parse_snapshot(_doc([
+            ("U2", "SHT40 3.3V", "SENSOR", [("1", "VDD", "5V"), ("2", "GND", "GND")]),
+        ]), project="t")
+        issues = [i for i in erc_mod.check_erc(snap) if i.code == "ERC_RAIL_VOLTAGE_MISMATCH"]
+        self.assertEqual(issues[0].severity, "error")
+
+
+class SelfcheckCasesTest(unittest.TestCase):
+    def test_cases_include_v21_v22_v23(self):
+        from pincontract import selfcheck as sc
+
+        ids = {c.id: c for c in sc.CASES}
+        for cid in ("V21", "V22", "V23"):
+            self.assertIn(cid, ids)
+        self.assertEqual(ids["V21"].kind, "compat")
+        self.assertIn("引脚规划建议", " ".join(ids["V22"].contains))
+        self.assertIn("ERC_I2C_NO_PULLUP", " ".join(ids["V23"].contains))
+        self.assertEqual(len(sc.CASES), 23)
+
+
+class CheckDocsNewChecksTest(unittest.TestCase):
+    def test_subcommand_and_mcp_tool_drift_is_reported(self):
+        import tools.check_docs as cd
+
+        res = cd.check(actual_tests=960, actual_codes=69,
+                       actual_subcommands=99, actual_mcp_tools=99)
+        kinds = {p["kind"] for p in res["problems"]}
+        # README 里 9 个工具、十九个子命令都写了；actual 传 99 时两者必须报漂移
+        self.assertIn("mcp_tool_count", kinds)
+        self.assertEqual(res["actualSubcommands"], 99)
+        self.assertEqual(res["actualMcpTools"], 99)
+
+    def test_subcommand_count_regex_fires_on_drift(self):
+        import tools.check_docs as cd
+
+        self.assertIsNone(cd.SUBCOMMAND_COUNT_RE.search("十九个子命令加若干开关"))
+        self.assertIsNone(cd.MCP_TOOL_COUNT_RE.search("九个工具都回结构化"))
+        m = cd.SUBCOMMAND_COUNT_RE.search("一共有 99 个子命令")
+        self.assertIsNotNone(m)
+        self.assertEqual(int(m.group(1)), 99)
+        m2 = cd.MCP_TOOL_COUNT_RE.search("server 暴露 99 个工具")
+        self.assertEqual(int(m2.group(1)), 99)
+
+    def test_real_counts_match_docs(self):
+        import tools.check_docs as cd
+
+        res = cd.check()
+        self.assertEqual(res["problems"], [])
+        self.assertEqual(res["actualSubcommands"], 19)
+        self.assertEqual(res["actualMcpTools"], 9)
+        self.assertEqual(res["actualCodes"], 69)
+
 if __name__ == "__main__":
     unittest.main()

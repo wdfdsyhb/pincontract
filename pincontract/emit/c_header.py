@@ -184,14 +184,16 @@ def render_header(
     return "\n".join(lines)
 
 
-def allocate_macro_names(doc: dict, prefix: str = "BOARD_") -> dict[tuple[str, str], str]:
-    """一次性给所有脚分配宏名，(位号, 脚号) → 宏名。
+def allocate_all_macro_names(doc: dict, prefix: str = "BOARD_") -> dict[tuple[str, str], tuple[str, str]]:
+    """(位号, 脚号) → (宏名, 类别)，类别 assignable / spare / locked。
 
-    头文件和 PlatformIO 片段必须共用这一份分配结果，否则两边宏名对不上——
-    固件里 -D 定义的宏和 include 进来的宏不是一个名字，编译期才发现。
+    分配顺序与 render_header 逐字一致：先整张板子的 assignable+spare（共用 used），
+    再整张板子的 locked（继续共用 used）。锁定脚即使没有固件脚号也会参与命名、
+    占用宏名（头文件里它只写注释不发宏），所以这里同样先命名再过滤。
+    兼容性检查要看见头文件里真正生成的每一个宏，包括 LOCKED_*。
     """
     used: set[str] = set()
-    out: dict[tuple[str, str], str] = {}
+    out: dict[tuple[str, str], tuple[str, str]] = {}
     for ctrl in doc["controllers"]:
         desig = _san(ctrl["designator"])
         for kind, base in (
@@ -206,8 +208,31 @@ def allocate_macro_names(doc: dict, prefix: str = "BOARD_") -> dict[tuple[str, s
                 continue
             names = _unique_names(group, base, used)
             for pin in group:
-                out[(ctrl["designator"], pin["number"])] = names[pin["number"]]
+                out[(ctrl["designator"], pin["number"])] = (names[pin["number"]], kind)
+    for ctrl in doc["controllers"]:
+        desig = _san(ctrl["designator"])
+        locked = [p for p in ctrl["pins"] if not p["assignable"] and not p["spare"]]
+        if not locked:
+            continue
+        names = _unique_names(locked, prefix + desig + "_LOCKED_", used)
+        for pin in locked:
+            if pin["firmwarePin"]:
+                out[(ctrl["designator"], pin["number"])] = (names[pin["number"]], "locked")
     return out
+
+
+def allocate_macro_names(doc: dict, prefix: str = "BOARD_") -> dict[tuple[str, str], str]:
+    """一次性给所有脚分配宏名，(位号, 脚号) → 宏名。
+
+    头文件和 PlatformIO 片段必须共用这一份分配结果，否则两边宏名对不上——
+    固件里 -D 定义的宏和 include 进来的宏不是一个名字，编译期才发现。
+    只返回 assignable 与 spare（PlatformIO 的 -D 只列这两类）。
+    """
+    return {
+        loc: macro
+        for loc, (macro, kind) in allocate_all_macro_names(doc, prefix).items()
+        if kind != "locked"
+    }
 
 
 def render_platformio(

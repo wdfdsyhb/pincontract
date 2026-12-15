@@ -47,6 +47,8 @@ STALE_STRINGS = [
 # 形如「905 个单元测试」「905 tests」「905 条」「（905 个测试）」的计数
 TEST_COUNT_RE = re.compile(r"(?<!\d)(\d{2,4})\s*(?:个)?\s*(?:单元)?(?:测试|tests?\b|条全绿)")
 CODE_COUNT_RE = re.compile(r"(?<!\d)(\d{2,3})\s*(?:个|类)?\s*(?:诊断码|个码)")
+SUBCOMMAND_COUNT_RE = re.compile(r"(?<!\d)(\d{1,3})\s*个子命令")
+MCP_TOOL_COUNT_RE = re.compile(r"(?<!\d)(\d{1,3})\s*个工具")
 
 
 def _actual_tests() -> int:
@@ -66,9 +68,31 @@ def _actual_codes() -> int:
     return len(errors.all_codes())
 
 
-def check(*, actual_tests: int | None = None, actual_codes: int | None = None) -> dict:
+def _actual_subcommands() -> int:
+    import argparse
+
+    from pincontract.cli import build_parser
+
+    parser = build_parser()
+    for action in parser._actions:
+        if isinstance(action, argparse._SubParsersAction):
+            return len(action.choices)
+    return 0
+
+
+def _actual_mcp_tools() -> int:
+    from pincontract import mcp_server
+
+    return len(mcp_server.TOOLS)
+
+
+def check(*, actual_tests: int | None = None, actual_codes: int | None = None,
+          actual_subcommands: int | None = None,
+          actual_mcp_tools: int | None = None) -> dict:
     tests = _actual_tests() if actual_tests is None else actual_tests
     codes = _actual_codes() if actual_codes is None else actual_codes
+    subcommands = _actual_subcommands() if actual_subcommands is None else actual_subcommands
+    mcp_tools = _actual_mcp_tools() if actual_mcp_tools is None else actual_mcp_tools
     problems: list[dict] = []
 
     for path in CURRENT_DOCS:
@@ -97,6 +121,22 @@ def check(*, actual_tests: int | None = None, actual_codes: int | None = None) -
                         "claimed": n, "actual": codes,
                         "text": line.strip()[:160],
                     })
+            for m in SUBCOMMAND_COUNT_RE.finditer(line):
+                n = int(m.group(1))
+                if n != subcommands:
+                    problems.append({
+                        "kind": "subcommand_count", "file": rel, "line": lineno,
+                        "claimed": n, "actual": subcommands,
+                        "text": line.strip()[:160],
+                    })
+            for m in MCP_TOOL_COUNT_RE.finditer(line):
+                n = int(m.group(1))
+                if n != mcp_tools:
+                    problems.append({
+                        "kind": "mcp_tool_count", "file": rel, "line": lineno,
+                        "claimed": n, "actual": mcp_tools,
+                        "text": line.strip()[:160],
+                    })
             for stale, why in STALE_STRINGS:
                 if stale in line:
                     problems.append({
@@ -104,7 +144,9 @@ def check(*, actual_tests: int | None = None, actual_codes: int | None = None) -
                         "text": stale, "reason": why,
                     })
 
-    return {"actualTests": tests, "actualCodes": codes, "problems": problems}
+    return {"actualTests": tests, "actualCodes": codes,
+            "actualSubcommands": subcommands, "actualMcpTools": mcp_tools,
+            "problems": problems}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -115,8 +157,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.json:
         print(json.dumps(result, ensure_ascii=False, indent=2))
     else:
-        print("实际收集到的单元测试：{} 条；诊断码：{} 个".format(
-            result["actualTests"], result["actualCodes"]))
+        print("实际收集到的单元测试：{} 条；诊断码：{} 个；子命令：{} 个；MCP 工具：{} 个".format(
+            result["actualTests"], result["actualCodes"],
+            result["actualSubcommands"], result["actualMcpTools"]))
         if not result["problems"]:
             print("文档计数与能力口径一致。")
         else:

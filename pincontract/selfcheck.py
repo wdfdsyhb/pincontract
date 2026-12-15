@@ -238,6 +238,20 @@ CASES: tuple[Case, ...] = (
         ("check", "{C1}", "--firmware", "{ZEP}"),
         rc=0, contains=("DTS_LED_CTRL", "设备树"),
     ),
+    Case(
+        "V21", "契约兼容性：同一块板改版给出 BREAKING 与换脚明细", "验收表 #24",
+        (), rc=0, kind="compat",
+    ),
+    Case(
+        "V22", "引脚规划：从空闲脚按需求挑脚并写清理由", "验收表 #24",
+        ("plan", "{C1}", "--need", "LED:2,I2C"),
+        rc=0, contains=("引脚规划建议", "BOARD_U1_SPARE_IO6", "排除理由"),
+    ),
+    Case(
+        "V23", "电气规则检查：I2C 缺上拉能报出来", "验收表 #24",
+        ("erc", "{C1}"),
+        rc=0, contains=("ERC-lite", "ERC_I2C_NO_PULLUP", "I2C_SDA"),
+    ),
 )
 
 _SUBS = {
@@ -350,6 +364,20 @@ def _history_roundtrip(tmp: str) -> Result:
     return Result(0 if ok else 1, res.out + "\n（记录数 {}，重复写入被判重：{}）".format(len(lines), not dup))
 
 
+def _compat_roundtrip(tmp: str) -> Result:
+    """case1 → case2 各生成一份契约，再比兼容性：必须 BREAKING 且退出码 2。"""
+    old_c = str(Path(tmp) / "old-contract.json")
+    new_c = str(Path(tmp) / "new-contract.json")
+    a = _run(("gen", str(FIX / "case1-esp32s3-clean.json"), "--json", old_c))
+    b = _run(("gen", str(FIX / "case2-esp32s3-repin.json"), "--json", new_c))
+    c = _run(("compat", old_c, new_c, "--fail-on", "breaking", "--current-version", "1.4.2"))
+    out = "--- 旧契约 ---\n" + a.out + "\n--- 新契约 ---\n" + b.out + \
+        "\n--- 兼容性 ---\n" + c.out
+    ok = a.rc == 0 and b.rc == 0 and c.rc == 2 and "BREAKING" in c.out \
+        and "MACRO_REBOUND" in c.out and "2.0.0" in c.out
+    return Result(0 if ok else 1, out)
+
+
 def _demo_roundtrip() -> Result:
     proc = subprocess.run([PY, "demo.py"], cwd=ROOT, capture_output=True, text=True,
                           encoding="utf-8", errors="replace")
@@ -365,6 +393,8 @@ def run_case(case: Case, tmp: str) -> Result:
         return _history_roundtrip(tmp)
     if case.kind == "demo":
         return _demo_roundtrip()
+    if case.kind == "compat":
+        return _compat_roundtrip(tmp)
     res = _run(_subst(case.argv, tmp))
     arts: dict[str, bool] = {}
     for tmpl, how in case.artifacts:
@@ -451,7 +481,7 @@ def render_markdown(rows: list[dict], *, version: str, with_tests: bool, elapsed
         return "evidence"
 
     out += ["", "## 验收表 34 条的覆盖情况", ""]
-    out.append("这一节回答「20 条命令能不能代表 34 条目标」。三档分开算，"
+    out.append("这一节回答「{} 条命令能不能代表 34 条目标」。三档分开算，".format(len(CASES)) +
                "别把「有别的证据」和「selfcheck 跑过」混成一件事：")
     out += ["",
             "- ✅ **本次跑过**：这条目标由 selfcheck 里某条案例当场验证",
@@ -523,7 +553,10 @@ def run_selfcheck(out: str | None = None, *, with_tests: bool = False,
             argv = _subst(case.argv, tmp)
             cmd = ("python -m pincontract " + " ".join(
                 _short(a) if a.startswith(str(ROOT)) else a for a in argv)) \
-                if argv else "python -m pincontract fix ... --apply && check ..."
+                if argv else {
+                    "fix_roundtrip": "python -m pincontract fix ... --apply && check ...",
+                    "compat": "python -m pincontract gen case1/case2 --json && compat ... --fail-on breaking",
+                }.get(case.kind, "python -m pincontract " + case.kind)
             if not quiet:
                 print("[{}] {} {}  {}".format("✓" if ok else "✗", case.id, case.title, actual))
             rows.append({

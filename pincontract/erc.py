@@ -5,6 +5,7 @@
   ERC_I2C_NO_PULLUP        I2C 的 SDA/SCL 网络上找不到上拉（到正电源轨的电阻）
   ERC_KEY_NO_PULL         按键网络既没有到正电源轨的上拉，也没有到地的下拉
   ERC_RAIL_VOLTAGE_MISMATCH 器件电源脚标称电压与所接电源轨不一致（3V3 脚接 5V 网）
+                          名字/封装表明是整块模块或成品板时降为 warn（额定电压只能从名字猜）
 
 每个问题都定位到器件脚（desig.pin），输出 ERC_* 码，进 errors.py 的百科表。
 判断依据全部是拓扑与网络名，不依赖规则表的 familyRules——同一份快照换芯片也能查。
@@ -195,12 +196,39 @@ def _check_rail_voltage(snapshot: Snapshot) -> list[ErcIssue]:
             if net_v is None:
                 continue
             if abs(rated - net_v) > 0.26:
+                if _is_module_like(comp):
+                    out.append(ErcIssue(
+                        "ERC_RAIL_VOLTAGE_MISMATCH", "warn", f"{comp.designator}.{pin.number}",
+                        f"{comp.designator}（{comp.name}）的电源脚 {pin.name} 按名字读出来是 {rated}V，"
+                        f"却接在 {pin.net}（约 {net_v}V）上；这是整块模块/成品板，额定电压只能从名字猜，只作提醒",
+                        f"核对 {comp.designator} 的规格书与接口电平；模块名字里的电压可能不是电源脚的额定值",
+                    ))
+                    continue
                 out.append(ErcIssue(
                     "ERC_RAIL_VOLTAGE_MISMATCH", "error", f"{comp.designator}.{pin.number}",
                     f"{comp.designator} 的电源脚 {pin.name} 标称 {rated}V，却接在 {pin.net}（约 {net_v}V）上",
                     f"核对 {comp.designator} 的供电范围；3.3V 器件接到 5V 轨需要降压或换 3.3V 轨",
                 ))
     return out
+
+
+_MODULE_NAME_RE = re.compile(
+    r"(?:^|[^A-Za-z])(?:module|mod|board|relay|breakout|shield|carrier)(?:[^A-Za-z]|$)"
+    r"|模块|继电器|开发板|核心板|底板|扩展板|子板",
+    re.IGNORECASE,
+)
+_MODULE_FOOTPRINT_RE = re.compile(r"module|board|relay|shield|breakout", re.IGNORECASE)
+
+
+def _is_module_like(comp: Component) -> bool:
+    """整块模块/成品板：名字或封装里带 module / board / relay / 模块 / 板 这类词。
+
+    这类器件的额定电压往往只能从名字猜（如 Relay-5V-Module），
+    电压不符只提醒人工核对，不按 error 拦。
+    """
+    if _MODULE_NAME_RE.search(comp.name or ""):
+        return True
+    return bool(_MODULE_FOOTPRINT_RE.search(comp.footprint or ""))
 
 
 def _is_passive_prefix(comp: Component) -> bool:
