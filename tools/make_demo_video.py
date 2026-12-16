@@ -350,7 +350,7 @@ END_ROWS = [
     ("反向 check   扫固件 #define，抓编号漂移、网络改名、多主控抢线", FG),
     ("修复 fix     答案唯一的冲突直接改，保留原写法风格", FG),
     ("", FG),
-    ("仓库自带七份构造快照 + 三份真机导出快照，评委不装 EDA 也能验完整链路。", DIM),
+    ("仓库自带 13 份构造快照 + 4 份真机导出快照 + 2 份公开工程语料，评委不装 EDA 也能验完整链路。", DIM),
     ("", FG),
     ("github.com/wdfdsyhb/pincontract", (120, 160, 200)),
 ]
@@ -543,7 +543,44 @@ def build_scenes() -> list[Scene]:
     s.hold(0.6)
     scenes.append(s)
 
-    s = mk("muted", "十一、异常一：网表静音不硬猜", "没拿到数据 ≠ 设计结论，直接报错退出")
+    s = mk("compat", "十一、改版契约比对", "新旧契约逐宏比对；BREAKING 时退出码 2，CI 会拦")
+    c_old = tmp / "compat-old.json"
+    c_new = tmp / "compat-new.json"
+    run([PY, "-m", "pincontract", "gen", str(ROOT / "fixtures/case1-esp32s3-clean.json"),
+         "--json", str(c_old)])
+    run([PY, "-m", "pincontract", "gen", str(ROOT / "fixtures/case2-esp32s3-repin.json"),
+         "--json", str(c_new)])
+    rc, out = run([PY, "-m", "pincontract", "compat", str(c_old), str(c_new),
+                   "--current-version", "1.4.0"])
+    s.cmd("python -m pincontract compat old-contract.json new-contract.json --current-version 1.4.0")
+    for ln in out.splitlines()[:17]:
+        s.out(ln)
+    s.exit(rc)
+    s.hold(1.0)
+    scenes.append(s)
+
+    s = mk("plan", "十二、按需求规划空闲脚", "从 spare 池里挑，每只给理由，排除的也逐条列出")
+    rc, out = run([PY, "-m", "pincontract", "plan",
+                   str(ROOT / "demo" / "snapshot-5page-integrated.json"),
+                   "--need", "LED:2,KEY:1,I2C:1"])
+    s.cmd("python -m pincontract plan demo/snapshot-5page-integrated.json --need LED:2,KEY:1,I2C:1")
+    for ln in out.splitlines()[:16]:
+        s.out(ln)
+    s.exit(rc)
+    s.hold(1.0)
+    scenes.append(s)
+
+    s = mk("erc", "十三、电气规则粗查", "I2C 缺上拉、按键悬空、LED 缺限流、电压对不上，先在这一层报")
+    rc, out = run([PY, "-m", "pincontract", "erc",
+                   str(ROOT / "demo" / "snapshot-5page-integrated.json")])
+    s.cmd("python -m pincontract erc demo/snapshot-5page-integrated.json")
+    for ln in out.splitlines():
+        s.out(ln)
+    s.exit(rc)
+    s.hold(1.0)
+    scenes.append(s)
+
+    s = mk("muted", "十四、异常一：网表静音不硬猜", "没拿到数据 ≠ 设计结论，直接报错退出")
     rc, out = run([PY, "-m", "pincontract", "check",
                    str(ROOT / "fixtures/case3-netlist-muted.json"),
                    "--firmware", str(ROOT / "fixtures/firmware/esp32s3-good")])
@@ -554,7 +591,7 @@ def build_scenes() -> list[Scene]:
     s.hold(0.6)
     scenes.append(s)
 
-    s = mk("shared", "十二、异常二：两只主控抢一根线", "板上短接比脚号写错严重，先报这个并列出两个 owner")
+    s = mk("shared", "十五、异常二：两只主控抢一根线", "板上短接比脚号写错严重，先报这个并列出两个 owner")
     rc, out = run([PY, "-m", "pincontract", "check",
                    str(ROOT / "fixtures/case3-multi-controller.json"),
                    "--firmware", str(ROOT / "fixtures/firmware/mcu-b")])
@@ -565,7 +602,7 @@ def build_scenes() -> list[Scene]:
     s.hold(0.8)
     scenes.append(s)
 
-    s = mk("noscan", "十三、异常三：空扫不装干净", "固件侧没核对就直说；图板对账靠 PCB 快照照查")
+    s = mk("noscan", "十六、异常三：空扫不装干净", "固件侧没核对就直说；图板对账靠 PCB 快照照查")
     noscan_fw = tmp / "noscan-firmware"
     noscan_fw.mkdir(exist_ok=True)
     (noscan_fw / "empty.h").write_text("/* only a comment, no pin macro */\n", encoding="utf-8")
@@ -578,7 +615,7 @@ def build_scenes() -> list[Scene]:
     s.exit(rc)
     s.hold(1.2)
     scenes.append(s)
-    s = mk("end", "十四、测试", "674 条用例全部通过，零依赖纯标准库")
+    s = mk("end", "十七、测试", "996 条用例全部通过，零依赖纯标准库")
     rc, out = run([PY, "-m", "unittest", "discover", "-s", "tests"])
     s.cmd("python -m unittest discover -s tests")
     for ln in out.splitlines()[-4:]:
