@@ -6,7 +6,7 @@
 
 [![CI](https://github.com/wdfdsyhb/pincontract/actions/workflows/pin-contract.yml/badge.svg)](https://github.com/wdfdsyhb/pincontract/actions/workflows/pin-contract.yml)
 [![Python](https://img.shields.io/badge/python-3.10--3.13-blue)](https://www.python.org/)
-[![Version](https://img.shields.io/badge/version-v0.31.0-green)](https://github.com/wdfdsyhb/pincontract/releases)
+[![Version](https://img.shields.io/badge/version-v0.31.1-green)](https://github.com/wdfdsyhb/pincontract/releases)
 [![License](https://img.shields.io/badge/license-MIT-lightgrey)](LICENSE)
 
 **解决什么问题**：板子改版把 LED 从 IO4 挪到 IO7，原理图改了，固件里那个 `4` 没人想起来改。代码能编译、能烧录、能跑，灯就是不亮。pincontract 从嘉立创EDA原理图生成固件头文件，再拿固件里的引脚宏反查回原理图，把两边的漂移当场报出来，并给出能直接执行的改法。零依赖、全程不联网、不需要 API key。
@@ -125,7 +125,7 @@ cd pincontract
 # 一键演示六幕：生成 → 校验 → 改版报错 → 修复回归 → 改版影响 → 看板
 python demo.py
 
-# 单元测试（996 条），纯标准库，不需要装 pytest）
+# 单元测试（1012 条），纯标准库，不需要装 pytest）
 python -m unittest discover -s tests -v
 
 # 一键验收自检：真跑所有案例 + 单元测试 + 立项自证，出两份报告
@@ -551,11 +551,11 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      - uses: wdfdsyhb/pincontract@v0.31.0
+      - uses: wdfdsyhb/pincontract@v0.31.1
         with:
           snapshot: docs/snapshot.json   # pincontract capture 产物（或同构 fixture）
           firmware: firmware/            # 固件源码目录
-          install-ref: v0.31.0            # 生产建议钉 tag（只认 vX.Y.Z 或 40 位 commit；经 env 进入 bash，$(...) 不会先执行）
+          install-ref: v0.31.1            # 生产建议钉 tag（只认 vX.Y.Z 或 40 位 commit；经 env 进入 bash，$(...) 不会先执行）
 ```
 
 有 error 就红，报告全文在 log 里。可选开关：`rules`（自定义规则表）、`prefix`（宏前缀）、`baseline`（历史冲突基线，老工程接入不一夜全红）。
@@ -568,7 +568,7 @@ jobs:
 # 你的仓库 .pre-commit-config.yaml
 repos:
   - repo: https://github.com/wdfdsyhb/pincontract
-    rev: v0.31.0
+    rev: v0.31.1
     hooks:
       - id: pincontract-check
         args: ["docs/snapshot.json", "--firmware", "firmware/app"]
@@ -612,7 +612,7 @@ DeepSeek `deepseek-flash`、通义 `qwen-plus`、豆包 `doubao-seed-2-1-pro-260
 | 8 | 能就地修复且不改风格 | `pincontract fix --apply` 保留 `GPIO_NUM_n` / `"PA5"` 原写法 | ✅ `pincontract/fix.py` |
 | 9 | 网表静音时拒绝出结论 | `case3-netlist-muted.json` 抛 `NETLIST_MUTED` | ✅ `test_muted_netlist_is_an_error` |
 | 10 | 至少 3 个可运行测试案例 | 见第七节，全部实跑 | ✅ |
-| 11 | 自动化测试 | `python -m unittest discover -s tests` | ✅ 996 tests OK（行为用例 CI ubuntu 真跑）（含 explain/PCB 对账/diff/STM32 HAL/多页合并/脚名归一化/生成物自洽/坏输入与写回安全/真实 3 页与 5 页工程用例） |
+| 11 | 自动化测试 | `python -m unittest discover -s tests` | ✅ 1012 tests OK（行为用例 CI ubuntu 真跑）（含 explain/PCB 对账/diff/STM32 HAL/多页合并/脚名归一化/生成物自洽/坏输入与写回安全/真实 3 页与 5 页工程用例） |
 | 12 | 零依赖、评委机器直接跑 | 只用标准库 | ✅ |
 | 13 | 能进 CI | 退出码 0/1/2 语义 + 自带 workflow | ✅ |
 | 14 | 老工程能渐进接入，不被历史问题一夜卡死 | `check --write-baseline` 签收一次，之后 `--baseline` 只报新增，压掉的条数照打 | ✅ 压 2 条报 0 条，退出码 0 |
@@ -622,7 +622,7 @@ DeepSeek `deepseek-flash`、通义 `qwen-plus`、豆包 `doubao-seed-2-1-pro-260
 | 18 | 不敢让工具直接改文件时也有办法 | `fix ... --patch fix.patch` 出标准 unified diff，`git apply` 生效；`--backup-dir` 先备份，写完重读对账 | ✅ 补丁含 `-4`/`+7` 两行，源码在打补丁前未被改动 |
 | 19 | 规则表本身能被检查，缺口能补 | `rules` 查正则/重复 id/字段/覆盖率；`rules --snapshot X --init -o draft.json` 出草案 | ✅ case1 / case5 用内置表均 100% 覆盖、提示无需补规则；换一张只剩 IO 规则的薄表 + case5 才生成 `auto-pa`/`auto-pb` 两条（实测） |
 | 20 | 同一份契约能导到别的生态 | `gen ... --zephyr board.overlay --arduino pins_arduino.h` | ✅ ESP32 出 `<&gpio0 4 ...>`，STM32 出 `<&gpioa 5 ...>`，解析不出只写注释 |
-| 21 | 别的仓库能把「引脚对不上」接进 CI | `uses: wdfdsyhb/pincontract@v0.31.0` + `snapshot`/`firmware` 两个入参 | ✅ composite action（`action.yml`），本仓库 CI 用同一退出码约定 |
+| 21 | 别的仓库能把「引脚对不上」接进 CI | `uses: wdfdsyhb/pincontract@v0.31.1` + `snapshot`/`firmware` 两个入参 | ✅ composite action（`action.yml`），本仓库 CI 用同一退出码约定 |
 | 22 | 结果页要能看、能搜、能打印 | `gen ... --html board.html`：深色跟随系统、`@media print`、页内筛选框、窄屏横滚 | ✅ `prefers-color-scheme:dark` + `pc-filter` + `.tbl-box`（回归测试锁死） |
 | 23 | action 壳有自动化测试，不是只在 README 里好看 | `tests/test_action_hook.py`：静态结构（bash 数组 / install-ref 白名单 / 可选参引号）+ 等价片段真跑（空格路径、注入 BLOCK、tag/commit PASS） | ✅ WSL 环境自动跳过，CI 的 ubuntu / Git Bash 真跑 |
 | 24 | 一张验收表能一键跑完、逐条断言、出报告，评委和 CI 用同一份 | `python -m pincontract selfcheck -o out/selfcheck.md`（加 `--with-tests` 连单元测试一起跑） | ✅ 23 条案例全用子进程真跑、不读预设结果，生成 Markdown 报告；报告另附 34 条目标的覆盖分档（22 条当场验证 / 10 条另有证据 / 2 条人工）；退出码 0 全过 / 2 有断言失败，已接进 CI 门禁 |
@@ -661,7 +661,7 @@ DeepSeek `deepseek-flash`、通义 `qwen-plus`、豆包 `doubao-seed-2-1-pro-260
 
 `tests/test_pincontract.py::TestRealEdaSnapshot` 里 5 条用例直接读这份真实快照，快照不存在时整组 skip —— CI 无 EDA 环境照样绿，有快照就自动升级成真数据校验。
 
-**已验证**：真实 EDA 采集、解析、契约生成、头文件/表格/PlatformIO 输出、反向校验、自动修复、996 个单元测试（含 5 条单页 + 5 条真实 3 页 + 6 条真实 5 页工程用例，一组专门盯「工具假装成功」的坏输入用例，以及一组盯六组共十四类固件方言（AVR 寄存器名 / SPL·CubeMX·LL 两行式 / C 常量声明 / 8051 位声明 / nRF 映射函数 / Mbed / 瑞萨 FSP / TI 两半式 / EFM32 逗号式 / XMC 逗号式 / Silabs 宏调用 / NXP `_GPIO` 后缀 / PIC XC8 四位脚号 / 端口别名两半式）的用例）、一键演示、CI workflow（5 个 job：Linux 四个 Python 版本 + Windows 3.12，覆盖率门禁 85%，compat/plan/erc 各自 ≥ 90%，干净 venv `pip install .` 验证）。全部实跑，跑法与输出见上。`out/` 是自行生成的目录，不入库。
+**已验证**：真实 EDA 采集、解析、契约生成、头文件/表格/PlatformIO 输出、反向校验、自动修复、1012 个单元测试（含 5 条单页 + 5 条真实 3 页 + 6 条真实 5 页工程用例，一组专门盯「工具假装成功」的坏输入用例，以及一组盯六组共十四类固件方言（AVR 寄存器名 / SPL·CubeMX·LL 两行式 / C 常量声明 / 8051 位声明 / nRF 映射函数 / Mbed / 瑞萨 FSP / TI 两半式 / EFM32 逗号式 / XMC 逗号式 / Silabs 宏调用 / NXP `_GPIO` 后缀 / PIC XC8 四位脚号 / 端口别名两半式）的用例）、一键演示、CI workflow（5 个 job：Linux 四个 Python 版本 + Windows 3.12，覆盖率门禁 85%，compat/plan/erc 各自 ≥ 90%，干净 venv `pip install .` 验证）。全部实跑，跑法与输出见上。`out/` 是自行生成的目录，不入库。
 
 **真机现场再造**（2026-12-12）：不是只读现成工程，而是在嘉立创EDA 专业版 4.1.123 里用
 `easyeda sch place` / `sch connect` / `sch save` 从空页画出 ESP32-S3-WROOM-1 + 10k 限流 + 红色 LED，
@@ -685,7 +685,7 @@ LED_CTRL 挂 IO4，保存后由 `pincontract capture` 原样抓成 `fixtures/liv
 
 在线看：**https://wdfdsyhb.github.io/pincontract/** —— 打开就能播，不用下载。
 
-成片：[demo/video/pincontract-demo.mp4](demo/video/pincontract-demo.mp4)，1920×1080 / 24fps / 4 分 31 秒 / 带中文旁白。备用地址：[Release 附件](https://github.com/wdfdsyhb/pincontract/releases/download/v0.31.0/pincontract-demo.mp4)；仓库里也能直接看 [raw 直链](https://raw.githubusercontent.com/wdfdsyhb/pincontract/main/demo/video/pincontract-demo.mp4)。
+成片：[demo/video/pincontract-demo.mp4](demo/video/pincontract-demo.mp4)，1920×1080 / 24fps / 4 分 31 秒 / 带中文旁白。备用地址：[Release 附件](https://github.com/wdfdsyhb/pincontract/releases/download/v0.31.1/pincontract-demo.mp4)；仓库里也能直接看 [raw 直链](https://raw.githubusercontent.com/wdfdsyhb/pincontract/main/demo/video/pincontract-demo.mp4)。
 
 画面不是录屏，是脚本真跑一遍命令、把真实 stdout 与退出码回放成终端。每条命令都当场执行，换台机器重跑，画面跟着真实结果变——不会出现"演示里能跑、你那儿不行"。
 

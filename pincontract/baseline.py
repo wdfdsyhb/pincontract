@@ -45,7 +45,7 @@ def fingerprint(conflict: Conflict) -> str:
             conflict.schematic_pin or "",
         )
     )
-    return hashlib.sha1(raw.encode("utf-8")).hexdigest()[:16]
+    return hashlib.sha1(raw.encode("utf-8"), usedforsecurity=False).hexdigest()[:16]
 
 
 @dataclass

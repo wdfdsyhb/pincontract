@@ -143,7 +143,8 @@ def plan_pins(contract: Contract, needs: list[dict[str, Any]], *, prefix: str = 
         want = int(need.get("count") or 1)
         per = max(1, int(need.get("pinsPer") or _KIND_PINS.get(kind, 1)))
         # I2C/SPI/UART 这类成组需求：需求个数 * 每路脚数；其余一类一脚
-        slots = want * per if kind in ("I2C", "SPI", "UART") else want
+        grouped = kind in ("I2C", "SPI", "UART")
+        slots = want * per if grouped else want
         # 记录这一步开始时的剩余候选（前 8），先后顺序随分配推进——
         # 不能用初始 spare 快照，否则已分出去的脚会再次出现在后面的需求里。
         ranked_snapshot.append({
@@ -155,15 +156,20 @@ def plan_pins(contract: Contract, needs: list[dict[str, Any]], *, prefix: str = 
                 for c in pool[:8]
             ],
         })
-        chosen: list[dict[str, Any]] = []
-        while pool and len(chosen) < slots:
-            cand = pool.pop(0)
-            chosen.append(cand)
-
-        if not chosen:
-            notes.append(f"{kind}：空闲脚不够，需求 {slots} 只，实际 0 只")
-        elif len(chosen) < slots:
-            notes.append(f"{kind}：空闲脚不够，需求 {slots} 只，只分到 {len(chosen)} 只")
+        if grouped:
+            # 成组需求整组分配，不拆半：I2C 只凑得出 SCL 没有 SDA 等于没分。
+            groups = min(want, len(pool) // per)
+            take = groups * per
+            if groups < want:
+                notes.append(
+                    f"{kind}：空闲脚不够，需求 {want} 路共 {slots} 只，"
+                    f"只剩 {len(pool)} 只，只凑得出 {groups} 路（{take} 只），不拆半"
+                )
+        else:
+            take = min(want, len(pool))
+            if take < want:
+                notes.append(f"{kind}：空闲脚不够，需求 {want} 只，只分到 {take} 只")
+        chosen = [pool.pop(0) for _ in range(take)]
 
         for i, cand in enumerate(chosen):
             why = [

@@ -43,7 +43,12 @@ class ErcIssue:
 
 
 _I2C_RE = re.compile(r"(?:^|_)(?:I2C|IIC|SDA|SCL|TWI)(?:$|_|\d)", re.IGNORECASE)
-_KEY_NAME_RE = re.compile(r"(?:^|_)(?:KEY|BUTTON|BTN|SW)(?:$|_|\d)", re.IGNORECASE)
+# SW 单独出现常是开关电源节点；只认带后缀的 SW1 / SW_KEY，再叠加拓扑排除。
+_KEY_NAME_RE = re.compile(
+    r"(?:^|_)(?:KEY|BUTTON|BTN)(?:$|_|\d)|(?:^|_)SW(?:_|\d)", re.IGNORECASE
+)
+# 开关节点上常见电感/二极管；带这些成员的 SW* 网络按电源节点跳过。
+_SWITCHING_NODE_PREFIXES = frozenset({"L", "FB", "D", "DZ", "TVS"})
 _PULL_TO_POSITIVE_LOW = re.compile(r"^GPIO_ACTIVE_LOW$")
 _VOLT_RE = re.compile(r"(?<![0-9.])([1-5](?:\.\d)?)V(?![0-9])", re.IGNORECASE)
 
@@ -170,6 +175,8 @@ def _check_key_pull(snapshot: Snapshot) -> list[ErcIssue]:
         name = net.net
         if not _KEY_NAME_RE.search(name) or _is_ground_or_positive(snapshot, name):
             continue
+        if _is_switching_node(snapshot, name):
+            continue
         if _has_pull_to_rail(snapshot, name, to_ground=False) or _has_pull_to_rail(snapshot, name, to_ground=True):
             continue
         out.append(ErcIssue(
@@ -178,6 +185,13 @@ def _check_key_pull(snapshot: Snapshot) -> list[ErcIssue]:
             f"给 {name} 加一只 10k 上拉到 3V3（或启用主控内部上拉并在固件里写明）",
         ))
     return out
+
+
+def _is_switching_node(snapshot: Snapshot, net: str) -> bool:
+    """SW 类网络里带电感/二极管（或名字就是裸 SW）时，是开关电源节点不是按键。"""
+    if net.strip().upper() == "SW":
+        return True
+    return any(comp.ref_prefix in _SWITCHING_NODE_PREFIXES for comp, _pin in _members(snapshot, net))
 
 
 def _check_rail_voltage(snapshot: Snapshot) -> list[ErcIssue]:

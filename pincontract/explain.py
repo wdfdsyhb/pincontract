@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import os
 import urllib.error
+import urllib.parse
 import urllib.request
 from typing import Any
 
@@ -87,6 +88,8 @@ def chat_completions(base_url: str, api_key: str, model: str,
     HTTP 错直接抛 RuntimeError。原来注解写成 -> str，实际一直返回字典。
     """
     url = base_url.rstrip("/") + "/chat/completions"
+    if urllib.parse.urlsplit(url).scheme.lower() not in ("http", "https"):
+        raise RuntimeError(f"不支持的接口协议：{url}（只认 http/https）")
     body = json.dumps({
         "model": model,
         "messages": [

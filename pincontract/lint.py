@@ -20,6 +20,7 @@
 
 from __future__ import annotations
 
+import ast
 import os
 import re
 from dataclasses import dataclass, field
@@ -65,6 +66,10 @@ _COND_RE = re.compile(r"^\s*#\s*(ifdef|ifndef|if|elif|else|endif|undef)(?!\w)(.*
 _DEFINED_CALL = re.compile(r"defined\s*\(\s*([A-Za-z_]\w*)\s*\)|defined\s+([A-Za-z_]\w*)")
 _IDENT_RE = re.compile(r"[A-Za-z_]\w*")
 _EXPR_OK = re.compile(r"^[\s0-9A-Za-z_()!<>=&|+\-*/%]+$")
+# 求值表达式长度上限：正常 #if 条件几十字符就写完，过长不猜。
+_MAX_EXPR_LEN = 1024
+# 移位位数上限：防止 1<<100000000 这类表达式吃光内存。
+_MAX_SHIFT = 64
 
 # #if 里的整数常量：0x0200 这种十六进制会被 _IDENT_RE 当成标识符 x0200，
 # 1U / 1UL 这种后缀会让 eval 直接抛。两者都归成十进制再去替换标识符。
@@ -937,17 +942,108 @@ def _eval_cond(kind: str, expr: str, defines: dict[str, str]) -> bool | None:
     text = _IDENT_RE.sub(_ident, text)
     if unknown:
         return None
-    if not _EXPR_OK.match(text):
+    if len(text) > _MAX_EXPR_LEN or not _EXPR_OK.match(text):
         return None
     # C 的 && || ! 换成 Python 的写法；单个 & | 两边都是整数，语义一致。
-    # 除号要换成整除：C 的 7/2 是 3，Python 的 7/2 是 3.5，#if 7/2 == 3 会被判假。
+    # 不直接把表达式交给 eval：** 与 << 在字符集内，9**9**9 能把进程算死。
+    # 改走 AST 白名单：只认整数、比较、逻辑、位运算与四则；除法按 C 向零截断。
     py = text.replace("&&", " and ").replace("||", " or ")
     py = re.sub(r"!(?!=)", " not ", py)
-    py = re.sub(r"/(?!/)", "//", py)
     try:
-        return bool(eval(py, {"__builtins__": {}}, {}))  # noqa: S307 - 字符集已限死
-    except Exception:
+        return bool(_eval_ast(ast.parse(py.strip(), mode="eval").body))
+    except (SyntaxError, ValueError, TypeError, RecursionError):
         return None
+
+
+def _c_div(a: int, b: int) -> int:
+    """C 整数除法：向零截断（Python 的 // 向下取整，-3/2 会得 -2）。"""
+    if b == 0:
+        raise ValueError("division by zero")
+    q = abs(a) // abs(b)
+    return -q if (a < 0) != (b < 0) else q
+
+
+def _eval_ast(node: ast.AST) -> int:
+    """白名单求值 #if 表达式；认不出的节点直接拒绝（抛 ValueError）。"""
+    if isinstance(node, ast.Constant):
+        if type(node.value) is int:
+            return node.value
+        raise ValueError("not an integer constant")
+    if isinstance(node, ast.UnaryOp):
+        value = _eval_ast(node.operand)
+        if isinstance(node.op, ast.USub):
+            return -value
+        if isinstance(node.op, ast.UAdd):
+            return +value
+        if isinstance(node.op, ast.Invert):
+            return ~value
+        if isinstance(node.op, ast.Not):
+            return int(not value)
+        raise ValueError("unsupported unary operator")
+    if isinstance(node, ast.BinOp):
+        left = _eval_ast(node.left)
+        right = _eval_ast(node.right)
+        if isinstance(node.op, ast.Add):
+            return left + right
+        if isinstance(node.op, ast.Sub):
+            return left - right
+        if isinstance(node.op, ast.Mult):
+            return left * right
+        if isinstance(node.op, ast.Div):
+            return _c_div(left, right)
+        if isinstance(node.op, ast.Mod):
+            return left - _c_div(left, right) * right
+        if isinstance(node.op, ast.BitAnd):
+            return left & right
+        if isinstance(node.op, ast.BitOr):
+            return left | right
+        if isinstance(node.op, ast.BitXor):
+            return left ^ right
+        if isinstance(node.op, ast.LShift):
+            if right < 0 or right > _MAX_SHIFT:
+                raise ValueError("shift out of range")
+            return left << right
+        if isinstance(node.op, ast.RShift):
+            if right < 0 or right > _MAX_SHIFT:
+                raise ValueError("shift out of range")
+            return left >> right
+        # 含 **（幂）在内：C 预处理表达式里没有，拒绝，避免大数幂卡死。
+        raise ValueError("unsupported operator")
+    if isinstance(node, ast.BoolOp):
+        if isinstance(node.op, ast.And):
+            for value in node.values:
+                if not _eval_ast(value):
+                    return 0
+            return 1
+        if isinstance(node.op, ast.Or):
+            for value in node.values:
+                if _eval_ast(value):
+                    return 1
+            return 0
+        raise ValueError("unsupported boolean operator")
+    if isinstance(node, ast.Compare):
+        left = _eval_ast(node.left)
+        for op, comparator in zip(node.ops, node.comparators):
+            if not isinstance(op, (ast.Eq, ast.NotEq, ast.Lt, ast.LtE, ast.Gt, ast.GtE)):
+                raise ValueError("unsupported comparison")
+            right = _eval_ast(comparator)
+            if isinstance(op, ast.Eq):
+                ok = left == right
+            elif isinstance(op, ast.NotEq):
+                ok = left != right
+            elif isinstance(op, ast.Lt):
+                ok = left < right
+            elif isinstance(op, ast.LtE):
+                ok = left <= right
+            elif isinstance(op, ast.Gt):
+                ok = left > right
+            else:
+                ok = left >= right
+            if not ok:
+                return 0
+            left = right
+        return 1
+    raise ValueError("unsupported expression node")
 
 
 def _push_cond(stack: list[dict], kind: str, expr: str, defines: dict[str, str]) -> None:

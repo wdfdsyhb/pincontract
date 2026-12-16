@@ -1,8 +1,8 @@
 # 测试案例包（对应立项反馈：独立案例 + 复现命令 + 运行结果 + 异常处理证据）
 
 以下输出为 2026-12-07 起在仓库根目录陆续实测采集（C23 为 2026-12-13，C24 为 2026-12-13），非构造文本；退出码为命令本身返回值。
-测试版本：`python -m pincontract --version` = pincontract 0.31.0（commit 随本轮改动更新）。工程化加固轮见 C27。
-单元测试 996 条全绿（其中 4 条 bash 行为用例在本机 WSL 环境自动跳过，CI 的 ubuntu 真跑）：`python -m unittest discover -s tests`。
+测试版本：`python -m pincontract --version` = pincontract 0.31.1（commit 随本轮改动更新）。工程化加固轮见 C27。
+单元测试 1012 条全绿（其中 4 条 bash 行为用例在本机 WSL 环境自动跳过，CI 的 ubuntu 真跑）：`python -m unittest discover -s tests`。
 
 ## 案例矩阵
 
@@ -125,8 +125,9 @@ pincontract capture 在打开的嘉立创EDA工程上现场跑过 `sch read` →
 
 ```
 $ python -m unittest discover -s tests
-Ran 996 tests (skipped=4)
-OK
+Ran 1012 tests in 29.1s
+
+OK (skipped=4)
 ```
 
 CI（.github/workflows/pin-contract.yml）每次 push 跑同一条命令；
@@ -1580,15 +1581,17 @@ ERC_KEY_NO_PULL（按键网络无上拉也无下拉）、ERC_RAIL_VOLTAGE_MISMAT
 
 ## C27 工程化加固：CI 瘦身、不变量测试、新模块覆盖率（v0.31.0）
 
+> 注：下面测试输出为 v0.31.1 当前计数；v0.31.0 发版时为 996 条。
+
 这一轮没加功能（v0.30.0 起冻结），只做让评审和 CI 信得过的工程化：
 
 ```text
 $ python -m unittest discover -s tests
-Ran 996 tests in 41.6s
+Ran 1012 tests in 29.1s
 OK (skipped=4)
 
 $ python tools/check_docs.py
-实际收集到的单元测试：996 条；诊断码：69 个；子命令：19 个；MCP 工具：9 个
+实际收集到的单元测试：1012 条；诊断码：69 个；子命令：19 个；MCP 工具：9 个
 文档计数与能力口径一致。
 
 $ python tools/check_coverage.py out/cov.json
@@ -1601,3 +1604,28 @@ $ python tools/check_coverage.py out/cov.json
 不变量测试 `tests/test_invariants.py`（9 条）盯三件容易退化的事：11 个可生成夹具 `gen → check` 恒 0 差异且可分配脚 > 0；`fix --apply` 连续两次第二次 0 改动；`compat(c,c)` 恒 PATCH、`plan` 分配两两不重叠且确定性。
 
 修了一个真 BUG：`nrf-p` 规则原 family 写 `["nrf"]`，被 `_FAMILY_SPECIFIC` 的 `nrf → (nrf52, nrf53)` 排他让位，导致 nRF52840（case7）生成 0 个可分配脚、check 扫到 0 个宏。改成 `["nrf52","nrf53"]` 后 case7 可分配脚 4、check 0 差异。
+
+## C28 复审四项缺陷修复（v0.31.1）
+
+v0.31.0 后的外部复审提了四个真缺陷，全部落码并配回归 `tests/test_round34_review.py` 16 条：
+
+```text
+$ python -c "from pincontract.lint import _eval_cond; print(_eval_cond('if','-3/2 == -1',{}))"
+True
+# 同一入口对 9**9**9、1<<100000000 均返回求不出（None），不再卡死扫描
+
+$ python -m pincontract erc demo/snapshot-3page-pcb.json
+结果：error 0 / warn 2 / 合计 2
+warn ERC_KEY_NO_PULL KEY
+warn ERC_KEY_NO_PULL STOP_KEY
+# 节点 SW_NODE 是电感 L1 的开关节点，不再误报
+
+```
+
+四条分别：
+
+- `#if` 求值不再走 `eval`：表达式限长 1024，移位只许 0–64，AST 白名单里没有 `**`，`9**9**9` 秒回「求不出」而不是把扫描卡死。
+- `/` 不再机械换 `//`：`_c_div` 按 C 向零截断，`-3/2 == -1`、`-3%2 == -1` 判真。
+- SW 匹配要求后接数字或下划线，且网络恰为 `SW` 或有电感/磁珠/二极管/TVS 成员时跳过；真按键 `SW1` 仍报。
+- plan 成组需求按整组分配：空闲脚不足一路时 0 分配并写明「只凑得出 N 路」，不再拆半组；`--strict` 时退出码 2。
+
