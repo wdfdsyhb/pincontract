@@ -1,24 +1,24 @@
-# LLM 冲突解释 —— glm / glm-4.5-flash
+# LLM 冲突解释 —— glm / glm-4.5-air
 
 - 输入报告：demo/compat/report.json
 - 冲突条数：3
-- API 返回模型版本：glm-4.5-flash
-- 运行版本：pincontract 0.31.0（commit 27aef89）
-- 时间：2026-12-15T22:34:36
+- API 返回模型版本：glm-4.5-air
+- 运行版本：pincontract 0.31.1（commit 3a6ad34）
+- 时间：2026-12-16T22:46:08
 
 ## 模型输出
 
 PIN_NUMBER_MISMATCH
-原理图期望值——U1.7，LED_CTRL
-固件现状——BOARD_U1_LED_CTRL，4
-建议动作——把 BOARD_U1_LED_CTRL 改成 7
+原理图期望值：U1.7 和 LED_CTRL
+固件现状：BOARD_U1_LED_CTRL 和 4
+建议动作：把 BOARD_U1_LED_CTRL 改成 7
 
 FIRMWARE_PIN_ON_RESERVED
-原理图期望值——U1.23，（未接网络）
-固件现状——APP_EN_AS_GPIO，3
-建议动作——若这是想复用固定功能脚，明写注释说明；否则换到可分配脚
+原理图期望值：U1.23 和 未接网络
+固件现状：APP_EN_AS_GPIO 和 3
+建议动作：若这是想复用固定功能脚，明写注释说明；否则换到可分配脚
 
 FIRMWARE_PIN_ON_SPARE
-原理图期望值——U1.4，（空闲脚）
-固件现状——APP_LED_ALT，4
-建议动作——确认是有意借用空闲脚就保留（建议注释说明）；否则换到可分配脚或对上网络的宏名
+原理图期望值：U1.4 和 未接网络
+固件现状：APP_LED_ALT 和 4
+建议动作：确认是有意借用空闲脚就保留（建议注释说明）；否则换到可分配脚或对上网络的宏名

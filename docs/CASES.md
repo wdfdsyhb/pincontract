@@ -1,7 +1,7 @@
 # 测试案例包（对应立项反馈：独立案例 + 复现命令 + 运行结果 + 异常处理证据）
 
 以下输出为 2026-12-07 起在仓库根目录陆续实测采集（C23 为 2026-12-13，C24 为 2026-12-13），非构造文本；退出码为命令本身返回值。
-测试版本：`python -m pincontract --version` = pincontract 0.31.1（commit 随本轮改动更新）。工程化加固轮见 C27。
+测试版本：`python -m pincontract --version` = pincontract 0.31.1（commit 随本轮改动更新）。工程化加固轮见 C27，复审四项缺陷修复见 C28。
 单元测试 1012 条全绿（其中 4 条 bash 行为用例在本机 WSL 环境自动跳过，CI 的 ubuntu 真跑）：`python -m unittest discover -s tests`。
 
 ## 案例矩阵
